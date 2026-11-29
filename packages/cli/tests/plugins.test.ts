@@ -82,6 +82,7 @@ describe('plugins.json in the repository', () => {
       '@mavonengine/auth',
       '@mavonengine/mail',
       '@mavonengine/notifications',
+      '@mavonengine/polyhaven',
     ])
   })
 

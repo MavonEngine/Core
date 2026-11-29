@@ -207,8 +207,10 @@ jobs:
         rm workspace.tar
         node e2e/ci-workspace.mjs restore
 
+    # Windows runners render in software and compile shaders far slower: the scenes test alone waits for three page
+    # loads that may each take two minutes there, and ran out of 5 minutes on its last section
     - name: End-to-end test
-      timeout-minutes: 5
+      timeout-minutes: ${{ matrix.os == 'windows-latest' && 10 || 5 }}
       run: npm run test:${{ matrix.test.name }}-e2e
 
     - name: Upload screenshots
