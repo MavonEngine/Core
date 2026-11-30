@@ -316,6 +316,17 @@ export default class Editor extends EventEmitter implements IEditor, GameObjectI
       this.transformControls.addEventListener('dragging-changed', (event) => {
         this.cameraControls.enabled = !event.value
       })
+      // The editor theme's axis colours (see global.css), three's own where the UI isn't styled
+      const theme = typeof getComputedStyle === 'undefined'
+        ? undefined
+        : getComputedStyle(document.documentElement)
+      const token = (name: string, fallback: number) => theme?.getPropertyValue(name).trim() || fallback
+      this.transformControls.setColors(
+        token('--axis-x', 0xFF0000),
+        token('--axis-y', 0x00FF00),
+        token('--axis-z', 0x0000FF),
+        token('--warn', 0xFFFF00),
+      )
       const tcHelper = this.transformControls.getHelper()
       tcHelper.userData.isEditorInternal = true
       Game.instance().scene.add(tcHelper)

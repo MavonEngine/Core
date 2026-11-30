@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Panel } from 'react-resizable-panels'
+import AxisGizmo from './AxisGizmo'
 import styles from './CanvasPanel.module.css'
 import CanvasToolbar from './CanvasToolbar'
 
@@ -49,7 +50,7 @@ export default () => {
   }, [])
 
   /**
-   * Render at the viewport's size, under the toolbar, as the panels around it are dragged. Not the window's, which is
+   * Render at the viewport's size, which the floating toolbar sits on, as the panels around it are dragged. Not the window's, which is
    * bigger and made the viewport scroll
    */
   useEffect(() => {
@@ -61,10 +62,11 @@ export default () => {
 
   return (
     <Panel id="canvas">
-      <div className={styles.wrapper}>
-        <CanvasToolbar />
+      <section className={styles.wrapper} aria-label="Viewport">
         <div ref={canvasRef} className={styles.canvas} />
-      </div>
+        <CanvasToolbar />
+        <AxisGizmo />
+      </section>
     </Panel>
   )
 }

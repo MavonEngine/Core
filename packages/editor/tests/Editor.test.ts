@@ -75,6 +75,7 @@ vi.mock('three/examples/jsm/controls/TransformControls.js', () => ({
       addEventListener: vi.fn(),
       getHelper: vi.fn().mockReturnValue(new Object3D()),
       setMode: vi.fn(),
+      setColors: vi.fn(),
       attach: vi.fn(),
       detach: vi.fn(),
     }
