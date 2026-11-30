@@ -40,8 +40,8 @@ export default function ActivityBar({ active, onSelect }: { active: Activity, on
             height="16"
             viewBox="0 0 24 24"
             fill={active === icon.id
-              ? 'var(--icon-active)'
-              : 'var(--icon-default)'}
+              ? 'var(--text)'
+              : 'var(--text-3)'}
           >
             <path d={icon.path} fillRule={icon.evenOdd ? 'evenodd' : undefined} />
           </svg>

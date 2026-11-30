@@ -11,8 +11,8 @@
     height: 32px;
     padding: 0 12px;
     gap: 8px;
-    background-color: var(--bg-panel);
-    border-bottom: 1px solid var(--border-primary);
+    background-color: var(--panel-inset);
+    border-bottom: 1px solid var(--line);
 }
 
 .nameIcon {
@@ -25,7 +25,7 @@
     font-family: var(--font-ui);
     font-size: var(--font-size-xl);
     font-weight: 600;
-    color: var(--text-bright);
+    color: var(--text);
 }
 
 /* Section header (collapsible) */
@@ -40,14 +40,14 @@
 }
 
 .sectionHeader:hover {
-    background-color: var(--bg-hover);
+    background-color: var(--hover);
 }
 
 .sectionArrow {
     width: 10px;
     height: 10px;
     flex-shrink: 0;
-    color: var(--text-secondary);
+    color: var(--text-3);
     transition: transform 0.1s ease;
 }
 
@@ -59,13 +59,13 @@
     font-family: var(--font-ui);
     font-size: var(--font-size-sm);
     font-weight: 600;
-    color: var(--text-primary);
+    color: var(--text);
 }
 
 /* Divider */
 .divider {
     height: 1px;
-    background-color: var(--border-primary);
+    background-color: var(--line);
     margin: 0;
 }
 
@@ -81,7 +81,7 @@
 .propertyLabel {
     font-family: var(--font-ui);
     font-size: var(--font-size-sm);
-    color: var(--text-secondary);
+    color: var(--text-3);
     width: 60px;
     flex-shrink: 0;
 }
@@ -90,18 +90,18 @@
     width: 52px;
     height: 20px;
     padding: 0 6px;
-    background-color: var(--bg-input);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
+    background-color: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
     font-family: var(--font-mono);
     font-size: var(--font-size-sm);
-    color: var(--text-primary);
+    color: var(--text);
     outline: none;
     box-sizing: border-box;
 }
 
 .valueInput:focus {
-    border-color: var(--accent-blue);
+    border-color: var(--accent);
 }
 
 /* Checkbox row */
@@ -116,7 +116,7 @@
 .checkbox {
     width: 14px;
     height: 14px;
-    accent-color: var(--accent-blue);
+    accent-color: var(--accent);
     cursor: pointer;
     flex-shrink: 0;
 }
@@ -124,7 +124,7 @@
 .checkboxLabel {
     font-family: var(--font-ui);
     font-size: var(--font-size-sm);
-    color: var(--text-secondary);
+    color: var(--text-3);
     cursor: pointer;
 }
 
@@ -140,7 +140,7 @@
 .propertyLabelWide {
     font-family: var(--font-ui);
     font-size: var(--font-size-sm);
-    color: var(--text-secondary);
+    color: var(--text-3);
     width: 80px;
     flex-shrink: 0;
 }
@@ -150,12 +150,12 @@
     align-items: center;
     height: 20px;
     padding: 0 6px;
-    background-color: var(--bg-input);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
+    background-color: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
     font-family: var(--font-mono);
     font-size: var(--font-size-sm);
-    color: var(--text-primary);
+    color: var(--text);
     min-width: 60px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -166,18 +166,18 @@
     flex: 1;
     height: 20px;
     padding: 0 6px;
-    background-color: var(--bg-input);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
+    background-color: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
     font-family: var(--font-mono);
     font-size: var(--font-size-sm);
-    color: var(--text-primary);
+    color: var(--text);
     outline: none;
     box-sizing: border-box;
 }
 
 .valueInputWide:focus {
-    border-color: var(--accent-blue);
+    border-color: var(--accent);
 }
 
 /* Slider row */
@@ -192,8 +192,8 @@
 .sliderTrack {
     flex: 1;
     height: 4px;
-    background-color: var(--bg-input);
-    border: 1px solid var(--border-primary);
+    background-color: var(--bg);
+    border: 1px solid var(--line);
     border-radius: 2px;
     position: relative;
     cursor: pointer;
@@ -204,7 +204,7 @@
     top: 0;
     left: 0;
     height: 100%;
-    background-color: var(--accent-blue);
+    background-color: var(--accent);
     border-radius: 2px;
     pointer-events: none;
 }
@@ -214,7 +214,7 @@
     top: 50%;
     width: 10px;
     height: 10px;
-    background-color: var(--text-bright);
+    background-color: var(--text);
     border-radius: 50%;
     transform: translate(-50%, -50%);
     pointer-events: none;
@@ -225,19 +225,19 @@
     width: 48px;
     height: 20px;
     padding: 0 4px;
-    background-color: var(--bg-input);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
+    background-color: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
     font-family: var(--font-mono);
     font-size: var(--font-size-sm);
-    color: var(--text-primary);
+    color: var(--text);
     outline: none;
     box-sizing: border-box;
     text-align: right;
 }
 
 .sliderInput:focus {
-    border-color: var(--accent-blue);
+    border-color: var(--accent);
 }
 
 /* Draggable value input */
@@ -245,19 +245,19 @@
     width: 52px;
     height: 20px;
     padding: 0 6px;
-    background-color: var(--bg-input);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
+    background-color: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
     font-family: var(--font-mono);
     font-size: var(--font-size-sm);
-    color: var(--text-primary);
+    color: var(--text);
     outline: none;
     box-sizing: border-box;
     cursor: ew-resize;
 }
 
 .draggableInput:focus {
-    border-color: var(--accent-blue);
+    border-color: var(--accent);
     cursor: text;
 }
 
@@ -275,9 +275,9 @@
     width: 32px;
     height: 20px;
     padding: 1px 2px;
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    background-color: var(--bg-input);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background-color: var(--bg);
     cursor: pointer;
     box-sizing: border-box;
 }
@@ -293,9 +293,9 @@
     flex: 1;
     min-width: 0;
     height: 20px;
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    background-color: var(--bg-input);
-    color: var(--text-primary);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background-color: var(--bg);
+    color: var(--text);
     font-size: var(--font-size-sm);
 }

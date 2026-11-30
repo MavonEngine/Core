@@ -17,7 +17,7 @@
     justify-content: space-between;
     gap: var(--spacing-md);
     padding-bottom: var(--spacing-md);
-    border-bottom: 1px solid var(--border-subtle);
+    border-bottom: 1px solid var(--line);
 }
 
 .title {
@@ -29,12 +29,12 @@
 }
 
 .sceneName {
-    color: var(--text-bright);
+    color: var(--text);
     font-weight: 600;
 }
 
 .dirty {
-    color: var(--accent-orange);
+    color: var(--code-num);
     font-size: 10px;
 }
 
@@ -46,10 +46,10 @@
 
 .saveButton,
 .removeButton {
-    background-color: var(--bg-input);
-    color: var(--text-primary);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
+    background-color: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
     padding: 2px var(--spacing-md);
     font-family: var(--font-ui);
     font-size: var(--font-size-sm);
@@ -58,8 +58,8 @@
 
 .saveButton:hover:not(:disabled),
 .removeButton:hover {
-    border-color: var(--accent-blue);
-    color: var(--text-bright);
+    border-color: var(--accent);
+    color: var(--text);
 }
 
 .saveButton:disabled {
@@ -73,13 +73,13 @@
 }
 
 .error {
-    color: var(--accent-red);
+    color: var(--danger);
     font-size: var(--font-size-sm);
     padding: var(--spacing-sm) 0;
 }
 
 .section {
-    color: var(--text-secondary);
+    color: var(--text-3);
     font-size: var(--font-size-xs);
     font-weight: 600;
     letter-spacing: 1px;
@@ -97,27 +97,27 @@
     height: 24px;
     gap: var(--spacing-sm);
     padding: 0 var(--spacing-sm);
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
     cursor: pointer;
 }
 
 .row:hover {
-    background-color: var(--bg-hover);
+    background-color: var(--hover);
 }
 
 .selected,
 .selected:hover {
-    background-color: var(--bg-selected);
+    background-color: var(--accent-tint);
 }
 
 .liveRow .name {
-    color: var(--text-secondary);
+    color: var(--text-3);
 }
 
 .arrow {
     width: 12px;
     font-size: 10px;
-    color: var(--text-secondary);
+    color: var(--text-3);
     text-align: center;
     flex-shrink: 0;
 }
@@ -127,12 +127,12 @@
     height: 6px;
     margin: 0 3px;
     border-radius: 50%;
-    background-color: var(--accent-green);
+    background-color: var(--ok);
     flex-shrink: 0;
 }
 
 .name {
-    color: var(--text-primary);
+    color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -148,9 +148,9 @@
 }
 
 .badge {
-    color: var(--accent-purple);
-    border: 1px solid var(--accent-purple);
-    border-radius: var(--radius-sm);
+    color: var(--server);
+    border: 1px solid var(--server);
+    border-radius: var(--r-sm);
     font-size: 9px;
     padding: 0 3px;
     text-transform: uppercase;
@@ -175,13 +175,13 @@
 .field > span {
     width: 80px;
     flex-shrink: 0;
-    color: var(--text-label);
+    color: var(--text-3);
 }
 
 .field code {
     font-family: var(--font-mono);
     font-size: var(--font-size-xs);
-    color: var(--text-secondary);
+    color: var(--text-3);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -190,10 +190,10 @@
 .field input:not([type='checkbox']):not([type='color']) {
     flex: 1;
     min-width: 0;
-    background-color: var(--bg-input);
-    color: var(--text-primary);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
+    background-color: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
     padding: 2px var(--spacing-sm);
     font-family: var(--font-mono);
     font-size: var(--font-size-xs);

@@ -28,30 +28,30 @@ function getTypeIcon(type: string): { paths: string[], color: string } {
   if (type.includes('Light')) {
     return {
       paths: ['M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41'],
-      color: 'var(--accent-yellow)',
+      color: 'var(--warn)',
     }
   }
   if (type === 'Mesh') {
     return {
       paths: ['M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z'],
-      color: 'var(--icon-default)',
+      color: 'var(--text-3)',
     }
   }
   if (type === 'Group') {
     return {
       paths: ['M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z'],
-      color: 'var(--accent-green)',
+      color: 'var(--ok)',
     }
   }
   if (type === 'Points') {
     return {
       paths: ['M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0-2 0', 'M12 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0-2 0', 'M12 19m-1 0a1 1 0 1 0 2 0a1 1 0 1 0-2 0'],
-      color: 'var(--accent-purple)',
+      color: 'var(--server)',
     }
   }
   return {
     paths: ['M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z'],
-    color: 'var(--icon-default)',
+    color: 'var(--text-3)',
   }
 }
 

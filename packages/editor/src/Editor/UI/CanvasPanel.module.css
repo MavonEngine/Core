@@ -12,7 +12,7 @@
     flex: 1;
     min-height: 0;
     overflow: hidden;
-    background-color: var(--bg-viewport);
+    background-color: var(--bg);
 }
 
 .canvas > canvas {
@@ -26,8 +26,8 @@
     height: 32px;
     padding: 0 var(--spacing-md);
     gap: var(--spacing-sm);
-    background-color: var(--bg-toolbar);
-    border-bottom: 1px solid var(--border-primary);
+    background-color: var(--panel);
+    border-bottom: 1px solid var(--line);
     flex-shrink: 0;
 }
 
@@ -38,28 +38,28 @@
     width: 28px;
     height: 28px;
     border: none;
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
     background: none;
-    color: var(--icon-default);
+    color: var(--text-3);
     cursor: pointer;
     transition: background-color 0.1s ease, color 0.1s ease;
     padding: 0;
 }
 
 .toolBtn:hover {
-    background-color: var(--bg-hover);
-    color: var(--icon-active);
+    background-color: var(--hover);
+    color: var(--text);
 }
 
 .toolBtn.active {
-    background-color: var(--accent-blue);
-    color: var(--icon-active);
+    background-color: var(--accent);
+    color: var(--text);
 }
 
 .separator {
     width: 1px;
     height: 16px;
-    background-color: var(--border-primary);
+    background-color: var(--line);
     flex-shrink: 0;
 }
 
@@ -78,9 +78,9 @@
     position: absolute;
     top: calc(100% + 6px);
     right: 0;
-    background-color: var(--bg-panel);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-md);
+    background-color: var(--panel-inset);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
     padding: var(--spacing-lg);
     min-width: 180px;
     z-index: 20;
@@ -93,7 +93,7 @@
 
 .overlaySection {
     font-size: var(--font-size-sm);
-    color: var(--text-secondary);
+    color: var(--text-3);
     text-transform: uppercase;
     letter-spacing: 0.05em;
     margin-top: 6px;
@@ -109,18 +109,18 @@
     align-items: center;
     gap: var(--spacing-md);
     font-size: var(--font-size-lg);
-    color: var(--text-primary);
+    color: var(--text);
     cursor: pointer;
     padding: 2px 0;
     user-select: none;
 }
 
 .overlayRow:hover {
-    color: var(--text-bright);
+    color: var(--text);
 }
 
 .overlayRow input[type="checkbox"] {
-    accent-color: var(--accent-blue);
+    accent-color: var(--accent);
     width: 14px;
     height: 14px;
     cursor: pointer;

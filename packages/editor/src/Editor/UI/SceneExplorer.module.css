@@ -11,26 +11,26 @@
     height: 24px;
     cursor: pointer;
     gap: var(--spacing-sm);
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
     padding-right: var(--spacing-md);
 }
 
 .row:hover {
-    background-color: var(--bg-hover);
+    background-color: var(--hover);
 }
 
 .selected {
-    background-color: var(--bg-selected);
+    background-color: var(--accent-tint);
 }
 
 .selected:hover {
-    background-color: var(--bg-selected);
+    background-color: var(--accent-tint);
 }
 
 .arrow {
     width: 12px;
     font-size: 10px;
-    color: var(--text-secondary);
+    color: var(--text-3);
     cursor: pointer;
     flex-shrink: 0;
     text-align: center;
@@ -51,7 +51,7 @@
 }
 
 .name {
-    color: var(--text-primary);
+    color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

@@ -1,13 +1,13 @@
 .statusBar {
     height: 22px;
     min-height: 22px;
-    background-color: var(--bg-statusbar);
+    background-color: var(--bg-chrome);
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 0 var(--spacing-md);
     font-size: var(--font-size-xs);
-    color: var(--text-bright);
+    color: var(--text);
 }
 
 .section {
@@ -51,7 +51,7 @@
     font-size: inherit;
     padding: 0 var(--spacing-sm);
     height: 18px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
     cursor: pointer;
 }
 

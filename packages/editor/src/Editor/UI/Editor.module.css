@@ -2,7 +2,7 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    background-color: var(--bg-primary);
+    background-color: var(--bg);
 }
 
 .main {
@@ -28,14 +28,14 @@
 .editor {
     flex: 1;
     height: 100%;
-    background-color: var(--bg-primary);
+    background-color: var(--bg);
 }
 
 .panel {
     font-family: var(--font-ui);
     font-size: var(--font-size-lg);
-    color: var(--text-primary);
-    background-color: var(--bg-secondary);
+    color: var(--text);
+    background-color: var(--panel);
 }
 
 .panelContent {

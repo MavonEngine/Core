@@ -2,13 +2,13 @@
   width: 40px;
   min-width: 40px;
   height: 100%;
-  background-color: var(--bg-header);
+  background-color: var(--panel);
   display: flex;
   flex-direction: column;
   align-items: center;
   padding: var(--spacing-md) 0;
   gap: var(--spacing-xs);
-  border-right: 1px solid var(--border-primary);
+  border-right: 1px solid var(--line);
 }
 
 .icon {
@@ -18,16 +18,16 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-sm);
   transition: background-color 0.1s ease;
 }
 
 .icon:hover {
-  background-color: var(--bg-hover);
+  background-color: var(--hover);
 }
 
 .icon.active {
-  background-color: var(--accent-blue);
+  background-color: var(--accent);
 }
 
 .icon svg {

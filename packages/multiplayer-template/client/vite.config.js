@@ -23,6 +23,8 @@ export default {
       allow: [
         templateRoot,
         resolve(clientRoot, '../../'),
+        // The monorepo's hoisted dependencies, e.g. the editor's fonts
+        resolve(clientRoot, '../../../node_modules'),
       ],
     },
   },
