@@ -33,6 +33,31 @@ function graph(color: number[]) {
   })
 }
 
+/** A graph whose roughness is its `tiling` parameter, enough to see the parameter's uniform */
+function tiledGraph() {
+  return parseGraphData({
+    kind: 'material',
+    name: 'wood',
+    nodes: [
+      { id: 'out', type: 'material.output' },
+      {
+        id: 'p',
+        type: 'input.parameter',
+        values: { name: 'tiling' },
+      },
+    ],
+    edges: [
+      {
+        from: { node: 'p', port: 'value' },
+        to: { node: 'out', port: 'roughness' },
+      },
+    ],
+    parameters: [
+      { name: 'tiling', type: 'float', default: 1 },
+    ],
+  })
+}
+
 describe('materialGraphLibrary', () => {
   afterEach(() => vi.unstubAllGlobals())
 
@@ -84,5 +109,79 @@ describe('materialGraphLibrary', () => {
     await expect(library.apply(mesh, 'missing')).rejects.toThrow('404 Not Found')
     expect(mesh.material).toBe(own)
     expect(library.graphOf(mesh)).toBeUndefined()
+  })
+
+  describe('parameter overrides', () => {
+    function library() {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(tiledGraph()))))
+      return new MaterialGraphLibrary()
+    }
+
+    it('gives a mesh with overrides a material of its own, others keep sharing', async () => {
+      const lib = library()
+      const shared = new Mesh()
+      const tiled = new Mesh()
+
+      const sharedMaterial = await lib.apply(shared, 'wood')
+      const own = await lib.apply(tiled, 'wood', { tiling: 4 })
+
+      expect(own).not.toBe(sharedMaterial)
+      expect(tiled.material).toBe(own)
+      expect(lib.parametersOf(tiled)).toEqual({ tiling: 4 })
+      expect((await lib.load('wood')).parameters.tiling.value).toBe(1)
+    })
+
+    it('updates its own material in place, and shares again without overrides', async () => {
+      const lib = library()
+      const mesh = new Mesh()
+      const own = await lib.apply(mesh, 'wood', { tiling: 4 })
+      const dispose = vi.spyOn(own, 'dispose')
+
+      lib.setParameters(mesh, { tiling: 8 })
+      expect(mesh.material).toBe(own)
+
+      lib.setParameters(mesh, {})
+      expect(mesh.material).toBe((await lib.load('wood')).material)
+      expect(dispose).toHaveBeenCalled()
+    })
+
+    it('uses overrides set while the graph loads', async () => {
+      const lib = library()
+      const mesh = new Mesh()
+      const pending = lib.apply(mesh, 'wood')
+      lib.setParameters(mesh, { tiling: 3 })
+
+      const material = await pending
+
+      expect(material).not.toBe((await lib.load('wood')).material)
+      expect(lib.parametersOf(mesh)).toEqual({ tiling: 3 })
+    })
+
+    it('compiles its own material again, with its overrides, when the graph changes', async () => {
+      const lib = library()
+      const mesh = new Mesh()
+      const before = await lib.apply(mesh, 'wood', { tiling: 4 })
+      const dispose = vi.spyOn(before, 'dispose')
+
+      const { material: shared } = lib.set('wood', tiledGraph())
+
+      expect(mesh.material).not.toBe(before)
+      expect(mesh.material).not.toBe(shared)
+      expect(dispose).toHaveBeenCalled()
+      expect(lib.parametersOf(mesh)).toEqual({ tiling: 4 })
+    })
+
+    it('disposes its own material when released', async () => {
+      const lib = library()
+      const mesh = new Mesh()
+      const own = await lib.apply(mesh, 'wood', { tiling: 4 })
+      const dispose = vi.spyOn(own, 'dispose')
+
+      lib.release(mesh)
+
+      expect(dispose).toHaveBeenCalled()
+      expect(mesh.material).toBe((await lib.load('wood')).material)
+      expect(lib.parametersOf(mesh)).toEqual({})
+    })
   })
 })

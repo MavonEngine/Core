@@ -163,6 +163,10 @@
     background: var(--bg);
 }
 
+.numberField {
+    flex: 1 1 0;
+}
+
 .axisField:focus-within {
     border-color: var(--accent);
 }

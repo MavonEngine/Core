@@ -1,7 +1,7 @@
 import type { SceneEntry } from '@mavonengine/core/Scene/GameScene'
 import type { ContainerApi } from '@tweakpane/core'
 import type { Object3D } from 'three'
-import EditorHelper from '@mavonengine/core/Editor/EditorHelper'
+import EditorHelper, { attachmentProperties } from '@mavonengine/core/Editor/EditorHelper'
 import { getSceneObject } from '@mavonengine/core/Scene/SceneObjectRegistry'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Mesh } from 'three'
@@ -145,6 +145,19 @@ function ReadonlyRow({ label, value }: { label: string, value: string }) {
     <div className={styles.propertyRow}>
       <span className={styles.propertyLabelWide}>{label}</span>
       <span className={styles.valueDisplay}>{value}</span>
+    </div>
+  )
+}
+
+/** A number with no fixed range: drag sideways or type it */
+function NumberRow({ label, value, min, max, step, onChange }: { label: string, value: number, min?: number, max?: number, step?: number, onChange(v: number): void }) {
+  const clamp = (v: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v))
+  return (
+    <div className={styles.propertyRow}>
+      <span className={styles.propertyLabelWide}>{label}</span>
+      <label className={`${styles.axisField} ${styles.numberField}`} aria-label={label}>
+        <DraggableInput className={styles.draggableInput} value={value} speed={step} onChange={v => onChange(clamp(v))} />
+      </label>
     </div>
   )
 }
@@ -376,14 +389,16 @@ export default function PropertiesPanel() {
     }
   }, [])
 
-  /* poll for live updates (e.g. dragging gizmos) — only re-render when transform actually changed */
+  /* poll for live updates (e.g. dragging gizmos) — only re-render when the transform or the helper's fields changed */
   const prevTransformRef = useRef('')
   useEffect(() => {
     if (!object)
       return
     prevTransformRef.current = ''
     const id = setInterval(() => {
-      const key = `${object.position.x},${object.position.y},${object.position.z},${object.rotation.x},${object.rotation.y},${object.rotation.z},${object.scale.x},${object.scale.y},${object.scale.z}`
+      // The helper's fields can change on their own, e.g. a material graph's parameters once it has loaded
+      const fields = attachmentProperties(EditorHelper.from(object)?.attachment)?.map(field => field.label).join() ?? ''
+      const key = `${object.position.x},${object.position.y},${object.position.z},${object.rotation.x},${object.rotation.y},${object.rotation.z},${object.scale.x},${object.scale.y},${object.scale.z}|${fields}`
       if (key !== prevTransformRef.current) {
         prevTransformRef.current = key
         tick()
@@ -402,7 +417,7 @@ export default function PropertiesPanel() {
         ? object.material
         : [object.material])
     : []
-  const helperProperties = EditorHelper.from(object)?.attachment?.properties ?? null
+  const helperProperties = attachmentProperties(EditorHelper.from(object)?.attachment)
   let section = 0
 
   return (
@@ -533,6 +548,22 @@ export default function PropertiesPanel() {
                 if (field.type === 'slider') {
                   return (
                     <SliderRow
+                      key={field.label}
+                      label={field.label}
+                      min={field.min}
+                      max={field.max}
+                      step={field.step}
+                      value={field.getValue()}
+                      onChange={(v) => {
+                        field.setValue(v)
+                        tick()
+                      }}
+                    />
+                  )
+                }
+                if (field.type === 'number') {
+                  return (
+                    <NumberRow
                       key={field.label}
                       label={field.label}
                       min={field.min}
