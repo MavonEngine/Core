@@ -18,6 +18,7 @@ import { outline } from 'three/examples/jsm/tsl/display/OutlineNode.js'
 import { color, vec4 } from 'three/tsl'
 import { applyShadeMode } from './Editor/applyShadeMode'
 import BrushTool from './Editor/Brushes/BrushTool'
+import { installConsoleCapture } from './Editor/Console/consoleCapture'
 import { DEFAULT_SCENE_NAME, demoScene } from './Editor/demoScene'
 import EditorCameraControls from './Editor/EditorCameraControls'
 import NetworkOverlay from './Editor/Network/NetworkOverlay'
@@ -25,6 +26,9 @@ import { registerEditorPanel, unregisterEditorPanel } from './Editor/panels'
 
 export type { EditorPanelDefinition, EditorPanelLocation } from './Editor/panels'
 export { registerEditorPanel, unregisterEditorPanel } from './Editor/panels'
+
+// Keep what the game logs from the start, for the Console panel, not only from when the editor opens
+installConsoleCapture()
 
 export type ShadeMode = 'solid' | 'flat' | 'wireframe'
 
