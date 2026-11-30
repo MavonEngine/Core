@@ -2,7 +2,7 @@ import type { DevMiddleware, DevPluginContext } from '@mavonengine/core/Plugins/
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { GltfJson } from './gltfAlpha'
 import type { AssetKind, ImportedAsset, PolyHavenAsset, Resolution, TextureMap } from './shared'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import process from 'node:process'
 import { readBody } from '@mavonengine/core/Plugins/devRequest'
@@ -63,6 +63,20 @@ export class HttpError extends Error {
 /** The part of the dev context this uses, so tests can make one */
 export type PolyHavenContext = Pick<DevPluginContext, 'dataDir' | 'filesDir' | 'projectRoot' | 'options' | 'logger' | 'updateOptions'>
 
+/**
+ * Put the cached file `from` at `to` without a second copy on disk: a hard link, both names for the same data. A copy
+ * where a link can't be made, e.g. on another drive
+ */
+function linkFile(from: string, to: string) {
+  rmSync(to, { force: true })
+  try {
+    linkSync(from, to)
+  }
+  catch {
+    copyFileSync(from, to)
+  }
+}
+
 function writeAtomic(file: string, data: string | Uint8Array) {
   mkdirSync(dirname(file), { recursive: true })
   const temp = `${file}.${process.pid}.tmp`
@@ -112,7 +126,7 @@ export class PolyHaven {
       catch (err) {
         if (!existsSync(file))
           throw err
-        this.ctx.logger.warn(`Poly Haven: using the cached ${path}, ${(err as Error).message}`)
+        this.ctx.logger.warn(`using the cached ${path}, ${(err as Error).message}`)
       }
     }
     return JSON.parse(readFileSync(file, 'utf8')) as T
@@ -219,7 +233,7 @@ export class PolyHaven {
         entry,
       ]
     })
-    this.ctx.logger.info(`Poly Haven: imported ${kind.slice(0, -1)} ${id} at ${entry.resolution}`)
+    this.ctx.logger.info(`imported ${kind.slice(0, -1)} ${id} at ${entry.resolution}`)
     return { ...entry, graphCreated }
   }
 
@@ -238,7 +252,7 @@ export class PolyHaven {
       const dir = resolveInside(this.ctx.filesDir, entry.id)!
       const present = () => existsSync(dir) && Object.values(entry.files).every(path => existsSync(join(this.ctx.filesDir, path)))
       if (!present()) {
-        this.ctx.logger.info(`Poly Haven: fetching ${entry.kind.slice(0, -1)} ${entry.id} at ${entry.resolution} for the release`)
+        this.ctx.logger.info(`fetching ${entry.kind.slice(0, -1)} ${entry.id} at ${entry.resolution} for the release`)
         await this.fetchFiles(entry.id, entry.kind, entry.resolution, entry.name)
         if (!present())
           throw new Error(`${entry.id} doesn't have the files it was imported with any more: import it again`)
@@ -328,7 +342,7 @@ export class PolyHaven {
           ? tree.Diffuse
           : undefined))?.[entry.resolution]?.png
         if (!png) {
-          this.ctx.logger.warn(`Poly Haven: no PNG of ${image.map} for ${id}, its cut-out shows as a solid card`)
+          this.ctx.logger.warn(`no PNG of ${image.map} for ${id}, its cut-out shows as a solid card`)
           continue
         }
         copies.push([image.png, await this.download(id, entry.resolution, png, image.png)])
@@ -353,7 +367,7 @@ export class PolyHaven {
       if (!target)
         throw new HttpError(502, `Poly Haven listed a file outside the asset's directory: ${path}`)
       mkdirSync(dirname(target), { recursive: true })
-      copyFileSync(cached, target)
+      linkFile(cached, target)
     }
 
     return entry
@@ -406,7 +420,7 @@ export function polyHavenMiddleware(ctx: PolyHavenContext, polyHaven = new PolyH
         ? err.status
         : 500
       if (status >= 500)
-        ctx.logger.warn(`Poly Haven: ${req.method} ${req.url} failed: ${(err as Error).message}`)
+        ctx.logger.warn(`${req.method} ${req.url} failed: ${(err as Error).message}`)
       return sendJson(res, status, { error: (err as Error).message })
     }
     next()

@@ -1,5 +1,5 @@
 import type { AmbientCgContext } from '../src/dev'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -271,6 +271,8 @@ describe('importing', () => {
     const cached = join(ctx.dataDir, 'downloads', 'Concrete049')
     expect(readdirSync(cached)).toEqual(['2K-JPG'])
     expect(existsSync(join(cached, '2K-JPG', 'maps.json'))).toBe(true)
+    // The same data as the cached map, not a second copy
+    expect(statSync(join(dir, 'Concrete049_2K-JPG_Color.jpg')).ino).toBe(statSync(join(cached, '2K-JPG', 'Concrete049_2K-JPG_Color.jpg')).ino)
 
     const graph = JSON.parse(readFileSync(join(root, 'graphs', 'ambientcg_Concrete049.graph.json'), 'utf8'))
     expect(graph).toMatchObject({ kind: 'material', name: 'ambientcg_Concrete049' })

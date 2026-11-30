@@ -81,7 +81,7 @@ The browser never talks to Poly Haven. The plugin's dev entry fetches everything
 | Asset lists, file lists | `api/` | A day, then refreshed. Used however old when Poly Haven can't be reached |
 | Thumbnails | `thumbs/<id>.png` | Until you delete them |
 | Downloads | `downloads/<id>/<resolution>/` | Until you delete them: importing again or at another resolution reuses them |
-| Imported files | `files/<id>/` | What the game loads. Downloaded again by the release build when missing |
+| Imported files | `files/<id>/` | What the game loads: hard links to the downloads, so they take no extra space. Downloaded again by the release build when missing |
 
 Delete the directory to start over. The next build downloads again what the scenes use.
 

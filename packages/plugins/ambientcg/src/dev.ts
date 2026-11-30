@@ -2,7 +2,7 @@ import type { DevMiddleware, DevPluginContext } from '@mavonengine/core/Plugins/
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import type { AmbientCgAsset, AssetKind, ImportedAsset, MaterialMap, Resolution } from './shared'
-import { copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, createWriteStream, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
 import process from 'node:process'
 import { Readable } from 'node:stream'
@@ -74,6 +74,20 @@ export class HttpError extends Error {
 /** The part of the dev context this uses, so tests can make one */
 export type AmbientCgContext = Pick<DevPluginContext, 'dataDir' | 'filesDir' | 'projectRoot' | 'options' | 'logger' | 'updateOptions'>
 
+/**
+ * Put the cached file `from` at `to` without a second copy on disk: a hard link, both names for the same data. A copy
+ * where a link can't be made, e.g. on another drive
+ */
+function linkFile(from: string, to: string) {
+  rmSync(to, { force: true })
+  try {
+    linkSync(from, to)
+  }
+  catch {
+    copyFileSync(from, to)
+  }
+}
+
 function writeAtomic(file: string, data: string | Uint8Array) {
   mkdirSync(dirname(file), { recursive: true })
   const temp = `${file}.${process.pid}.tmp`
@@ -144,7 +158,7 @@ export class AmbientCg {
       catch (err) {
         if (!existsSync(file))
           throw err
-        this.ctx.logger.warn(`ambientCG: using the cached ${what}, ${(err as Error).message}`)
+        this.ctx.logger.warn(`using the cached ${what}, ${(err as Error).message}`)
       }
     }
     return JSON.parse(readFileSync(file, 'utf8')) as T
@@ -344,7 +358,7 @@ export class AmbientCg {
         entry,
       ]
     })
-    this.ctx.logger.info(`ambientCG: imported ${id} at ${entry.resolution}`)
+    this.ctx.logger.info(`imported ${id} at ${entry.resolution}`)
     return { ...entry, graphCreated }
   }
 
@@ -363,7 +377,7 @@ export class AmbientCg {
         continue
       const present = () => paths.every(path => existsSync(join(this.ctx.filesDir, path)))
       if (!present()) {
-        this.ctx.logger.info(`ambientCG: fetching ${entry.kind.slice(0, -1)} ${entry.id} at ${entry.resolution} for the release`)
+        this.ctx.logger.info(`fetching ${entry.kind.slice(0, -1)} ${entry.id} at ${entry.resolution} for the release`)
         await this.fetchFiles(entry.id, entry.kind, entry.resolution, entry.name)
         if (!present())
           throw new Error(`${entry.id} doesn't have the files it was imported with any more: import it again`)
@@ -403,7 +417,7 @@ export class AmbientCg {
     rmSync(dir, { recursive: true, force: true })
     mkdirSync(dir, { recursive: true })
     for (const [key, file] of Object.entries(maps)) {
-      copyFileSync(join(cached, file), join(dir, file))
+      linkFile(join(cached, file), join(dir, file))
       // Relative to the files directory, served at the plugin's asset URL
       entry.files[key as MaterialMap | 'hdr'] = `${id}/${file}`
     }
@@ -457,7 +471,7 @@ export function ambientCgMiddleware(ctx: AmbientCgContext, ambientCg = new Ambie
         ? err.status
         : 500
       if (status >= 500)
-        ctx.logger.warn(`ambientCG: ${req.method} ${req.url} failed: ${(err as Error).message}`)
+        ctx.logger.warn(`${req.method} ${req.url} failed: ${(err as Error).message}`)
       return sendJson(res, status, { error: (err as Error).message })
     }
     next()

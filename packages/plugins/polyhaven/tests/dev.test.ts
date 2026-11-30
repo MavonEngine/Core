@@ -1,5 +1,5 @@
 import type { PolyHavenContext } from '../src/dev'
-import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -294,6 +294,8 @@ describe('importing', () => {
     })
     expect(readFileSync(join(ctx.filesDir, 'rock_wall/rock_wall_diff_2k.jpg'), 'utf8')).toBe('bytes of rock_wall_diff_2k.jpg')
     expect(existsSync(join(ctx.dataDir, 'downloads', 'rock_wall', '2k', 'rock_wall_diff_2k.jpg'))).toBe(true)
+    // The same data as the cached download, not a second copy
+    expect(statSync(join(ctx.filesDir, 'rock_wall/rock_wall_diff_2k.jpg')).ino).toBe(statSync(join(ctx.dataDir, 'downloads', 'rock_wall', '2k', 'rock_wall_diff_2k.jpg')).ino)
 
     const graph = JSON.parse(readFileSync(join(root, 'graphs', 'polyhaven_rock_wall.graph.json'), 'utf8'))
     expect(graph).toMatchObject({ kind: 'material', name: 'polyhaven_rock_wall' })

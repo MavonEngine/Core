@@ -101,7 +101,7 @@ The browser never talks to ambientCG. The plugin's dev entry fetches everything 
 | Asset lists, download lists | `api/` | A day, then refreshed. Used however old when ambientCG can't be reached |
 | Thumbnails | `thumbs/<id>.png` | Until you delete them |
 | Maps and `.exr` files | `downloads/<id>/<attribute>/` | Until you delete them: importing again or at another resolution reuses them |
-| Imported files | `files/<id>/` | What the game loads. Downloaded again by the release build when missing |
+| Imported files | `files/<id>/` | What the game loads: hard links to the downloads, so they take no extra space. Downloaded again by the release build when missing |
 
 The ZIP is unpacked as soon as it's downloaded and then deleted. Only the maps or the `.exr` are kept. Delete the directory to start over. The next build downloads again what the scenes use.
 
