@@ -6,7 +6,6 @@ import { materialGraphs } from '@mavonengine/core/Graph/Material/MaterialGraphs'
 import { defineClientPlugin, devPluginBase } from '@mavonengine/core/Plugins/types'
 import { RepeatWrapping, SRGBColorSpace, Texture } from 'three'
 import { dropHandler } from './drop'
-import { normalMapNode, normalMapTsl } from './nodes'
 import { mountPanel } from './panel'
 import { openPreview } from './preview'
 import { waitUntilServed } from './served'
@@ -44,8 +43,6 @@ export default defineClientPlugin({
   assets: ctx => importedResources(importedAssets(ctx.options)),
 
   setup(ctx) {
-    ctx.registerNode(normalMapNode, normalMapTsl)
-
     const imported = importedAssets(ctx.options)
     const prepare = () => prepareTextures(ctx.game, imported)
     prepare()

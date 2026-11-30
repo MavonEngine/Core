@@ -18,6 +18,8 @@ import {
   mix,
   normalize,
   normalLocal,
+  normalMap,
+  normalView,
   normalWorld,
   positionLocal,
   positionWorld,
@@ -241,6 +243,12 @@ const BUILTIN: Record<string, TslImplementation> = {
       : texture(map)
     return { color: sample, rgb: sample.xyz, alpha: sample.w }
   },
+  // Unconnected, the mesh's own normal
+  'texture.normalMap': ({ color, strength }, { connected }) => ({
+    normal: connected.has('color')
+      ? normalMap(color, vec2(strength, strength))
+      : normalView,
+  }),
   'noise.perlin3d': ({ position }) => ({
     value: perlinNoise3D(position),
   }),

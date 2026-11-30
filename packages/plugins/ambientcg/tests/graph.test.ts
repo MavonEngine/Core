@@ -1,20 +1,15 @@
 import type { MaterialMap } from '../src/shared'
 import { compileMaterialGraph } from '@mavonengine/core/Graph/Material/compileMaterialGraph'
-import { registerTslNode } from '@mavonengine/core/Graph/Material/tslNodes'
-import { registerNode } from '@mavonengine/core/Graph/NodeRegistry'
 import { registerBuiltinNodes } from '@mavonengine/core/Graph/Nodes/builtin'
 import { analyzeGraph } from '@mavonengine/core/Graph/validate'
 import { Texture } from 'three'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { normalMapNode, normalMapTsl } from '../src/nodes'
-import { importedAssets, importedResources, MATERIAL_MAPS, materialGraph, NORMAL_MAP_NODE, PACKAGE, textureResource } from '../src/shared'
+import { importedAssets, importedResources, MATERIAL_MAPS, materialGraph, textureResource } from '../src/shared'
 
 const ALL = Object.keys(MATERIAL_MAPS) as MaterialMap[]
 
 beforeAll(() => {
   registerBuiltinNodes()
-  registerNode({ ...normalMapNode, type: NORMAL_MAP_NODE, plugin: PACKAGE })
-  registerTslNode(NORMAL_MAP_NODE, normalMapTsl)
 })
 
 describe('materialGraph', () => {

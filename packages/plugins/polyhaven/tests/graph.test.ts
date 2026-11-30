@@ -1,17 +1,12 @@
 import { compileMaterialGraph } from '@mavonengine/core/Graph/Material/compileMaterialGraph'
-import { registerTslNode } from '@mavonengine/core/Graph/Material/tslNodes'
-import { registerNode } from '@mavonengine/core/Graph/NodeRegistry'
 import { registerBuiltinNodes } from '@mavonengine/core/Graph/Nodes/builtin'
 import { analyzeGraph } from '@mavonengine/core/Graph/validate'
 import { Texture } from 'three'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { normalMapNode, normalMapTsl } from '../src/nodes'
-import { importedAssets, importedResources, NORMAL_MAP_NODE, PACKAGE, textureGraph, textureResource } from '../src/shared'
+import { importedAssets, importedResources, textureGraph, textureResource } from '../src/shared'
 
 beforeAll(() => {
   registerBuiltinNodes()
-  registerNode({ ...normalMapNode, type: NORMAL_MAP_NODE, plugin: PACKAGE })
-  registerTslNode(NORMAL_MAP_NODE, normalMapTsl)
 })
 
 describe('textureGraph', () => {

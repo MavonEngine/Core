@@ -119,9 +119,6 @@ export function importedResources(imported: ImportedAsset[]): Asset[] {
     : []))
 }
 
-/** The type of the Normal Map node this plugin registers, as graph files name it */
-export const NORMAL_MAP_NODE = `${PACKAGE}:normalMap`
-
 /**
  * A material graph for an import: each map sampled with tiled UVs. Color and emission straight into the output, the
  * red channel of the roughness, metalness, ambient occlusion and opacity maps into theirs, the normal map through the
@@ -238,7 +235,7 @@ export function materialGraph(id: string, maps: MaterialMap[]): GraphData {
     const node = sample('normal')
     nodes.push({
       id: 'normalMap_1',
-      type: NORMAL_MAP_NODE,
+      type: 'texture.normalMap',
       position: [640, y - 200],
     })
     edges.push(

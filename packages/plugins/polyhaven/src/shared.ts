@@ -130,9 +130,6 @@ export function importedResources(imported: ImportedAsset[]): Asset[] {
   })
 }
 
-/** The type of the Normal Map node this plugin registers, as graph files name it */
-export const NORMAL_MAP_NODE = `${PACKAGE}:normalMap`
-
 /**
  * A material graph for an imported texture: its maps sampled with tiled UVs, base color into the color, ambient
  * occlusion, roughness and metalness out of the ARM map, the normal map through the Normal Map node, and the height map
@@ -225,7 +222,7 @@ export function textureGraph(id: string, maps: TextureMap[]): GraphData {
   if (has.has('nor')) {
     nodes.push(sample('nor', 360), {
       id: 'normalMap_1',
-      type: NORMAL_MAP_NODE,
+      type: 'texture.normalMap',
       position: [640, 360],
     })
     uvInto('nor_1')

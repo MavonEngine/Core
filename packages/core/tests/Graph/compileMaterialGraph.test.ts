@@ -155,6 +155,43 @@ describe('compileMaterialGraph', () => {
     expect(material.roughnessNode).toBeNull()
   })
 
+  it('turns a normal map into the surface normal', () => {
+    const { material } = compileMaterialGraph(graph({
+      nodes: [
+        {
+          id: 'tex',
+          type: 'texture.sample',
+          position: [0, 0],
+          values: { texture: 'rock_normal' },
+        },
+        {
+          id: 'normalMap',
+          type: 'texture.normalMap',
+          position: [0, 0],
+          values: { strength: 0.5 },
+        },
+        {
+          id: 'out',
+          type: 'material.output',
+          position: [0, 0],
+        },
+      ],
+      edges: [
+        {
+          from: { node: 'tex', port: 'rgb' },
+          to: { node: 'normalMap', port: 'color' },
+        },
+        {
+          from: { node: 'normalMap', port: 'normal' },
+          to: { node: 'out', port: 'normal' },
+        },
+      ],
+    }), {
+      textures: () => new Texture(),
+    })
+    expect(material.normalNode).toBeTruthy()
+  })
+
   it('makes a uniform per parameter, starting at the given value or the default', () => {
     const { parameters } = compileMaterialGraph(lava, {
       parameters: { speed: 3 },

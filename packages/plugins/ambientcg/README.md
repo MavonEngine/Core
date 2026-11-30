@@ -52,7 +52,7 @@ The color and emission maps are set to sRGB and every map is set to repeat. Thre
 
 ### The Normal Map node
 
-The plugin adds a **Normal Map** node (category Texture, `@mavonengine/ambientcg:normalMap` in graph files). It turns a tangent-space normal map into the surface normal that the Material Output's **Normal** input expects, with a **Strength** input. You can use it with any normal map.
+The normal map goes through the engine's built-in **Normal Map** node (category Texture, `texture.normalMap` in graph files). It turns a tangent-space normal map into the surface normal that the Material Output's **Normal** input expects, with a **Strength** input.
 
 ## Caching
 
