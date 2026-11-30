@@ -41,6 +41,13 @@ const ASSETS = {
     },
   },
   models: {
+    fern: {
+      name: 'Fern',
+      categories: ['plants'],
+      tags: [],
+      authors: {},
+      download_count: 2,
+    },
     crate: {
       name: 'Crate',
       categories: ['props'],
@@ -97,6 +104,26 @@ const FILES: Record<string, unknown> = {
       },
     },
   },
+  fern: {
+    leaves_diff: {
+      '1k': {
+        jpg: { url: `${DL}/Models/jpg/1k/fern/fern_leaves_diff_1k.jpg` },
+        png: { url: `${DL}/Models/png/1k/fern/fern_leaves_diff_1k.png` },
+      },
+    },
+    gltf: {
+      '1k': {
+        gltf: {
+          url: `${DL}/Models/gltf/1k/fern/fern_1k.gltf`,
+          include: {
+            'fern.bin': { url: `${DL}/Models/gltf/8k/fern/fern.bin` },
+            'textures/fern_stem_diff_1k.jpg': { url: `${DL}/Models/jpg/1k/fern/fern_stem_diff_1k.jpg` },
+            'textures/fern_leaves_diff_1k.jpg': { url: `${DL}/Models/jpg/1k/fern/fern_leaves_diff_1k.jpg` },
+          },
+        },
+      },
+    },
+  },
   evil: {
     gltf: {
       '1k': {
@@ -115,6 +142,35 @@ const FILES: Record<string, unknown> = {
         jpg: { url: 'https://example.com/diff.jpg' },
       },
     },
+  },
+}
+
+/** The .gltf files, by name: a fern whose leaves are cut out by alpha */
+const GLTFS: Record<string, unknown> = {
+  'fern_1k.gltf': {
+    materials: [
+      {
+        name: 'stem',
+        pbrMetallicRoughness: {
+          baseColorTexture: { index: 0 },
+        },
+      },
+      {
+        name: 'leaves',
+        alphaMode: 'BLEND',
+        pbrMetallicRoughness: {
+          baseColorTexture: { index: 1 },
+        },
+      },
+    ],
+    textures: [
+      { source: 0 },
+      { source: 1 },
+    ],
+    images: [
+      { uri: 'textures/fern_stem_diff_1k.jpg', mimeType: 'image/jpeg' },
+      { uri: 'textures/fern_leaves_diff_1k.jpg', mimeType: 'image/jpeg' },
+    ],
   },
 }
 
@@ -151,8 +207,12 @@ function setup(files = FILES) {
       return Response.json(files[url.pathname.slice('/files/'.length)] ?? {})
     if (url.hostname === 'cdn.polyhaven.com')
       return new Response(`thumb of ${url.pathname}`)
-    if (url.hostname === 'dl.polyhaven.org')
-      return new Response(`bytes of ${url.pathname.split('/').pop()}`)
+    if (url.hostname === 'dl.polyhaven.org') {
+      const name = url.pathname.split('/').pop()!
+      if (name.endsWith('.gltf'))
+        return Response.json(GLTFS[name] ?? {})
+      return new Response(`bytes of ${name}`)
+    }
     return new Response('not found', { status: 404 })
   })
   return {
@@ -190,7 +250,7 @@ describe('the asset lists', () => {
     utimesSync(file, old, old)
     fetchMock.mockRejectedValueOnce(new Error('offline'))
 
-    expect((await polyHaven.list('models')).map(asset => asset.id)).toEqual(['crate'])
+    expect((await polyHaven.list('models')).map(asset => asset.id)).toEqual(['fern', 'crate'])
     expect(ctx.logger.warn).toHaveBeenCalled()
   })
 })
@@ -270,6 +330,19 @@ describe('importing', () => {
     expect(imported.graph).toBeUndefined()
     for (const file of ['crate_1k.gltf', 'crate.bin', 'textures/crate_diff_1k.jpg'])
       expect(existsSync(join(ctx.publicDir, 'polyhaven/crate', file))).toBe(true)
+  })
+
+  it('a model cut out by alpha gets the PNG of its base color, which has the alpha', async () => {
+    const { ctx, polyHaven } = setup()
+    await polyHaven.import('fern', 'models', '1k')
+    const dir = join(ctx.publicDir, 'polyhaven/fern')
+    expect(readFileSync(join(dir, 'textures/fern_leaves_diff_1k.png'), 'utf8')).toBe('bytes of fern_leaves_diff_1k.png')
+
+    const gltf = JSON.parse(readFileSync(join(dir, 'fern_1k.gltf'), 'utf8'))
+    expect(gltf.images[1]).toEqual({ uri: 'textures/fern_leaves_diff_1k.png', mimeType: 'image/png' })
+    expect(gltf.materials[1]).toMatchObject({ alphaMode: 'MASK', alphaCutoff: 0.5 })
+    // The opaque stem keeps its JPG
+    expect(gltf.images[0].uri).toBe('textures/fern_stem_diff_1k.jpg')
   })
 
   it('an HDRI copies its .hdr', async () => {

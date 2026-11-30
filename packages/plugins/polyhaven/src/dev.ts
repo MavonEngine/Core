@@ -1,5 +1,6 @@
 import type { DevMiddleware, DevPluginContext } from '@mavonengine/core/Plugins/types'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { GltfJson } from './gltfAlpha'
 import type { AssetKind, ImportedAsset, PolyHavenAsset, Resolution, TextureMap } from './shared'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -7,6 +8,7 @@ import process from 'node:process'
 import { readBody } from '@mavonengine/core/Plugins/devRequest'
 import { resolveInside } from '@mavonengine/core/Plugins/ProjectConfig'
 import { defineDevPlugin } from '@mavonengine/core/Plugins/types'
+import { alphaImages, withAlphaImages } from './gltfAlpha'
 import {
   API_BASE,
   ASSET_KINDS,
@@ -255,10 +257,40 @@ export class PolyHaven {
         throw new HttpError(502, `Poly Haven has no glTF of ${id} at ${wanted} or smaller`)
       entry.resolution = found![0]
       const name = `${id}_${entry.resolution}.gltf`
-      copies.push([name, await this.download(id, entry.resolution, gltf, name)])
+      const cachedGltf = await this.download(id, entry.resolution, gltf, name)
       // The .bin and textures, at the paths the .gltf refers to them by
       for (const [path, file] of Object.entries(gltf.include ?? {}))
         copies.push([path, await this.download(id, entry.resolution, file, path)])
+
+      // Cut-out base colors as PNGs, which have the alpha the JPGs lack
+      let json: GltfJson
+      try {
+        json = JSON.parse(readFileSync(cachedGltf, 'utf8')) as GltfJson
+      }
+      catch {
+        throw new HttpError(502, `Poly Haven's glTF of ${id} isn't JSON`)
+      }
+      const alpha = alphaImages(json, id, entry.resolution)
+      for (const image of alpha) {
+        // A model of one part lists its base color as `Diffuse`, like a texture, though its file says `diff`
+        const png = (tree[image.map] ?? (image.map === 'diff'
+          ? tree.Diffuse
+          : undefined))?.[entry.resolution]?.png
+        if (!png) {
+          this.ctx.logger.warn(`Poly Haven: no PNG of ${image.map} for ${id}, its cut-out shows as a solid card`)
+          continue
+        }
+        copies.push([image.png, await this.download(id, entry.resolution, png, image.png)])
+      }
+      const usable = alpha.filter(image => copies.some(([path]) => path === image.png))
+      if (usable.length) {
+        const patched = this.cacheFile('downloads', id, entry.resolution, `${id}_${entry.resolution}.alpha.gltf`)
+        writeAtomic(patched, JSON.stringify(withAlphaImages(json, usable)))
+        copies.push([name, patched])
+      }
+      else {
+        copies.push([name, cachedGltf])
+      }
       entry.files.gltf = urlOf(name)
     }
 
