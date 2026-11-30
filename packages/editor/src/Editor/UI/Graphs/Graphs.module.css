@@ -64,6 +64,42 @@
     min-width: 0;
     height: 100%;
     background: var(--bg);
+
+    /* React Flow's dark theme is a neutral grey: give it the editor's navy tokens instead */
+    --xy-background-color: var(--bg);
+    --xy-background-pattern-dots-color: var(--line-strong);
+    --xy-background-pattern-lines-color: var(--line);
+    --xy-background-pattern-cross-color: var(--line);
+    --xy-edge-label-background-color: var(--panel);
+    --xy-edge-label-color: var(--text-2);
+    --xy-connectionline-stroke: var(--accent);
+    --xy-handle-background-color: var(--text-3);
+    --xy-handle-border-color: var(--panel-inset);
+    --xy-selection-background-color: var(--accent-tint);
+    --xy-selection-border: 1px dotted var(--accent);
+    --xy-resize-background-color: var(--accent);
+    --xy-attribution-background-color: transparent;
+    --xy-controls-box-shadow: var(--shadow-float);
+    --xy-controls-button-background-color: var(--overlay);
+    --xy-controls-button-background-color-hover: var(--line-control);
+    --xy-controls-button-color: var(--text-3);
+    --xy-controls-button-color-hover: var(--text);
+    --xy-controls-button-border-color: var(--line-control);
+    /* Groups and comments are React Flow group nodes: they draw their own frame (.group, .comment), not its grey one */
+    --xy-node-group-background-color: transparent;
+    --xy-node-border: none;
+    --xy-node-boxshadow-hover: none;
+    --xy-node-boxshadow-selected: none;
+    --xy-node-color: var(--text);
+}
+
+.canvas :global(.react-flow__attribution a) {
+    color: var(--text-muted);
+}
+
+.canvas :global(.react-flow__controls) {
+    border-radius: var(--r-lg);
+    overflow: hidden;
 }
 
 .side {
