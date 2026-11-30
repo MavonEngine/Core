@@ -70,9 +70,9 @@ const STYLE = `
 .ph-status { padding: 6px 14px; font-family: var(--font-mono); font-size: 11px; color: var(--text-3); flex-shrink: 0; }
 .ph-status[data-error] { color: var(--danger); }
 .ph-grid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px; padding: 14px; align-content: start; }
-.ph-card { position: relative; display: flex; flex-direction: column; gap: 7px; background: var(--panel-inset); border: 1px solid var(--line-control); border-radius: var(--r-xl); padding: 0 8px 8px; overflow: hidden; }
+.ph-card { position: relative; display: flex; flex-direction: column; gap: 7px; background: var(--panel-inset); border: 1px solid var(--line-control); border-radius: var(--r-xl); padding: 0 8px 8px; }
 .ph-card:hover { border-color: var(--line-accent); box-shadow: 0 0 0 3px var(--accent-ring); }
-.ph-thumb { width: calc(100% + 16px); margin: 0 -8px; aspect-ratio: 1; object-fit: cover; border-bottom: 1px solid var(--line-control); background: var(--bg); }
+.ph-thumb { flex-shrink: 0; width: calc(100% + 16px); margin: 0 -8px; border-radius: calc(var(--r-xl) - 1px) calc(var(--r-xl) - 1px) 0 0; aspect-ratio: 1; object-fit: cover; border-bottom: 1px solid var(--line-control); background: var(--bg); }
 .ph-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); font-size: 11px; color: var(--text); }
 .ph-badge { position: absolute; top: 8px; left: 8px; color: var(--ok); background: var(--overlay); border: 1px solid var(--ok-border); border-radius: var(--r-pill); padding: 1px 7px; font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; }
 .ph-import { height: 26px; background: var(--surface-btn); border: 1px solid var(--line-strong); border-radius: var(--r-md); color: var(--accent-text); font: inherit; font-weight: 500; cursor: pointer; }
