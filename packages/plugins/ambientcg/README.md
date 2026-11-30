@@ -50,7 +50,7 @@ To use it, pick `ambientcg_<id>` as a primitive's material graph. Change the `ti
 
 ### HDRIs
 
-An import takes the `.exr` out of ambientCG's download and puts it in the project's `.mavonengine/`. The tonemapped JPG, `.blend`, `.usdc` and `.tres` files are left out. It loads as the `hdrTexture` resource `ambientcg_<id>`. Dropping it on the viewport makes it the scene's environment, or you can pick it under **environment** in the Scene panel's Settings. The environment lights the scene and can show behind it, with intensity, rotation, tilt and blur. A 1K HDRI is enough for lighting. Use 4K or more for it to look good as the background.
+An import takes the `.exr` out of ambientCG's download and puts it in the project's `.mavonengine/`. The tonemapped JPG, `.blend`, `.usdc` and `.tres` files are left out. It loads as the `hdrTexture` resource `ambientcg_<id>`. Dropping it on the viewport makes it the scene's environment, or you can pick it under **environment** in the Scene panel's Settings. The environment lights the scene and can show behind it, with intensity, rotation, tilt and blur. An HDRI casts no shadows by itself: turn on **sun from map** and the world's sun light shines from the HDRI's sun, with its color and brightness, so it casts them. A 1K HDRI is enough for lighting. Use 4K or more for it to look good as the background.
 
 ## Imports
 

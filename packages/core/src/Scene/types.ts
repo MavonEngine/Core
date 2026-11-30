@@ -56,6 +56,13 @@ export interface SceneEnvironment {
    * map around. Default 0
    */
   tilt?: number
+  /**
+   * Let the world's sun light stand in for the map's sun: shining from its brightest spot, with its color and light,
+   * so it casts shadows, which an environment map doesn't. Turned with the map. Default off
+   */
+  sun?: boolean
+  /** How strong that light is, 1 being as bright as the sun in the map. Default 1 */
+  sunIntensity?: number
 }
 
 export interface SceneSettings {

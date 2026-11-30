@@ -387,6 +387,29 @@ function SceneSettings({ scene }: { scene: GameScene }) {
                   })}
                 />
               </label>
+              <label className={styles.field} title="Let the world's sun light shine from the map's sun, with its color, so it casts shadows. An environment map casts none">
+                <span>sun from map</span>
+                <input
+                  type="checkbox"
+                  checked={!!environment.sun}
+                  onChange={e => setEnvironment({ sun: e.target.checked })}
+                />
+              </label>
+              {environment.sun && (
+                <label className={styles.field} title="1 is as bright as the sun in the map">
+                  <span>sun strength</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="3"
+                    step="0.05"
+                    value={environment.sunIntensity ?? 1}
+                    onChange={e => setEnvironment({
+                      sunIntensity: Number(e.target.value),
+                    })}
+                  />
+                </label>
+              )}
               <label className={styles.field} title="Show the map behind the scene, in place of the background color">
                 <span>as background</span>
                 <input

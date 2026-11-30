@@ -22,6 +22,7 @@ import { registerPrefab } from './Prefab/PrefabRegistry'
 import Renderer from './Renderer'
 import { RapierDebugRenderer } from './Renderer/PhysicsRenderer'
 import { registerBuiltinSceneObjects } from './Scene/builtinSceneObjects'
+import { aimAtSun, lightState, restoreLight } from './Scene/environmentSun'
 import { registerSceneObject, sceneObjectKey } from './Scene/SceneObjectRegistry'
 import { applySceneSettings } from './Scene/sceneSettings'
 import { SCENE_NAME_RE, SCENES_DIR } from './Scene/types'
@@ -335,8 +336,26 @@ export default class Game extends BaseGame {
   /** The environment map the active scene's settings put on the scene */
   private sceneEnvironment?: THREE.Texture
 
+  /** What the world's sun light was before the environment map's sun took it over, to put back */
+  private sunBefore?: ReturnType<typeof lightState>
+
   private applySceneSettings(settings: SceneSettings) {
     this.sceneEnvironment = applySceneSettings(this.scene, settings, this.resources.items, this.sceneEnvironment)
+
+    // The environment map's sun, for shadows: the world's sun light points from it
+    const light = this.world?.environment?.sunLight
+    if (!light)
+      return
+    const environment = settings.environment
+    if (this.sceneEnvironment && environment?.sun) {
+      this.sunBefore ??= lightState(light)
+      if (aimAtSun(light, this.sceneEnvironment, environment, this.scene.environmentRotation))
+        return
+    }
+    if (this.sunBefore) {
+      restoreLight(light, this.sunBefore)
+      this.sunBefore = undefined
+    }
   }
 
   private resize() {
