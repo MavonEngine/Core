@@ -48,13 +48,13 @@
   },
   "devDependencies": {
     "@mavonengine/core": "*",
-    "@types/node": "^24.0.0",
+    "@types/node": "^22.20.7",
     "@types/three": "0.187.0",
     "jsdom": "^31.0.1",
     "three": "0.187.0",
     "tsup": "^9.0.0",
     "typescript": "7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "mavonengine": {
     "target": "client",
