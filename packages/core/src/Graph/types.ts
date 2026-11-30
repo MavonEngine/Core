@@ -186,7 +186,12 @@ export function parseGraphData(value: unknown, fallbackName = 'untitled'): Graph
     const range = Object.fromEntries((['min', 'max'] as const)
       .filter(key => typeof parameter[key] === 'number' && Number.isFinite(parameter[key]))
       .map(key => [key, parameter[key]]))
-    return { name: parameter.name, type: parameter.type, default: parameter.default ?? 0, ...range }
+    return {
+      name: parameter.name,
+      type: parameter.type,
+      default: parameter.default ?? 0,
+      ...range,
+    }
   })
 
   return {
