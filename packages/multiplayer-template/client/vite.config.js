@@ -25,7 +25,9 @@ export default {
         resolve(clientRoot, '../../'),
         // In the monorepo, its hoisted dependencies, e.g. the editor's fonts. A project has its own node_modules
         ...(useSource && existsSync(editorSrc)
-          ? [resolve(clientRoot, '../../../node_modules')]
+          ? [
+              resolve(clientRoot, '../../../node_modules'),
+            ]
           : []),
       ],
     },
