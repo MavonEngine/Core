@@ -1,6 +1,6 @@
 # @mavonengine/ambientcg
 
-Browse [ambientCG](https://ambientcg.com)'s 2000+ CC0 PBR materials in the editor, and pull them into your project with one click. Each one arrives as a ready material graph you can edit in the Graphs view.
+Browse [ambientCG](https://ambientcg.com)'s 2000+ CC0 PBR materials and 400+ HDRIs in the editor, and pull them into your project with one click. A material arrives as a ready material graph you can edit in the Graphs view. An HDRI lights the scene.
 
 ```bash
 npx @mavonengine/cli install @mavonengine/ambientcg
@@ -10,11 +10,13 @@ Or install it from the editor's Plugins view.
 
 ## Using it
 
-The editor gets an **ambientCG** tab in the bottom dock. Search by name, tag or category, pick a resolution (1K to 8K), and press **Import**.
+The editor gets an **ambientCG** tab in the bottom dock. Pick Materials or HDRIs, search by name, tag or category, pick a resolution (1K to 8K), and press **Import**.
 
 - **Imported** shows only what the project has imported.
-- **Drag a card onto a primitive** in the viewport (a plane, box, sphere…) to give it the material. The change is added to the open scene, so saving the scene keeps it. A material that isn't imported yet is imported first, at the selected resolution.
-- **Double-click a card** to open a preview window, with the material on a sphere, cube or plane and a Displacement slider. Drag to orbit, scroll to zoom, right-drag to pan. Previewing a material that isn't imported yet imports it first.
+- **Drag a card into the viewport** to use it there. A material goes on the primitive you drop it on (a plane, box, sphere…). An HDRI becomes the scene's environment. Both go into the open scene, so saving the scene keeps them. An asset that isn't imported yet is imported first, at the selected resolution.
+- **Double-click a card** to open a preview window. A material is shown on a sphere, cube or plane, with a Displacement slider. An HDRI is shown around a mirror ball and a matte one. Drag to orbit, scroll to zoom, right-drag to pan. Previewing an asset that isn't imported yet imports it first.
+
+### Materials
 
 An import takes the maps the material has out of ambientCG's JPG download and puts them in `client/public/ambientcg/<id>/`:
 
@@ -46,6 +48,12 @@ UV × tiling ─┬─ Texture (color)        ── rgb ───────�
 
 To use it, pick `ambientcg_<id>` as a primitive's material graph. Change the `tiling` parameter to repeat the texture. `displacement` starts at 0: raise it to move the surface by the height map, on a mesh with enough segments to show it. A material with an opacity map is transparent. Importing a material again replaces its files but keeps the graph if you already edited it.
 
+### HDRIs
+
+An import takes the `.exr` out of ambientCG's download and puts it in `client/public/ambientcg/<id>/`. The tonemapped JPG, `.blend`, `.usdc` and `.tres` files are left out. It loads as the `hdrTexture` resource `ambientcg_<id>`. Dropping it on the viewport makes it the scene's environment, or you can pick it under **environment** in the Scene panel's Settings. The environment lights the scene and can show behind it, with intensity, rotation and blur. A 1K HDRI is enough for lighting. Use 4K or more for it to look good as the background.
+
+## Imports
+
 Imports load into the open editor right away, without a reload. They are recorded under `imported` in the plugin's options in `mavonengine.json`, so the game loads them on every start, in dev and in a release. Commit `client/public/ambientcg/`, `graphs/` and `mavonengine.json` together.
 
 The color and emission maps are set to sRGB and every map is set to repeat. Three's texture loader leaves both off.
@@ -60,14 +68,14 @@ The browser never talks to ambientCG. The plugin's dev entry fetches everything 
 
 | What | Where | Kept |
 | --- | --- | --- |
-| Material list, download lists | `api/` | A day, then refreshed. Used however old when ambientCG can't be reached |
+| Asset lists, download lists | `api/` | A day, then refreshed. Used however old when ambientCG can't be reached |
 | Thumbnails | `thumbs/<id>.png` | Until you delete them |
-| Maps | `downloads/<id>/<resolution>-JPG/` | Until you delete them: importing again or at another resolution reuses them |
+| Maps and `.exr` files | `downloads/<id>/<attribute>/` | Until you delete them: importing again or at another resolution reuses them |
 
-The ZIP is unpacked as soon as it's downloaded and then deleted. Only the maps are kept. Delete the directory to start over.
+The ZIP is unpacked as soon as it's downloaded and then deleted. Only the maps or the `.exr` are kept. Delete the directory to start over.
 
 ## ambientCG's terms
 
-The materials are [CC0](https://docs.ambientcg.com/license/): you can use them for anything, commercial work included, without credit. The panel still says where they come from, and every request sends the User-Agent `MavonEngine-AmbientCG/<version>`. Files only download from `ambientcg.com` and the storage host it redirects to, `acg-download.struffelproductions.com`. Each redirect is checked.
+The assets are [CC0](https://docs.ambientcg.com/license/): you can use them for anything, commercial work included, without credit. The panel still says where they come from, and every request sends the User-Agent `MavonEngine-AmbientCG/<version>`. Files only download from `ambientcg.com` and the storage host it redirects to, `acg-download.struffelproductions.com`. Each redirect is checked.
 
-Only materials are offered. ambientCG's API doesn't list 3D models separately, and the engine has no loader for HDRIs yet.
+Materials and HDRIs are offered. ambientCG's 34 3D models come as OBJ, which the engine doesn't load, and its decals and atlases aren't offered yet.

@@ -93,6 +93,13 @@ describe('imported assets', () => {
           files: { color: '/ambientcg/Concrete049/c.jpg', normal: '/ambientcg/Concrete049/n.jpg' },
         },
         {
+          id: 'EveningSky049',
+          kind: 'hdris',
+          name: 'Evening Sky',
+          resolution: '1K',
+          files: { hdr: '/ambientcg/EveningSky049/e.exr' },
+        },
+        {
           id: '../evil',
           name: 'x',
           resolution: '1K',
@@ -105,6 +112,7 @@ describe('imported assets', () => {
     expect(importedResources(imported)).toEqual([
       { name: 'ambientcg_Concrete049_color', type: 'texture', path: '/ambientcg/Concrete049/c.jpg' },
       { name: 'ambientcg_Concrete049_normal', type: 'texture', path: '/ambientcg/Concrete049/n.jpg' },
+      { name: 'ambientcg_EveningSky049', type: 'hdrTexture', path: '/ambientcg/EveningSky049/e.exr' },
     ])
   })
 })

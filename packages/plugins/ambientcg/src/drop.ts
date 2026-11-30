@@ -3,10 +3,11 @@ import type { Object3D } from 'three'
 import type { DropHandler } from './panel'
 import type { ImportedAsset } from './shared'
 import { Mesh, Vector2 } from 'three'
+import { hdriResource } from './shared'
 
 /*
- * Dropping an ambientCG card on the viewport: its material graph goes on the primitive it lands on, through the active
- * scene, so saving the scene keeps it.
+ * Dropping an ambientCG card on the viewport: a material's graph goes on the primitive it lands on, an HDRI becomes the
+ * scene's environment. Both through the active scene, so saving the scene keeps them.
  */
 
 const PRIMITIVE_PREFIX = 'Primitive:'
@@ -43,11 +44,27 @@ export function dropTarget(game: DropGame, clientX: number, clientY: number): Dr
   return {}
 }
 
-/** Give the primitive it was dropped on the import's material. Returns what happened, throws when it can't */
+/**
+ * Give the primitive it was dropped on the import's material, or light the scene with an HDRI. Returns what happened,
+ * throws when it can't
+ */
 export function placeDropped(game: Pick<Game, 'activeScene'>, entry: ImportedAsset, target: DropTarget): string {
   const scene = game.activeScene
   if (!scene)
     throw new Error(`Imported ${entry.name}. Open a scene to drop it in`)
+
+  if (entry.kind === 'hdris') {
+    // Its intensity, rotation and blur stay as they were set for the last one
+    scene.setSettings({
+      environment: {
+        intensity: 1,
+        background: true,
+        ...scene.settings.environment,
+        resource: hdriResource(entry.id),
+      },
+    })
+    return `Lit the scene with ${entry.name}`
+  }
   const object = target.object
   if (!object?.type.startsWith(PRIMITIVE_PREFIX))
     throw new Error(`Imported ${entry.name}. Drop it on a primitive (a plane, box, sphere…) to give it the material`)

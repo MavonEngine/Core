@@ -47,15 +47,27 @@ const MATERIALS = [
   raw('Leaves001', 'Leaves 001', ['color', 'opacity'], 30),
 ]
 
-/** The download attributes each material has */
+const HDRIS = [
+  raw('EveningSky049', 'Evening Sky HDRI', [], 20),
+]
+
+/** The download attributes each asset has */
 const ATTRIBUTES: Record<string, string[]> = {
   Concrete049: ['1K-JPG', '2K-JPG', '1K-PNG'],
   Metal064: ['1K-JPG'],
   Leaves001: ['1K-JPG'],
+  EveningSky049: ['1K', '2K', '16K'],
 }
 
 function zipOf(id: string, attribute: string) {
   const prefix = `${id}_${attribute}`
+  if (id === 'EveningSky049') {
+    return makeZip({
+      [`${prefix}_HDR.exr`]: `exr ${attribute}`,
+      [`${prefix}_TONEMAPPED.jpg`]: 'preview',
+      [`${prefix}.blend`]: 'blender file',
+    })
+  }
   if (id === 'Leaves001') {
     // Odd names: a directory that tries to escape, and no color map
     return makeZip({ [`../../${prefix}_Opacity.jpg`]: 'opacity' })
@@ -106,7 +118,10 @@ function setup({ pageSize, redirectTo }: { pageSize?: number, redirectTo?: strin
     if (url.hostname === 'ambientcg.com' && url.pathname === '/api/v2/full_json') {
       const id = url.searchParams.get('id')
       if (id) {
-        const found = MATERIALS.filter(asset => asset.assetId === id).map(asset => ({
+        const found = [
+          ...MATERIALS,
+          ...HDRIS,
+        ].filter(asset => asset.assetId === id).map(asset => ({
           ...asset,
           downloadFolders: {
             default: {
@@ -124,13 +139,16 @@ function setup({ pageSize, redirectTo }: { pageSize?: number, redirectTo?: strin
         }))
         return Response.json({ numberOfResults: found.length, foundAssets: found })
       }
-      expect(url.searchParams.get('type')).toBe('Material')
+      expect(['Material', 'HDRI']).toContain(url.searchParams.get('type'))
+      const all = url.searchParams.get('type') === 'HDRI'
+        ? HDRIS
+        : MATERIALS
       // A smaller page than asked, to see it go on to the next one
       const offset = Number(url.searchParams.get('offset'))
       const size = pageSize ?? Number(url.searchParams.get('limit'))
       return Response.json({
-        numberOfResults: MATERIALS.length,
-        foundAssets: MATERIALS.slice(offset, offset + size),
+        numberOfResults: all.length,
+        foundAssets: all.slice(offset, offset + size),
       })
     }
     if (url.hostname === 'ambientcg.com' && url.pathname === '/get') {
@@ -163,7 +181,7 @@ const calls = (fetchMock: ReturnType<typeof vi.fn>, match: string) => fetchMock.
 describe('the material list', () => {
   it('is fetched page by page once and kept in the data directory', async () => {
     const { ctx, fetchMock, ambientCg } = setup({ pageSize: 2 })
-    const list = await ambientCg.list()
+    const list = await ambientCg.list('materials')
     expect(list.map(asset => asset.id)).toEqual(['Concrete049', 'Metal064', 'Leaves001'])
     expect(list[0]).toMatchObject({
       name: 'Concrete 049',
@@ -178,20 +196,20 @@ describe('the material list', () => {
     })
     expect(calls(fetchMock, 'full_json')).toBe(2)
 
-    await ambientCg.list()
+    await ambientCg.list('materials')
     expect(calls(fetchMock, 'full_json')).toBe(2)
     expect(existsSync(join(ctx.dataDir, 'api', 'materials.json'))).toBe(true)
   })
 
   it('falls back to the cached copy when ambientCG is down', async () => {
     const { ctx, fetchMock, ambientCg } = setup()
-    await ambientCg.list()
+    await ambientCg.list('materials')
     const file = join(ctx.dataDir, 'api', 'materials.json')
     const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
     utimesSync(file, old, old)
     fetchMock.mockRejectedValueOnce(new Error('offline'))
 
-    expect((await ambientCg.list()).length).toBe(3)
+    expect((await ambientCg.list('materials')).length).toBe(3)
     expect(ctx.logger.warn).toHaveBeenCalled()
   })
 })
@@ -229,7 +247,7 @@ describe('mapOfFile', () => {
 describe('importing', () => {
   it('takes the maps out of the download, copies them into the public directory, makes a graph and records it', async () => {
     const { ctx, root, ambientCg, options } = setup()
-    const imported = await ambientCg.import('Concrete049', '2K')
+    const imported = await ambientCg.import('Concrete049', 'materials', '2K')
 
     expect(imported).toMatchObject({
       id: 'Concrete049',
@@ -263,18 +281,18 @@ describe('importing', () => {
 
   it('takes the largest resolution it has up to the one asked for', async () => {
     const { ambientCg } = setup()
-    const imported = await ambientCg.import('Metal064', '8K')
+    const imported = await ambientCg.import('Metal064', 'materials', '8K')
     expect(imported.resolution).toBe('1K')
     expect(imported.files.metalness).toBe('/ambientcg/Metal064/Metal064_1K-JPG_Metalness.jpg')
   })
 
   it('again keeps an edited graph, replaces the files and downloads nothing it has', async () => {
     const { root, ctx, fetchMock, ambientCg, options } = setup()
-    await ambientCg.import('Concrete049', '2K')
+    await ambientCg.import('Concrete049', 'materials', '2K')
     const graphFile = join(root, 'graphs', 'ambientcg_Concrete049.graph.json')
     writeFileSync(graphFile, '{"edited":true}')
 
-    const again = await ambientCg.import('Concrete049', '1K')
+    const again = await ambientCg.import('Concrete049', 'materials', '1K')
     expect(again.graphCreated).toBe(false)
     expect(readFileSync(graphFile, 'utf8')).toBe('{"edited":true}')
     expect(existsSync(join(ctx.publicDir, 'ambientcg/Concrete049/Concrete049_2K-JPG_Color.jpg'))).toBe(false)
@@ -282,7 +300,7 @@ describe('importing', () => {
     expect(calls(fetchMock, '/get?')).toBe(2)
 
     // Both resolutions are cached now: nothing is downloaded
-    await ambientCg.import('Concrete049', '2K')
+    await ambientCg.import('Concrete049', 'materials', '2K')
     expect(calls(fetchMock, '/get?')).toBe(2)
     expect((options().imported as unknown[]).length).toBe(1)
   })
@@ -290,30 +308,49 @@ describe('importing', () => {
   it('downloads the same material once when asked twice at the same time', async () => {
     const { fetchMock, ambientCg } = setup()
     await Promise.all([
-      ambientCg.import('Metal064', '1K'),
-      ambientCg.import('Metal064', '1K'),
+      ambientCg.import('Metal064', 'materials', '1K'),
+      ambientCg.import('Metal064', 'materials', '1K'),
     ])
     expect(calls(fetchMock, '/get?')).toBe(1)
   })
 
   it('refuses a redirect away from ambientCG\'s hosts', async () => {
     const { ctx, ambientCg } = setup({ redirectTo: 'https://example.com/evil.zip' })
-    await expect(ambientCg.import('Metal064', '1K')).rejects.toThrow(/files only come from/)
+    await expect(ambientCg.import('Metal064', 'materials', '1K')).rejects.toThrow(/files only come from/)
     expect(existsSync(join(ctx.publicDir, 'ambientcg'))).toBe(false)
   })
 
   it('keeps files inside the asset\'s directory, and needs a color map', async () => {
     const { root, ctx, ambientCg } = setup()
-    await expect(ambientCg.import('Leaves001', '1K')).rejects.toThrow(/no color map/)
+    await expect(ambientCg.import('Leaves001', 'materials', '1K')).rejects.toThrow(/no color map/)
     expect(existsSync(join(ctx.dataDir, 'downloads', 'Leaves001_1K-JPG_Opacity.jpg'))).toBe(false)
     expect(existsSync(join(root, '.mavonengine', 'Leaves001_1K-JPG_Opacity.jpg'))).toBe(false)
     expect(existsSync(join(ctx.dataDir, 'downloads', 'Leaves001', '1K-JPG.zip'))).toBe(false)
   })
 
+  it('an HDRI copies the .exr out of its download, and makes no graph', async () => {
+    const { ctx, root, ambientCg, options } = setup()
+    const imported = await ambientCg.import('EveningSky049', 'hdris', '8K')
+    expect(imported).toMatchObject({
+      id: 'EveningSky049',
+      kind: 'hdris',
+      resolution: '2K',
+      files: { hdr: '/ambientcg/EveningSky049/EveningSky049_2K_HDR.exr' },
+    })
+    expect(imported.graph).toBeUndefined()
+    expect(readdirSync(join(ctx.publicDir, 'ambientcg', 'EveningSky049'))).toEqual(['EveningSky049_2K_HDR.exr'])
+    expect(readFileSync(join(ctx.publicDir, 'ambientcg/EveningSky049/EveningSky049_2K_HDR.exr'), 'utf8')).toBe('exr 2K')
+    expect(existsSync(join(root, 'graphs'))).toBe(false)
+    expect(options().imported).toHaveLength(1)
+  })
+
   it('turns away what isn\'t a material', async () => {
     const { ambientCg } = setup()
-    await expect(ambientCg.import('Nope001', '1K')).rejects.toMatchObject({ status: 404 })
-    await expect(ambientCg.import('../evil', '1K')).rejects.toMatchObject({ status: 400 })
-    await expect(ambientCg.import('Metal064', '16K' as '1K')).rejects.toMatchObject({ status: 400 })
+    await expect(ambientCg.import('Nope001', 'materials', '1K')).rejects.toMatchObject({ status: 404 })
+    await expect(ambientCg.import('../evil', 'materials', '1K')).rejects.toMatchObject({ status: 400 })
+    await expect(ambientCg.import('Metal064', 'materials', '16K' as '1K')).rejects.toMatchObject({ status: 400 })
+    await expect(ambientCg.import('Metal064', 'models' as 'materials', '1K')).rejects.toMatchObject({ status: 400 })
+    // A material asked for as an HDRI
+    await expect(ambientCg.import('Metal064', 'hdris', '1K')).rejects.toMatchObject({ status: 404 })
   })
 })

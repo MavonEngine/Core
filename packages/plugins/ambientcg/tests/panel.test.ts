@@ -21,7 +21,7 @@ describe('the panel', () => {
   it('lists, filters and imports through the dev entry', async () => {
     const imported: ImportedAsset[] = []
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === '/base/assets') {
+      if (url === '/base/assets/materials') {
         return Response.json({
           assets: [
             asset('rock_wall', 'rock'),
@@ -30,10 +30,11 @@ describe('the panel', () => {
         })
       }
       if (url === '/base/import') {
-        const { id, resolution } = JSON.parse(String(init?.body))
+        const { id, kind, resolution } = JSON.parse(String(init?.body))
         return Response.json({
           imported: {
             id,
+            kind,
             resolution,
             name: id,
             files: {},
@@ -71,7 +72,7 @@ describe('the panel', () => {
     container.querySelector<HTMLButtonElement>('.acg-import')!.click()
     await flush()
     await flush()
-    expect(JSON.parse(String(fetchMock.mock.calls.find(([url]) => url === '/base/import')![1]!.body))).toEqual({ id: 'red_brick', resolution: '1K' })
+    expect(JSON.parse(String(fetchMock.mock.calls.find(([url]) => url === '/base/import')![1]!.body))).toEqual({ id: 'red_brick', kind: 'materials', resolution: '1K' })
     expect(onImported).toHaveBeenCalledOnce()
     expect(container.querySelector('.acg-badge')?.textContent).toBe('Imported 1K')
     expect(container.querySelector('.acg-status')?.textContent).toContain('ambientcg_red_brick')
@@ -103,17 +104,18 @@ describe('dropping a card on the viewport', () => {
   it('imports it when needed, with the target from when it was dropped', async () => {
     const imported: ImportedAsset[] = []
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === '/base/assets') {
+      if (url === '/base/assets/materials') {
         return Response.json({
           assets: [
             asset('rock_wall', 'rock'),
           ],
         })
       }
-      const { id, resolution } = JSON.parse(String(init?.body))
+      const { id, kind, resolution } = JSON.parse(String(init?.body))
       return Response.json({
         imported: {
           id,
+          kind,
           resolution,
           name: id,
           files: {},
@@ -137,10 +139,10 @@ describe('dropping a card on the viewport', () => {
     })
     await flush()
 
-    // Dragging a card carries its id
+    // Dragging a card carries its id and kind
     const data: Record<string, string> = {}
     container.querySelector('.acg-card')!.dispatchEvent(dragEvent('dragstart', data))
-    expect(JSON.parse(data[DRAG_MIME]!)).toEqual({ id: 'rock_wall' })
+    expect(JSON.parse(data[DRAG_MIME]!)).toEqual({ id: 'rock_wall', kind: 'materials' })
 
     const over = dragEvent('dragover', data)
     canvas.dispatchEvent(over)
@@ -177,6 +179,7 @@ describe('the Imported filter and previews', () => {
     const imported: ImportedAsset[] = [
       {
         id: 'rock_wall',
+        kind: 'materials',
         name: 'Rock Wall',
         resolution: '2K',
         files: {},
@@ -184,7 +187,7 @@ describe('the Imported filter and previews', () => {
       },
     ]
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === '/base/assets') {
+      if (url === '/base/assets/materials') {
         return Response.json({
           assets: [
             asset('rock_wall', 'rock'),
@@ -192,10 +195,11 @@ describe('the Imported filter and previews', () => {
           ],
         })
       }
-      const { id, resolution } = JSON.parse(String(init?.body))
+      const { id, kind, resolution } = JSON.parse(String(init?.body))
       return Response.json({
         imported: {
           id,
+          kind,
           resolution,
           name: id,
           files: {},

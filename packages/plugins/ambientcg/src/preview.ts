@@ -1,10 +1,11 @@
 import type { CompiledMaterial } from '@mavonengine/core/Graph/Material/compileMaterialGraph'
-import type { Object3D } from 'three'
+import type { Object3D, Texture } from 'three'
 import type { ImportedAsset } from './shared'
 import {
   Box3,
   BoxGeometry,
   DirectionalLight,
+  Group,
   Mesh,
   PerspectiveCamera,
   PlaneGeometry,
@@ -14,18 +15,21 @@ import {
 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { PMREMGenerator, WebGPURenderer } from 'three/webgpu'
+import { MeshStandardNodeMaterial, PMREMGenerator, WebGPURenderer } from 'three/webgpu'
 
 /*
- * A floating window with its own canvas showing an import's material graph on a shape.
+ * A floating window with its own canvas showing an import: a material graph on a shape, an HDRI around a mirror ball
+ * and a matte one.
  * Drag to orbit, scroll to zoom, right-drag to pan. Plain DOM and its own renderer, on the game's backend.
  */
 
 export interface PreviewSources {
   /** Whether the game renders with WebGPU, so the preview uses the same backend */
   webgpu: boolean
-  /** The import's graph compiled for the preview alone: its parameters change only the preview, which disposes it */
+  /** A material's graph compiled for the preview alone: its parameters change only the preview, which disposes it */
   material(entry: ImportedAsset): Promise<CompiledMaterial>
+  /** The loaded map of an HDRI, the game's own: the preview shows it but leaves it be */
+  environment(entry: ImportedAsset): Texture | undefined
 }
 
 /** Furthest the Displacement slider goes, in the shape's units (the sphere's radius is 1) */
@@ -115,8 +119,9 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
   displacement.hidden = true
   const header = element('div', { className: 'acg-preview-header' }, [
     element('span', { className: 'acg-preview-title', textContent: `${entry.name} (${entry.resolution})` }),
-    displacement,
-    shapeSelect,
+    ...(entry.kind === 'materials'
+      ? [displacement, shapeSelect]
+      : []),
     close,
   ])
   const canvas = element('canvas')
@@ -157,47 +162,86 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
     cube: () => new BoxGeometry(1.5, 1.5, 1.5, CUBE_SEGMENTS, CUBE_SEGMENTS, CUBE_SEGMENTS),
     plane: () => new PlaneGeometry(2.5, 2.5, SEGMENTS, SEGMENTS).rotateX(-Math.PI / 2),
   }
+  let shown: Object3D | undefined
   let compiled: CompiledMaterial | undefined
+  /** The HDRI shown, which is the game's: not disposed with the preview */
+  let hdri: Texture | undefined
+  /** What the preview made and disposes when it closes */
+  const owned: { dispose(): void }[] = []
   let closed = false
 
-  const mesh = new Mesh(geometries.sphere())
-  scene.add(mesh)
-  frame(mesh, camera, controls)
-  sources.material(entry).then((material) => {
-    if (closed) {
-      material.material.dispose()
-      return
+  if (entry.kind === 'hdris') {
+    hdri = sources.environment(entry)
+    if (hdri) {
+      scene.environment = hdri
+      scene.background = hdri
     }
-    compiled = material
-    mesh.material = material.material
-    const uniform = material.parameters.displacement
-    if (uniform) {
-      const show = () => displacementValue.textContent = Number(uniform.value).toFixed(3)
-      displacementSlider.value = String(uniform.value)
-      show()
-      displacementSlider.addEventListener('input', () => {
-        uniform.value = Number(displacementSlider.value)
-        show()
-      })
-      displacement.hidden = false
+    else {
+      hint.textContent = `${entry.name} isn't loaded yet`
     }
-  }).catch((err: Error) => {
-    hint.textContent = `Could not build ${entry.graph}: ${err.message}`
-  })
-  shapeSelect.addEventListener('change', () => {
-    mesh.geometry.dispose()
-    mesh.geometry = geometries[shapeSelect.value as Shape]()
+    // Lit by the HDRI alone
+    key.visible = false
+    const group = new Group()
+    for (const [x, metalness, roughness] of [
+      [-0.7, 1, 0],
+      [0.7, 0, 1],
+    ] as const) {
+      const geometry = new SphereGeometry(0.6, 96, 48)
+      const material = new MeshStandardNodeMaterial({ metalness, roughness })
+      owned.push(geometry, material)
+      const ball = new Mesh(geometry, material)
+      ball.position.x = x
+      group.add(ball)
+    }
+    shown = group
+    scene.add(group)
+    frame(group, camera, controls)
+  }
+  else {
+    const mesh = new Mesh(geometries.sphere())
+    shown = mesh
+    scene.add(mesh)
     frame(mesh, camera, controls)
-  })
+    sources.material(entry).then((material) => {
+      if (closed) {
+        material.material.dispose()
+        return
+      }
+      compiled = material
+      mesh.material = material.material
+      const uniform = material.parameters.displacement
+      if (uniform) {
+        const show = () => displacementValue.textContent = Number(uniform.value).toFixed(3)
+        displacementSlider.value = String(uniform.value)
+        show()
+        displacementSlider.addEventListener('input', () => {
+          uniform.value = Number(displacementSlider.value)
+          show()
+        })
+        displacement.hidden = false
+      }
+    }).catch((err: Error) => {
+      hint.textContent = `Could not build ${entry.graph}: ${err.message}`
+    })
+    shapeSelect.addEventListener('change', () => {
+      mesh.geometry.dispose()
+      mesh.geometry = geometries[shapeSelect.value as Shape]()
+      frame(mesh, camera, controls)
+    })
+  }
 
   let pmrem: PMREMGenerator | undefined
   void renderer.init().then(() => {
     if (closed)
       return
-    pmrem = new PMREMGenerator(renderer)
-    const room = new RoomEnvironment()
-    scene.environment = pmrem.fromScene(room, 0.04).texture
-    room.dispose()
+    if (!hdri) {
+      pmrem = new PMREMGenerator(renderer)
+      const room = new RoomEnvironment()
+      const map = pmrem.fromScene(room, 0.04).texture
+      owned.push(map)
+      scene.environment = map
+      room.dispose()
+    }
     void renderer.setAnimationLoop(() => {
       controls.update()
       renderer.render(scene, camera)
@@ -221,10 +265,12 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
     observer.disconnect()
     controls.dispose()
     void renderer.setAnimationLoop(null)
-    // The geometry and material are the preview's own
-    mesh.geometry.dispose()
+    // An HDRI's map is the game's; a material's geometry and compiled material are the preview's own
+    if (shown instanceof Mesh)
+      shown.geometry.dispose()
     compiled?.material.dispose()
-    scene.environment?.dispose()
+    for (const item of owned)
+      item.dispose()
     pmrem?.dispose()
     renderer.dispose()
     win.remove()

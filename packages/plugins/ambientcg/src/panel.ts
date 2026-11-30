@@ -1,5 +1,5 @@
-import type { AmbientCgAsset, ImportedAsset, Resolution } from './shared'
-import { RESOLUTIONS } from './shared'
+import type { AmbientCgAsset, AssetKind, ImportedAsset, Resolution } from './shared'
+import { ASSET_KINDS, RESOLUTIONS } from './shared'
 
 /*
  * The editor panel, in plain DOM: the editor bundles its own React, so a plugin renders into the element it is given.
@@ -30,15 +30,30 @@ export interface DropHandler<T> {
   place(entry: ImportedAsset, target: T): string
 }
 
-/** The drag data of a card: `{ id }` as JSON */
+/** The drag data of a card: `{ id, kind }` as JSON */
 export const DRAG_MIME = 'application/x-mavonengine-ambientcg'
 
 /** Cards rendered at once; "Show more" adds as many again */
 const PAGE = 120
 
+const KIND_LABELS: Record<AssetKind, string> = { materials: 'Materials', hdris: 'HDRIs' }
+
+const IMPORT_TITLES: Record<AssetKind, string> = {
+  materials: 'Download the maps into the project and make a material graph for them',
+  hdris: 'Download the .exr into the project, for the scene\'s environment',
+}
+
+const DRAG_HINTS: Record<AssetKind, string> = {
+  materials: 'Drag onto a primitive in the viewport to give it this material',
+  hdris: 'Drag into the viewport to light the scene with it',
+}
+
 const STYLE = `
 .acg-root { display: flex; flex-direction: column; height: 100%; overflow: hidden; font-family: var(--font-ui); font-size: var(--font-size-sm, 11px); color: var(--text-primary, #e0e0e0); }
 .acg-toolbar { display: flex; align-items: center; gap: 8px; padding: 6px 8px; flex-shrink: 0; flex-wrap: wrap; border-bottom: 1px solid var(--border-primary, #333); }
+.acg-tabs { display: flex; gap: 2px; }
+.acg-tab { background: none; border: 1px solid transparent; border-radius: 2px; color: var(--text-secondary, #888); padding: 2px 8px; cursor: pointer; font: inherit; }
+.acg-tab[aria-pressed="true"] { color: var(--text-bright, #fff); background: var(--bg-active, #3a3a3a); border-color: var(--border-active, #555); }
 .acg-input, .acg-select { height: 22px; background: var(--bg-input, #1e1e1e); border: 1px solid var(--border-primary, #333); border-radius: 2px; color: var(--text-primary, #e0e0e0); font: inherit; padding: 0 6px; }
 .acg-input { flex: 1; min-width: 120px; }
 .acg-check { display: flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; }
@@ -78,8 +93,9 @@ export function matches(asset: AmbientCgAsset, query: string): boolean {
 /** Render the panel into `container`. Returns its cleanup */
 export function mountPanel(container: HTMLElement, options: PanelOptions): () => void {
   const fetchImpl = options.fetch ?? fetch
-  let list: AmbientCgAsset[] | undefined
+  const lists = new Map<AssetKind, AmbientCgAsset[]>()
   const importing = new Set<string>()
+  let kind: AssetKind = 'materials'
   let shown = PAGE
   let disposed = false
 
@@ -90,6 +106,7 @@ export function mountPanel(container: HTMLElement, options: PanelOptions): () =>
   const count = el('span', { className: 'acg-count' })
   const onlyImported = el('input', { type: 'checkbox' })
   const onlyImportedLabel = el('label', { className: 'acg-check', title: 'Only what this project has imported' }, [onlyImported, 'Imported'])
+  const tabs = ASSET_KINDS.map(k => el('button', { className: 'acg-tab', textContent: KIND_LABELS[k], type: 'button' }))
   const status = el('div', { className: 'acg-status' })
   const grid = el('div', { className: 'acg-grid' })
   const footer = el('div', { className: 'acg-footer' }, [
@@ -105,6 +122,7 @@ export function mountPanel(container: HTMLElement, options: PanelOptions): () =>
   const root = el('div', { className: 'acg-root' }, [
     style,
     el('div', { className: 'acg-toolbar' }, [
+      el('div', { className: 'acg-tabs' }, tabs),
       search,
       category,
       resolution,
@@ -132,15 +150,16 @@ export function mountPanel(container: HTMLElement, options: PanelOptions): () =>
   }
 
   function filtered(): AmbientCgAsset[] {
+    const list = lists.get(kind) ?? []
     const imported = onlyImported.checked
-      ? new Set(options.imported().map(entry => entry.id))
+      ? new Set(options.imported().filter(entry => entry.kind === kind).map(entry => entry.id))
       : undefined
-    return (list ?? []).filter(asset => (!imported || imported.has(asset.id)) && (!category.value || asset.category === category.value) && matches(asset, search.value))
+    return list.filter(asset => (!imported || imported.has(asset.id)) && (!category.value || asset.category === category.value) && matches(asset, search.value))
   }
 
   function fillCategories() {
     const counts = new Map<string, number>()
-    for (const asset of list ?? []) {
+    for (const asset of lists.get(kind) ?? []) {
       if (asset.category)
         counts.set(asset.category, (counts.get(asset.category) ?? 0) + 1)
     }
@@ -155,6 +174,7 @@ export function mountPanel(container: HTMLElement, options: PanelOptions): () =>
   }
 
   function card(asset: AmbientCgAsset): HTMLElement {
+    const assetKind = kind
     const imported = options.imported().find(entry => entry.id === asset.id)
     const button = el('button', {
       className: 'acg-import',
@@ -165,15 +185,17 @@ export function mountPanel(container: HTMLElement, options: PanelOptions): () =>
         : imported
           ? `Reimport ${resolution.value}`
           : `Import ${resolution.value}`,
-      title: 'Download the maps into the project and make a material graph for them',
+      title: IMPORT_TITLES[assetKind],
     })
-    button.addEventListener('click', () => void importAsset(asset))
+    button.addEventListener('click', () => void importAsset(asset, assetKind))
     const hint = options.drop
-      ? '\nDrag onto a primitive in the viewport to give it this material. Double-click to preview'
+      ? `\n${DRAG_HINTS[assetKind]}. Double-click to preview`
       : ''
     const element = el('div', {
       className: 'acg-card',
-      title: `${asset.name}\n${asset.category}\nMaps: ${asset.maps.join(', ')}${hint}`,
+      title: `${asset.name}\n${asset.category}${asset.maps.length
+        ? `\nMaps: ${asset.maps.join(', ')}`
+        : ''}${hint}`,
       draggable: !!options.drop,
     }, [
       el('img', {
@@ -194,26 +216,27 @@ export function mountPanel(container: HTMLElement, options: PanelOptions): () =>
       element.addEventListener('dblclick', (e) => {
         if ((e.target as HTMLElement).closest('button'))
           return
-        void openPreview(asset)
+        void openPreview(asset, assetKind)
       })
     }
     element.addEventListener('dragstart', (e) => {
       if (!e.dataTransfer)
         return
-      e.dataTransfer.setData(DRAG_MIME, JSON.stringify({ id: asset.id }))
+      e.dataTransfer.setData(DRAG_MIME, JSON.stringify({ id: asset.id, kind: assetKind }))
       e.dataTransfer.effectAllowed = 'copy'
     })
     return element
   }
 
   function render() {
-    const shownList = filtered()
-    count.textContent = list
-      ? `${shownList.length} materials`
+    tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(ASSET_KINDS[i] === kind)))
+    const list = filtered()
+    count.textContent = lists.has(kind)
+      ? `${list.length} ${KIND_LABELS[kind].toLowerCase()}`
       : ''
-    const cards = shownList.slice(0, shown).map(card)
-    if (shownList.length > shown) {
-      const more = el('button', { className: 'acg-more', type: 'button', textContent: `Show more (${shownList.length - shown} left)` })
+    const cards = list.slice(0, shown).map(card)
+    if (list.length > shown) {
+      const more = el('button', { className: 'acg-more', type: 'button', textContent: `Show more (${list.length - shown} left)` })
       more.addEventListener('click', () => {
         shown += PAGE
         render()
@@ -223,24 +246,26 @@ export function mountPanel(container: HTMLElement, options: PanelOptions): () =>
     grid.replaceChildren(...cards)
   }
 
-  async function load() {
-    setStatus('Loading ambientCG\'s materials…')
+  async function load(k: AssetKind) {
+    if (lists.has(k))
+      return
+    setStatus(`Loading ambientCG's ${KIND_LABELS[k].toLowerCase()}…`)
     try {
-      const { assets } = await api<{ assets: AmbientCgAsset[] }>('assets')
-      list = assets
+      const { assets } = await api<{ assets: AmbientCgAsset[] }>(`assets/${k}`)
+      lists.set(k, assets)
       setStatus('')
     }
     catch (err) {
-      setStatus(`Could not load the materials: ${(err as Error).message}`, true)
+      setStatus(`Could not load the ${KIND_LABELS[k].toLowerCase()}: ${(err as Error).message}`, true)
     }
-    if (!disposed) {
+    if (!disposed && k === kind) {
       fillCategories()
       render()
     }
   }
 
   /** Import `asset`, and load it into the game. Undefined when it failed, which the status says */
-  async function importAsset(asset: AmbientCgAsset): Promise<ImportedAsset | undefined> {
+  async function importAsset(asset: AmbientCgAsset, assetKind: AssetKind): Promise<ImportedAsset | undefined> {
     const wanted = resolution.value as Resolution
     importing.add(asset.id)
     render()
@@ -249,12 +274,14 @@ export function mountPanel(container: HTMLElement, options: PanelOptions): () =>
       const { imported } = await api<{ imported: ImportedAsset & { graphCreated?: boolean } }>('import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: asset.id, resolution: wanted }),
+        body: JSON.stringify({ id: asset.id, kind: assetKind, resolution: wanted }),
       })
       await options.onImported(imported)
-      const where = imported.graphCreated
-        ? `with the material graph ${imported.graph}`
-        : `keeping your material graph ${imported.graph}`
+      const where = imported.kind === 'hdris'
+        ? `as ${imported.files.hdr}. Drag it into the viewport, or pick it as the environment in the scene's Settings`
+        : imported.graphCreated
+          ? `with the material graph ${imported.graph}`
+          : `keeping your material graph ${imported.graph}`
       setStatus(`Imported ${asset.name} at ${imported.resolution} ${where}`)
       return imported
     }
@@ -269,6 +296,13 @@ export function mountPanel(container: HTMLElement, options: PanelOptions): () =>
     }
   }
 
+  tabs.forEach((tab, i) => tab.addEventListener('click', () => {
+    kind = ASSET_KINDS[i]!
+    shown = PAGE
+    fillCategories()
+    render()
+    void load(kind)
+  }))
   search.addEventListener('input', () => {
     shown = PAGE
     render()
@@ -284,23 +318,23 @@ export function mountPanel(container: HTMLElement, options: PanelOptions): () =>
   })
 
   /** Preview an asset, importing it first when the project doesn't have it */
-  async function openPreview(asset: AmbientCgAsset) {
+  async function openPreview(asset: AmbientCgAsset, assetKind: AssetKind) {
     if (importing.has(asset.id))
       return
-    const entry = options.imported().find(existing => existing.id === asset.id)
-      ?? await importAsset(asset)
+    const entry = options.imported().find(existing => existing.id === asset.id && existing.kind === assetKind)
+      ?? await importAsset(asset, assetKind)
     if (entry && !disposed)
       options.preview?.(entry)
   }
 
   /** The card's data, when what is dragged is one */
-  function dragged(e: DragEvent): { id: string } | undefined {
+  function dragged(e: DragEvent): { id: string, kind: AssetKind } | undefined {
     if (!e.dataTransfer?.types.includes(DRAG_MIME))
       return undefined
     try {
-      const data = JSON.parse(e.dataTransfer.getData(DRAG_MIME)) as { id?: unknown }
-      if (typeof data.id === 'string')
-        return { id: data.id }
+      const data = JSON.parse(e.dataTransfer.getData(DRAG_MIME)) as { id?: unknown, kind?: unknown }
+      if (typeof data.id === 'string' && ASSET_KINDS.includes(data.kind as AssetKind))
+        return { id: data.id, kind: data.kind as AssetKind }
     }
     catch {}
     return undefined
@@ -321,13 +355,13 @@ export function mountPanel(container: HTMLElement, options: PanelOptions): () =>
       return
     e.preventDefault()
     const target = drop.target(e.clientX, e.clientY)
-    const asset = list?.find(a => a.id === card.id)
+    const asset = lists.get(card.kind)?.find(a => a.id === card.id)
     if (!asset || importing.has(asset.id))
       return
 
     // Already imported: placed as it is, at the resolution it has
-    const entry = options.imported().find(existing => existing.id === asset.id)
-      ?? await importAsset(asset)
+    const entry = options.imported().find(existing => existing.id === asset.id && existing.kind === card.kind)
+      ?? await importAsset(asset, card.kind)
     if (!entry || disposed)
       return
     try {
@@ -344,7 +378,7 @@ export function mountPanel(container: HTMLElement, options: PanelOptions): () =>
 
   setStatus('')
   render()
-  void load()
+  void load(kind)
 
   return () => {
     disposed = true

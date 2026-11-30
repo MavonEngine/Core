@@ -6,6 +6,7 @@ import { dropTarget, placeDropped } from '../src/drop'
 
 const material: ImportedAsset = {
   id: 'Concrete049',
+  kind: 'materials',
   name: 'Concrete 049',
   resolution: '1K',
   files: { color: '/c.jpg' },
@@ -28,7 +29,34 @@ function fakeScene() {
   }
 }
 
+const hdri: ImportedAsset = {
+  id: 'EveningSky049',
+  kind: 'hdris',
+  name: 'Evening Sky',
+  resolution: '1K',
+  files: { hdr: '/ambientcg/EveningSky049/e.exr' },
+}
+
 describe('placeDropped', () => {
+  it('lights the scene with an HDRI, keeping how the last one was set', () => {
+    const scene = {
+      ...fakeScene(),
+      settings: {
+        environment: { resource: 'old', intensity: 2, rotation: 90 },
+      },
+      setSettings: vi.fn(),
+    }
+    expect(placeDropped({ activeScene: scene } as unknown as Game, hdri, {})).toBe('Lit the scene with Evening Sky')
+    expect(scene.setSettings).toHaveBeenCalledWith({
+      environment: {
+        resource: 'ambientcg_EveningSky049',
+        intensity: 2,
+        background: true,
+        rotation: 90,
+      },
+    })
+  })
+
   it('gives the primitive it landed on its material graph', () => {
     const scene = fakeScene()
     const message = placeDropped({ activeScene: scene } as unknown as Game, material, {

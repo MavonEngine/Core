@@ -21,19 +21,29 @@ export const DOWNLOAD_HOSTS = ['ambientcg.com', 'acg-download.struffelproduction
 
 export const THUMBNAIL_BASE = 'https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/256-PNG'
 
+/** The kinds the panel browses and imports */
+export type AssetKind = 'materials' | 'hdris'
+export const ASSET_KINDS: AssetKind[] = ['materials', 'hdris']
+
+/** ambientCG's name of each kind, its `type` in the API */
+export const API_TYPES: Record<AssetKind, string> = {
+  materials: 'Material',
+  hdris: 'HDRI',
+}
+
 export const RESOLUTIONS = ['1K', '2K', '4K', '8K'] as const
 export type Resolution = typeof RESOLUTIONS[number]
 
 /** ambientCG ids are letters and digits, e.g. `Concrete049` or `PavingStones138A`. Also safe as file and graph names */
 export const ID_RE = /^\w{1,80}$/
 
-/** A material in ambientCG's list, the part the panel uses */
+/** An asset in ambientCG's list, the part the panel uses */
 export interface AmbientCgAsset {
   id: string
   name: string
   category: string
   tags: string[]
-  /** The maps it has, as ambientCG names them: color, normal, roughness, ambient-occlusion… */
+  /** The maps a material has, as ambientCG names them: color, normal, roughness, ambient-occlusion… */
   maps: string[]
   downloads: number
   released: string
@@ -66,34 +76,48 @@ export const SRGB_MAPS: MaterialMap[] = ['color', 'emission']
 /** What an import added to the project, kept under `imported` in the plugin's options in mavonengine.json */
 export interface ImportedAsset {
   id: string
+  kind: AssetKind
   name: string
   resolution: Resolution
-  /** URL path of each map the game loads */
-  files: Partial<Record<MaterialMap, string>>
-  /** The material graph made for it */
-  graph: string
+  /** URL path of each file the game loads: one per map for a material, the .exr for an HDRI */
+  files: Partial<Record<MaterialMap | 'hdr', string>>
+  /** The material graph made for a material */
+  graph?: string
 }
 
 export interface AmbientCgOptions {
   imported?: ImportedAsset[]
 }
 
-/** The imports recorded in the options, leaving out entries that don't look like one */
+/**
+ * The imports recorded in the options, leaving out entries that don't look like one. Entries without a kind are
+ * materials, imported before there were HDRIs
+ */
 export function importedAssets(options: Record<string, unknown>): ImportedAsset[] {
   const list = (options as AmbientCgOptions).imported
   if (!Array.isArray(list))
     return []
-  return list.filter(entry => entry
-    && typeof entry === 'object'
-    && typeof entry.id === 'string'
-    && ID_RE.test(entry.id)
-    && entry.files
-    && typeof entry.files === 'object')
+  return list
+    .filter(entry => entry
+      && typeof entry === 'object'
+      && typeof entry.id === 'string'
+      && ID_RE.test(entry.id)
+      && (entry.kind === undefined || ASSET_KINDS.includes(entry.kind))
+      && entry.files
+      && typeof entry.files === 'object')
+    .map(entry => entry.kind
+      ? entry
+      : { ...entry, kind: 'materials' as const })
 }
 
 /** Resource name of a map, e.g. `ambientcg_Concrete049_color`: what a Texture node picks */
 export function textureResource(id: string, map: MaterialMap): string {
   return `ambientcg_${id}_${map}`
+}
+
+/** Resource name of an HDRI: what the scene's environment picks */
+export function hdriResource(id: string): string {
+  return `ambientcg_${id}`
 }
 
 /** Name of the material graph made for an import */
@@ -108,15 +132,28 @@ export function publicPath(id: string): string {
 
 /** The resources the game loads for the imports */
 export function importedResources(imported: ImportedAsset[]): Asset[] {
-  return imported.flatMap(entry => (Object.keys(MATERIAL_MAPS) as MaterialMap[]).flatMap(map => entry.files[map]
-    ? [
-        {
-          name: textureResource(entry.id, map),
-          type: 'texture' as const,
-          path: entry.files[map]!,
-        },
-      ]
-    : []))
+  return imported.flatMap((entry): Asset[] => {
+    if (entry.kind === 'hdris') {
+      return entry.files.hdr
+        ? [
+            {
+              name: hdriResource(entry.id),
+              type: 'hdrTexture',
+              path: entry.files.hdr,
+            },
+          ]
+        : []
+    }
+    return (Object.keys(MATERIAL_MAPS) as MaterialMap[]).flatMap(map => entry.files[map]
+      ? [
+          {
+            name: textureResource(entry.id, map),
+            type: 'texture' as const,
+            path: entry.files[map]!,
+          },
+        ]
+      : [])
+  })
 }
 
 /**

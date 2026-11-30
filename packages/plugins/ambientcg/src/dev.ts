@@ -1,7 +1,7 @@
 import type { DevMiddleware, DevPluginContext } from '@mavonengine/core/Plugins/types'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
-import type { AmbientCgAsset, ImportedAsset, MaterialMap, Resolution } from './shared'
+import type { AmbientCgAsset, AssetKind, ImportedAsset, MaterialMap, Resolution } from './shared'
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
 import process from 'node:process'
@@ -12,6 +12,8 @@ import { resolveInside } from '@mavonengine/core/Plugins/ProjectConfig'
 import { defineDevPlugin } from '@mavonengine/core/Plugins/types'
 import {
   API_BASE,
+  API_TYPES,
+  ASSET_KINDS,
   DOWNLOAD_HOSTS,
   graphName,
   ID_RE,
@@ -63,9 +65,6 @@ interface RawPage {
 /** A download of a material, by its attribute, e.g. `1K-JPG` */
 type Downloads = Record<string, { url: string, size?: number }>
 
-/** The maps taken out of a download, by map, as file names in the cache */
-type ExtractedMaps = Partial<Record<MaterialMap, string>>
-
 export class HttpError extends Error {
   constructor(readonly status: number, message: string) {
     super(message)
@@ -81,6 +80,9 @@ function writeAtomic(file: string, data: string | Uint8Array) {
   writeFileSync(temp, data)
   renameSync(temp, file)
 }
+
+/** An HDRI's map in its download, e.g. `EveningSkyHDRI049B_1K_HDR.exr`. The tonemapped JPG next to it is left out */
+const HDR_RE = /_HDR\.exr$/i
 
 /** The map a file in a download is, by its name: `Concrete049_1K-JPG_NormalGL.jpg` is the normal map */
 export function mapOfFile(name: string): MaterialMap | undefined {
@@ -158,14 +160,14 @@ export class AmbientCg {
     }
   }
 
-  /** Every material, most popular first, as ambientCG orders them */
-  list(): Promise<AmbientCgAsset[]> {
-    return this.once('list', () => this.cached(this.cacheFile('api', 'materials.json'), 'material list', async () => {
+  /** Every asset of a kind, most popular first, as ambientCG orders them */
+  list(kind: AssetKind): Promise<AmbientCgAsset[]> {
+    return this.once(`list-${kind}`, () => this.cached(this.cacheFile('api', `${kind}.json`), `list of ${kind}`, async () => {
       const assets: AmbientCgAsset[] = []
       const seen = new Set<string>()
       // By what each page brought, should ambientCG answer with fewer than asked
       for (let offset = 0; ;) {
-        const page = await this.page(`type=Material&sort=Popular&limit=${PAGE}&offset=${offset}&include=tagData,displayData,mapData,statisticsData`)
+        const page = await this.page(`type=${API_TYPES[kind]}&sort=Popular&limit=${PAGE}&offset=${offset}&include=tagData,displayData,mapData,statisticsData`)
         const found = page.foundAssets ?? []
         offset += found.length
         for (const raw of found) {
@@ -189,7 +191,7 @@ export class AmbientCg {
     }))
   }
 
-  /** The downloads of a material, by attribute */
+  /** The downloads of an asset, by attribute */
   private downloads(id: string): Promise<Downloads> {
     return this.cached(this.cacheFile('api', 'downloads', `${id}.json`), `downloads of ${id}`, async () => {
       const raw = (await this.page(`id=${encodeURIComponent(id)}&include=downloadData`)).foundAssets?.find(asset => asset.assetId === id)
@@ -260,36 +262,39 @@ export class AmbientCg {
   }
 
   /**
-   * The maps of a material at `attribute`, downloaded and taken out of the ZIP once. Kept in
-   * `downloads/<id>/<attribute>/` with `maps.json` naming them; the ZIP itself (with its .blend, .usdc and the DirectX
-   * normal map) is deleted
+   * The files of an asset at `attribute` that `pick` names, downloaded and taken out of the ZIP once. Kept in
+   * `downloads/<id>/<attribute>/` with `maps.json` naming them; the ZIP itself (with its .blend, .usdc, the DirectX
+   * normal map or the tonemapped preview) is deleted. Throws when it has no `required` file
    */
-  private maps(id: string, attribute: string, href: string): Promise<{ dir: string, maps: ExtractedMaps }> {
+  private unpack(id: string, attribute: string, href: string, pick: (name: string) => string | undefined, required: string): Promise<{ dir: string, maps: Record<string, string> }> {
     const dir = this.cacheFile('downloads', id, attribute)
     const index = join(dir, 'maps.json')
     return this.once(dir, async () => {
       if (existsSync(index)) {
         return {
           dir,
-          maps: JSON.parse(readFileSync(index, 'utf8')) as ExtractedMaps,
+          maps: JSON.parse(readFileSync(index, 'utf8')) as Record<string, string>,
         }
       }
 
       const zip = this.cacheFile('downloads', id, `${attribute}.zip`)
       await this.downloadTo(href, zip)
       try {
-        const maps: ExtractedMaps = {}
+        const maps: Record<string, string> = {}
         for (const entry of zipEntries(zip)) {
           // The file's own name only: what directories it says it is in don't matter
           const name = posix.basename(entry.name.replace(/\\/g, '/'))
-          const map = mapOfFile(name)
+          const map = pick(name)
           if (!map || maps[map] || !/^[\w.-]+$/.test(name))
             continue
           writeAtomic(join(dir, name), readZipEntry(zip, entry))
           maps[map] = name
         }
-        if (!maps.color)
-          throw new HttpError(502, `ambientCG's ${attribute} download of ${id} has no color map`)
+        if (!maps[required]) {
+          throw new HttpError(502, `ambientCG's ${attribute} download of ${id} has no ${required === 'hdr'
+            ? '.exr'
+            : `${required} map`}`)
+        }
         writeAtomic(index, JSON.stringify(maps))
         return { dir, maps }
       }
@@ -305,51 +310,62 @@ export class AmbientCg {
   }
 
   /**
-   * Import a material: download its maps at `resolution` (or the closest smaller one it has), put them in the public
-   * directory, make a material graph for them, and record it in the options. Importing again replaces the files but
-   * keeps a graph that is already there, which may have been edited.
+   * Import an asset: download it at `resolution` (or the closest smaller one it has), put its files in the public
+   * directory, make a material graph for a material, and record it in the options. Importing again replaces the files
+   * but keeps a graph that is already there, which may have been edited.
    */
-  async import(id: string, wanted: Resolution): Promise<ImportedAsset & { graphCreated?: boolean }> {
+  async import(id: string, kind: AssetKind, wanted: Resolution): Promise<ImportedAsset & { graphCreated?: boolean }> {
     if (!ID_RE.test(id))
       throw new HttpError(400, `Not an ambientCG id: ${id}`)
+    if (!ASSET_KINDS.includes(kind))
+      throw new HttpError(400, `Can't import ${kind}, only ${ASSET_KINDS.join(' and ')}`)
     if (!RESOLUTIONS.includes(wanted))
       throw new HttpError(400, `Not a resolution: ${wanted}`)
 
-    const listed = (await this.list()).find(asset => asset.id === id)
+    const listed = (await this.list(kind)).find(asset => asset.id === id)
     if (!listed)
-      throw new HttpError(404, `ambientCG has no material ${id}`)
+      throw new HttpError(404, `ambientCG has no ${kind.slice(0, -1)} ${id}`)
 
+    // A material's JPG maps, an HDRI's .exr
+    const attributeOf = (resolution: Resolution) => kind === 'materials'
+      ? `${resolution}-JPG`
+      : resolution
     const downloads = await this.downloads(id)
-    const resolution = RESOLUTIONS.slice(0, RESOLUTIONS.indexOf(wanted) + 1).reverse().find(r => downloads[`${r}-JPG`])
+    const resolution = RESOLUTIONS.slice(0, RESOLUTIONS.indexOf(wanted) + 1).reverse().find(r => downloads[attributeOf(r)])
     if (!resolution)
-      throw new HttpError(502, `ambientCG has no JPG download of ${id} at ${wanted} or smaller`)
-    const { dir: cached, maps } = await this.maps(id, `${resolution}-JPG`, downloads[`${resolution}-JPG`]!.url)
+      throw new HttpError(502, `ambientCG has no download of ${id} at ${wanted} or smaller`)
+    const attribute = attributeOf(resolution)
+    const { dir: cached, maps } = kind === 'materials'
+      ? await this.unpack(id, attribute, downloads[attribute]!.url, mapOfFile, 'color')
+      : await this.unpack(id, attribute, downloads[attribute]!.url, name => HDR_RE.test(name)
+          ? 'hdr'
+          : undefined, 'hdr')
 
     const entry: ImportedAsset = {
       id,
+      kind,
       name: listed.name,
       resolution,
       files: {},
-      graph: graphName(id),
     }
 
     // Replace what an earlier import of it put there: this directory is the plugin's own
     const dir = resolveInside(this.ctx.publicDir, publicPath(id))!
     rmSync(dir, { recursive: true, force: true })
     mkdirSync(dir, { recursive: true })
-    for (const map of Object.keys(MATERIAL_MAPS) as MaterialMap[]) {
-      const name = maps[map]
-      if (!name)
-        continue
+    for (const [key, name] of Object.entries(maps)) {
       copyFileSync(join(cached, name), join(dir, name))
-      entry.files[map] = `/${publicPath(id)}/${name}`
+      entry.files[key as MaterialMap | 'hdr'] = `/${publicPath(id)}/${name}`
     }
 
     let graphCreated = false
-    const file = join(this.ctx.projectRoot, 'graphs', `${entry.graph}.graph.json`)
-    if (!existsSync(file)) {
-      writeAtomic(file, `${JSON.stringify(materialGraph(id, Object.keys(entry.files) as MaterialMap[]), null, 2)}\n`)
-      graphCreated = true
+    if (kind === 'materials') {
+      entry.graph = graphName(id)
+      const file = join(this.ctx.projectRoot, 'graphs', `${entry.graph}.graph.json`)
+      if (!existsSync(file)) {
+        writeAtomic(file, `${JSON.stringify(materialGraph(id, Object.keys(entry.files) as MaterialMap[]), null, 2)}\n`)
+        graphCreated = true
+      }
     }
 
     this.ctx.updateOptions((options) => {
@@ -375,8 +391,8 @@ export function ambientCgMiddleware(ctx: AmbientCgContext, ambientCg = new Ambie
     const url = new URL(req.url ?? '/', 'http://localhost')
     const [, route, arg] = url.pathname.split('/')
     try {
-      if (req.method === 'GET' && route === 'assets' && !arg)
-        return sendJson(res, 200, { assets: await ambientCg.list() })
+      if (req.method === 'GET' && route === 'assets' && ASSET_KINDS.includes(arg as AssetKind))
+        return sendJson(res, 200, { assets: await ambientCg.list(arg as AssetKind) })
 
       if (req.method === 'GET' && route === 'thumbs' && arg?.endsWith('.png')) {
         const file = await ambientCg.thumbnail(arg.slice(0, -'.png'.length))
@@ -393,14 +409,14 @@ export function ambientCgMiddleware(ctx: AmbientCgContext, ambientCg = new Ambie
       }
 
       if (req.method === 'POST' && route === 'import' && !arg) {
-        let body: { id?: unknown, resolution?: unknown }
+        let body: { id?: unknown, kind?: unknown, resolution?: unknown }
         try {
           body = JSON.parse(await readBody(req, 4096))
         }
         catch {
-          throw new HttpError(400, 'Send { id, resolution } as JSON')
+          throw new HttpError(400, 'Send { id, kind, resolution } as JSON')
         }
-        const imported = await ambientCg.import(String(body.id), String(body.resolution ?? '1K') as Resolution)
+        const imported = await ambientCg.import(String(body.id), String(body.kind ?? 'materials') as AssetKind, String(body.resolution ?? '1K') as Resolution)
         return sendJson(res, 200, { imported })
       }
     }

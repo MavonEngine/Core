@@ -8,7 +8,7 @@ import { dropHandler } from './drop'
 import { mountPanel } from './panel'
 import { openPreview } from './preview'
 import { waitUntilServed } from './served'
-import { importedAssets, importedResources, MATERIAL_MAPS, PACKAGE, SRGB_MAPS, textureResource } from './shared'
+import { hdriResource, importedAssets, importedResources, MATERIAL_MAPS, PACKAGE, SRGB_MAPS, textureResource } from './shared'
 
 /** Textures already set up for tiling and color, so it happens once each */
 const prepared = new WeakSet<Texture>()
@@ -64,8 +64,8 @@ export default defineClientPlugin({
           // A copy of its own, so the preview's sliders don't move the game's material. Loading the shared one first
           // fetches the graph, registers its subgraphs and waits for the textures
           material: async (e) => {
-            await materialGraphs.load(e.graph)
-            return compileMaterialGraph(await materialGraphs.graph(e.graph), {
+            await materialGraphs.load(e.graph!)
+            return compileMaterialGraph(await materialGraphs.graph(e.graph!), {
               textures: (name) => {
                 const item = ctx.game.resources.items[name] as unknown
                 return item instanceof Texture
@@ -73,6 +73,12 @@ export default defineClientPlugin({
                   : undefined
               },
             })
+          },
+          environment: (e) => {
+            const item = ctx.game.resources.items[hdriResource(e.id)] as unknown
+            return item instanceof Texture
+              ? item
+              : undefined
           },
         }),
         // The scene explorer and properties refresh on this, like for the editor's own drops
