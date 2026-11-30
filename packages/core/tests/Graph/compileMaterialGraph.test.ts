@@ -111,6 +111,50 @@ describe('compileMaterialGraph', () => {
     expect(material.transparent).toBe(false)
   })
 
+  it('takes ambient occlusion, and a position offset along the local normal', () => {
+    const { material } = compileMaterialGraph(graph({
+      nodes: [
+        {
+          id: 'uv',
+          type: 'surface.uv',
+          position: [0, 0],
+        },
+        {
+          id: 'split',
+          type: 'vector.split',
+          position: [0, 0],
+        },
+        {
+          id: 'normal',
+          type: 'surface.normalLocal',
+          position: [0, 0],
+        },
+        {
+          id: 'out',
+          type: 'material.output',
+          position: [0, 0],
+        },
+      ],
+      edges: [
+        {
+          from: { node: 'uv', port: 'value' },
+          to: { node: 'split', port: 'vector' },
+        },
+        {
+          from: { node: 'split', port: 'x' },
+          to: { node: 'out', port: 'ao' },
+        },
+        {
+          from: { node: 'normal', port: 'value' },
+          to: { node: 'out', port: 'positionOffset' },
+        },
+      ],
+    }))
+    expect(material.aoNode).toBeTruthy()
+    expect(material.positionNode).toBeTruthy()
+    expect(material.roughnessNode).toBeNull()
+  })
+
   it('makes a uniform per parameter, starting at the given value or the default', () => {
     const { parameters } = compileMaterialGraph(lava, {
       parameters: { speed: 3 },

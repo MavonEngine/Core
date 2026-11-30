@@ -17,6 +17,7 @@ import {
   min,
   mix,
   normalize,
+  normalLocal,
   normalWorld,
   positionLocal,
   positionWorld,
@@ -142,6 +143,7 @@ const BUILTIN: Record<string, TslImplementation> = {
   }),
   'surface.positionWorld': () => ({ value: positionWorld }),
   'surface.positionLocal': () => ({ value: positionLocal }),
+  'surface.normalLocal': () => ({ value: normalLocal }),
   'surface.normalWorld': () => ({ value: normalWorld }),
   'surface.viewDirection': () => ({
     value: normalize(cameraPosition.sub(positionWorld)),
@@ -265,6 +267,9 @@ const BUILTIN: Record<string, TslImplementation> = {
       material.roughnessNode = inputs.roughness
     if (connected.has('metalness'))
       material.metalnessNode = inputs.metalness
+    // Darkens the ambient and environment light only, like a glTF occlusion map
+    if (connected.has('ao'))
+      material.aoNode = inputs.ao
     if (connected.has('emissive'))
       material.emissiveNode = inputs.emissive
     if (connected.has('normal'))

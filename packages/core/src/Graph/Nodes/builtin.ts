@@ -132,6 +132,12 @@ const SURFACE: { type: string, label: string, pin: PinType, description: string 
     description: 'Where the surface is on the mesh, before its transform',
   },
   {
+    type: 'normalLocal',
+    label: 'Local Normal',
+    pin: 'vec3',
+    description: 'The direction the surface faces on the mesh, before its transform: what a position offset moves along',
+  },
+  {
     type: 'normalWorld',
     label: 'World Normal',
     pin: 'vec3',
@@ -516,6 +522,7 @@ export const BUILTIN_NODES: NodeDefinition[] = [
       opacity: f(1, 'Opacity'),
       roughness: f(1, 'Roughness'),
       metalness: f(0, 'Metalness'),
+      ao: f(1, 'Ambient Occlusion'),
       emissive: {
         type: 'color',
         default: [0, 0, 0],

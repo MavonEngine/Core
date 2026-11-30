@@ -60,6 +60,9 @@ const FILES: Record<string, unknown> = {
     arm: {
       '1k': jpg('Textures/jpg/1k/rock_wall/rock_wall_arm_1k.jpg'),
     },
+    Displacement: {
+      '1k': jpg('Textures/jpg/1k/rock_wall/rock_wall_disp_1k.jpg'),
+    },
   },
   crate: {
     gltf: {
@@ -206,6 +209,7 @@ describe('importing', () => {
         diff: '/polyhaven/rock_wall/rock_wall_diff_2k.jpg',
         nor: '/polyhaven/rock_wall/rock_wall_nor_gl_1k.jpg',
         arm: '/polyhaven/rock_wall/rock_wall_arm_1k.jpg',
+        disp: '/polyhaven/rock_wall/rock_wall_disp_1k.jpg',
       },
     })
     expect(readFileSync(join(ctx.publicDir, 'polyhaven/rock_wall/rock_wall_diff_2k.jpg'), 'utf8')).toBe('bytes of rock_wall_diff_2k.jpg')
