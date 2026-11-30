@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 import type { EnabledPlugin } from './ProjectConfig.js'
+import type { ReleaseFile } from './release.js'
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, extname, join, resolve } from 'node:path'
 import process from 'node:process'
@@ -11,10 +12,11 @@ import { BRUSH_NAME_RE } from '../Scatter/scatterBrush.js'
 import { sceneFilePath, writeSceneFile } from '../Scene/loadSceneFile.js'
 import { SCENE_NAME_RE, SCENES_DIR } from '../Scene/types.js'
 import { DevBridgeHub, handleBridgeRequest } from './devBridge.js'
-import { DevPluginHost } from './DevPluginHost.js'
+import { DevPluginHost, pluginFilesDir } from './DevPluginHost.js'
 import { fromLocalhost, fromThisPage, readBody } from './devRequest.js'
 import { DEV_CONTROL_TOKEN_ENV, DEV_CONTROL_TOKEN_HEADER, DEV_CONTROL_URL_ENV, invalidPackages, PLUGIN_INSTALL_PATH } from './install.js'
 import { assetsDir, CONFIG_FILE, enabledPlugins, findConfigRoot, pluginGraphDirs, pluginInfos, readConfig, recordPrefabUsage, releaseAssets, resolveInside } from './ProjectConfig.js'
+import { pluginReleaseFiles } from './release.js'
 import { BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, pluginAssetBase, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH } from './types.js'
 
 export { BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, PLUGIN_INSTALL_PATH, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH }
@@ -106,7 +108,8 @@ export function fillAppName(html: string, appName: string | undefined): string {
  * - in dev, serves plugin assets under `/plugins/<package>/` and records the prefabs the editor places
  * - in dev, lists the project's plugins with their version and readme for the editor's Plugins view
  * - in dev, under `mavonengine dev`, lets the editor install packages: the request is handed to that process
- * - on build, copies only the plugin assets the release needs into `plugins/<package>/`
+ * - on build, copies only the plugin assets the release needs into `plugins/<package>/`, with the files plugins brought
+ *   into the project (their `filesDir`) that the scenes use, which their dev entries' `release()` fetch again if needed
  * - in dev, the dev bridge: tools can inspect the open game tabs (renderer, world, logs, screenshots)
  * - in dev, runs the plugins' dev entries and routes `/__mavonengine/plugins/<package>/` to them
  */
@@ -135,6 +138,9 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
   }
 
   const warn = (message: string) => config.logger.warn(`[mavonengine] ${message}`)
+
+  /** In a build: the files plugins brought into the project that the release ships */
+  let releaseFiles: ReleaseFile[] = []
 
   const devBridge = options.devBridge ?? true
   let bridge: DevBridgeHub | undefined
@@ -211,7 +217,7 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
 
       // In a release, tell the game which plugin assets exist so it doesn't request the ones left out
       const shipped = config.command === 'build'
-        ? shippedAssetsByPackage(root)
+        ? shippedAssetsByPackage(root, releaseFiles)
         : undefined
 
       return generatePluginsModule(plugins, shipped)
@@ -320,6 +326,23 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       })
     },
 
+    async buildStart() {
+      releaseFiles = []
+      const root = projectRoot()
+      if (config.command !== 'build' || config.build.ssr || !root)
+        return
+      releaseFiles = await pluginReleaseFiles({
+        projectRoot: root,
+        clientRoot: resolve(config.root),
+        publicDir: resolve(config.publicDir || join(config.root, 'public')),
+        logger: {
+          info: message => config.logger.info(`[mavonengine] ${message}`),
+          warn,
+          error: message => config.logger.error(`[mavonengine] ${message}`),
+        },
+      })
+    },
+
     async closeBundle() {
       // Also called when the dev server closes
       const closing = devPlugins
@@ -393,6 +416,19 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
         config.logger.info(`[mavonengine] Shipping ${assets.length} plugin asset${assets.length === 1
           ? ''
           : 's'}`)
+      }
+
+      for (const file of releaseFiles) {
+        this.emitFile({
+          type: 'asset',
+          fileName: `plugins/${file.package}/${file.path}`,
+          source: readFileSync(file.from),
+        })
+      }
+      if (releaseFiles.length) {
+        config.logger.info(`[mavonengine] Shipping ${releaseFiles.length} file${releaseFiles.length === 1
+          ? ''
+          : 's'} plugins imported, those the scenes use`)
       }
     },
   }
@@ -480,8 +516,14 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       if (!path.startsWith(base))
         continue
 
-      const file = resolveInside(assetsDir(plugin), path.slice(base.length))
-      if (!file || !existsSync(file) || !statSync(file).isFile())
+      // What the plugin ships, then what it brought into the project
+      const file = [
+        assetsDir(plugin),
+        pluginFilesDir(root, plugin.package),
+      ]
+        .map(dir => resolveInside(dir, path.slice(base.length)))
+        .find(candidate => candidate && existsSync(candidate) && statSync(candidate).isFile())
+      if (!file)
         return false
 
       res.statusCode = 200
@@ -929,9 +971,12 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
   }
 }
 
-function shippedAssetsByPackage(root: string): Map<string, string[]> {
+function shippedAssetsByPackage(root: string, files: ReleaseFile[] = []): Map<string, string[]> {
   const shipped = new Map<string, string[]>()
-  for (const asset of releaseAssets(root).assets) {
+  for (const asset of [
+    ...releaseAssets(root).assets,
+    ...files,
+  ]) {
     if (!shipped.has(asset.package))
       shipped.set(asset.package, [])
     shipped.get(asset.package)!.push(asset.path)

@@ -302,6 +302,13 @@ export interface DevPluginContext {
    * game. Not committed and never shipped. Not created until the plugin writes to it
    */
   readonly dataDir: string
+  /**
+   * `<dataDir>/files/`, for files the plugin brings into the project that the game loads, like assets it imported.
+   * Served at `/plugins/<package>/<path>` in dev, like the assets the plugin ships (`pluginAssetBase`), so the game
+   * loads them with `ctx.assetUrl(path)`. Not committed: the release ships the ones `release()` names, which fetches
+   * them again where they are missing, e.g. on another machine or in CI. Keeps large downloads out of the project's git
+   */
+  readonly filesDir: string
   /** Where `middleware` is mounted, e.g. `/__mavonengine/plugins/<package>/`. Same as `devPluginBase(package)` */
   readonly base: string
   readonly logger: { info(message: string): void, warn(message: string): void, error(message: string): void }
@@ -334,6 +341,20 @@ export interface DevPlugin {
   mcpTools?(ctx: DevPluginContext): PluginTool[]
   /** Called when the dev server stops or the plugin was removed */
   destroy?(ctx: DevPluginContext): void | Promise<void>
+  /**
+   * Called when the client is built for release, not in dev: make sure the files of `filesDir` the release needs are
+   * there, fetching again those that are missing, and return their paths relative to it. They ship at
+   * `/plugins/<package>/<path>`; resources whose files aren't shipped are skipped by the game. `usesResource()` says
+   * whether the project's scenes use a resource, directly or through a graph, to leave out what nothing uses.
+   * A throw fails the build
+   */
+  release?(ctx: DevReleaseContext): string[] | Promise<string[]>
+}
+
+/** What `release()` gets */
+export interface DevReleaseContext extends DevPluginContext {
+  /** Whether a scene uses the resource `name`: names it, or names a graph that does */
+  usesResource(name: string): boolean
 }
 
 /** A JSON Schema, as plain data */
