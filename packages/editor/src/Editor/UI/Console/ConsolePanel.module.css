@@ -46,6 +46,10 @@
     cursor: pointer;
 }
 
+.spacer {
+    flex: 1;
+}
+
 .levelCount {
     color: var(--text-muted);
     font-family: var(--font-mono);

@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react'
 import type { ConsoleEntry, ConsoleLevel } from '../../Console/consoleCapture'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { clearConsole, consoleEntryText, formatConsoleArgs, getConsoleEntries, subscribeConsole } from '../../Console/consoleCapture'
+import { rendererWebGLContext, startWebGLErrorChecks, stopWebGLErrorChecks, subscribeWebGLErrorChecks, webGLErrorChecksOn } from '../../Console/webglErrors'
 import styles from './ConsolePanel.module.css'
 
 const LEVELS: { level: ConsoleLevel, label: string }[] = [
@@ -78,6 +79,8 @@ export default function ConsolePanel() {
   const entries = useSyncExternalStore(subscribeConsole, getConsoleEntries)
   const [hidden, setHidden] = useState<Set<ConsoleLevel>>(() => new Set())
   const [search, setSearch] = useState('')
+  const webGLChecks = useSyncExternalStore(subscribeWebGLErrorChecks, webGLErrorChecksOn)
+  const gl = rendererWebGLContext()
   const listRef = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
 
@@ -141,6 +144,22 @@ export default function ConsolePanel() {
             <span className={styles.levelCount}>{counts[level]}</span>
           </label>
         ))}
+        <span className={styles.spacer} />
+        <label
+          title={gl
+            ? 'The browser shows WebGL errors only in DevTools. This asks WebGL for them after every draw call, which slows each frame down'
+            : 'The renderer runs on WebGPU: its errors show here already'}
+        >
+          <input
+            type="checkbox"
+            disabled={!gl}
+            checked={webGLChecks}
+            onChange={event => event.target.checked && gl
+              ? startWebGLErrorChecks(gl)
+              : stopWebGLErrorChecks()}
+          />
+          Catch WebGL errors
+        </label>
       </div>
       <div
         ref={listRef}
