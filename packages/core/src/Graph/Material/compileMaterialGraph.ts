@@ -37,7 +37,8 @@ export class MaterialGraphError extends Error {
   }
 }
 
-function parameterValue(parameter: GraphParameter, value: GraphValue): ParameterUniform['value'] {
+/** A parameter's value as its uniform takes it: a number, a vector or a color */
+export function parameterValue(parameter: GraphParameter, value: GraphValue): ParameterUniform['value'] {
   const v = Array.isArray(value)
     ? value
     : [Number(value) || 0]

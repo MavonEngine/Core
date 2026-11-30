@@ -29,7 +29,8 @@ export default function MaterialPreview({ material, fill }: { material?: Materia
     rim.position.set(-4, 1, -3)
     scene.add(rim)
 
-    const geometry = new SphereGeometry(1, 96, 48)
+    // Enough vertices for a displacement map to show
+    const geometry = new SphereGeometry(1, 384, 192)
     const mesh = new Mesh(geometry)
     meshRef.current = mesh
     scene.add(mesh)

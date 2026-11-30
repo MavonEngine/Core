@@ -142,6 +142,29 @@
     gap: var(--spacing-sm);
 }
 
+.parameterBlock {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.previewValue {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+    padding-left: var(--spacing-md);
+}
+
+.previewSlider {
+    flex: 1;
+    min-width: 0;
+}
+
+.previewNumber {
+    width: 5em;
+    min-width: 0;
+}
+
 .parameterName {
     flex: 1;
     min-width: 0;
