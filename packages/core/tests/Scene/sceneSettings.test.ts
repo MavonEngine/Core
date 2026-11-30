@@ -14,6 +14,7 @@ describe('applySceneSettings', () => {
         background: true,
         blur: 0.2,
         rotation: 90,
+        tilt: 30,
       },
     }, { sky })
 
@@ -21,6 +22,10 @@ describe('applySceneSettings', () => {
     expect(scene.environment).toBe(sky)
     expect(scene.environmentIntensity).toBe(0.5)
     expect(scene.environmentRotation.y).toBeCloseTo(Math.PI / 2)
+    expect(scene.environmentRotation.x).toBeCloseTo(Math.PI / 6)
+    expect(scene.environmentRotation.order).toBe('YXZ')
+    // The background turns with the light
+    expect(scene.backgroundRotation.toArray()).toEqual(scene.environmentRotation.toArray())
     // In place of the color
     expect(scene.background).toBe(sky)
     expect(scene.backgroundBlurriness).toBe(0.2)

@@ -374,6 +374,19 @@ function SceneSettings({ scene }: { scene: GameScene }) {
                   })}
                 />
               </label>
+              <label className={styles.field} title="Tip the map around the horizontal axis: the horizon tilts. Rotation then spins the tilted map">
+                <span>tilt</span>
+                <input
+                  type="range"
+                  min="-180"
+                  max="180"
+                  step="1"
+                  value={environment.tilt ?? 0}
+                  onChange={e => setEnvironment({
+                    tilt: Number(e.target.value),
+                  })}
+                />
+              </label>
               <label className={styles.field} title="Show the map behind the scene, in place of the background color">
                 <span>as background</span>
                 <input

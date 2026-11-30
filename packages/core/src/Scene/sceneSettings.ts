@@ -25,14 +25,16 @@ export function applySceneSettings(scene: Scene, settings: SceneSettings, items:
   if (map && environment) {
     const intensity = environment.intensity ?? 1
     const rotation = MathUtils.degToRad(environment.rotation ?? 0)
+    const tilt = MathUtils.degToRad(environment.tilt ?? 0)
     scene.environment = map
     scene.environmentIntensity = intensity
-    scene.environmentRotation.set(0, rotation, 0)
+    // Tilted first, then turned around the world's vertical axis
+    scene.environmentRotation.set(tilt, rotation, 0, 'YXZ')
     if (environment.background) {
       scene.background = map
       scene.backgroundIntensity = intensity
       scene.backgroundBlurriness = environment.blur ?? 0
-      scene.backgroundRotation.set(0, rotation, 0)
+      scene.backgroundRotation.set(tilt, rotation, 0, 'YXZ')
     }
   }
   else if (applied && scene.environment === applied) {

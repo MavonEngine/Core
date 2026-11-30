@@ -51,6 +51,11 @@ export interface SceneEnvironment {
   blur?: number
   /** Turn it around the vertical axis, in degrees. Default 0 */
   rotation?: number
+  /**
+   * Tip it around the horizontal axis, in degrees, before it is turned: the horizon tilts, and turning spins the tilted
+   * map around. Default 0
+   */
+  tilt?: number
 }
 
 export interface SceneSettings {
