@@ -1,5 +1,6 @@
 import type GameScene from '@mavonengine/core/Scene/GameScene'
 import type { SceneEntry } from '@mavonengine/core/Scene/GameScene'
+import type { SceneEnvironment } from '@mavonengine/core/Scene/types'
 import type GameObject from '@mavonengine/core/World/GameObject'
 import { getSceneObject } from '@mavonengine/core/Scene/SceneObjectRegistry'
 import { useEffect, useReducer, useState } from 'react'
@@ -254,10 +255,22 @@ function PropField({ name, value, onChange }: { name: string, value: unknown, on
   )
 }
 
+/** The HDR maps the game has loaded, by name: what the environment can be */
+function hdrResources(): string[] {
+  return (window.Game.resources.sources ?? []).filter(source => source.type === 'hdrTexture').map(source => source.name)
+}
+
 function SceneSettings({ scene }: { scene: GameScene }) {
   const [open, setOpen] = useState(false)
-  const { background, fog } = scene.settings
+  const { background, fog, environment } = scene.settings
   const stop = (e: React.KeyboardEvent) => e.stopPropagation()
+  const maps = hdrResources()
+  const setEnvironment = (changes: Partial<SceneEnvironment>) => scene.setSettings({
+    environment: {
+      ...environment!,
+      ...changes,
+    },
+  })
 
   return (
     <>
@@ -312,6 +325,79 @@ function SceneSettings({ scene }: { scene: GameScene }) {
                 })}
               />
             </label>
+          )}
+          <label className={styles.field} title="An HDR map lighting the scene. Import HDRIs with the Poly Haven or ambientCG plugin, or add an hdrTexture resource">
+            <span>environment</span>
+            <select
+              value={environment?.resource ?? ''}
+              onChange={e => scene.setSettings({
+                environment: e.target.value
+                  ? {
+                      intensity: 1,
+                      background: true,
+                      ...environment,
+                      resource: e.target.value,
+                    }
+                  : undefined,
+              })}
+            >
+              <option value="">none</option>
+              {environment && !maps.includes(environment.resource) && <option value={environment.resource}>{`${environment.resource} (not loaded)`}</option>}
+              {maps.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>
+          {environment && (
+            <>
+              <label className={styles.field}>
+                <span>intensity</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="3"
+                  step="0.05"
+                  value={environment.intensity ?? 1}
+                  onChange={e => setEnvironment({
+                    intensity: Number(e.target.value),
+                  })}
+                />
+              </label>
+              <label className={styles.field}>
+                <span>rotation</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="360"
+                  step="1"
+                  value={environment.rotation ?? 0}
+                  onChange={e => setEnvironment({
+                    rotation: Number(e.target.value),
+                  })}
+                />
+              </label>
+              <label className={styles.field} title="Show the map behind the scene, in place of the background color">
+                <span>as background</span>
+                <input
+                  type="checkbox"
+                  checked={!!environment.background}
+                  onChange={e => setEnvironment({ background: e.target.checked })}
+                />
+              </label>
+              {environment.background && (
+                <label className={styles.field}>
+                  <span>blur</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    value={environment.blur ?? 0}
+                    onChange={e => setEnvironment({
+                      blur: Number(e.target.value),
+                    })}
+                  />
+                </label>
+              )}
+            </>
           )}
         </div>
       )}

@@ -23,6 +23,7 @@ import Renderer from './Renderer'
 import { RapierDebugRenderer } from './Renderer/PhysicsRenderer'
 import { registerBuiltinSceneObjects } from './Scene/builtinSceneObjects'
 import { registerSceneObject, sceneObjectKey } from './Scene/SceneObjectRegistry'
+import { applySceneSettings } from './Scene/sceneSettings'
 import { SCENE_NAME_RE, SCENES_DIR } from './Scene/types'
 import Debug from './Utils/Debug'
 import LoadingScreen from './Utils/LoadingScreen'
@@ -155,6 +156,13 @@ export default class Game extends BaseGame {
       this.applySceneSettings(scene.settings)
       scene.on('settingsChanged', (settings: SceneSettings) => this.applySceneSettings(settings))
     })
+    // An environment map named before it loaded, or loaded while the editor is open
+    const reapply = () => {
+      if (this.activeScene)
+        this.applySceneSettings(this.activeScene.settings)
+    }
+    this.resources.on('loaded', reapply)
+    this.resources.on('assetsAdded', reapply)
 
     this.plugins.exposeApis()
     this.plugins.run('setup')
@@ -324,15 +332,11 @@ export default class Game extends BaseGame {
     return new Promise(resolve => this.resources.on('loaded', () => resolve()))
   }
 
-  private applySceneSettings(settings: SceneSettings) {
-    if (settings.background)
-      this.scene.background = new THREE.Color(settings.background)
-    else if (this.scene.background instanceof THREE.Color)
-      this.scene.background = null
+  /** The environment map the active scene's settings put on the scene */
+  private sceneEnvironment?: THREE.Texture
 
-    this.scene.fog = settings.fog
-      ? new THREE.FogExp2(settings.fog.color, settings.fog.density)
-      : null
+  private applySceneSettings(settings: SceneSettings) {
+    this.sceneEnvironment = applySceneSettings(this.scene, settings, this.resources.items, this.sceneEnvironment)
   }
 
   private resize() {

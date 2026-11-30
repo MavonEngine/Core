@@ -39,10 +39,25 @@ export interface SceneFog {
   density: number
 }
 
+/** An HDR map lighting the scene, and optionally seen around it */
+export interface SceneEnvironment {
+  /** Name of an `hdrTexture` resource */
+  resource: string
+  /** How bright its light is. Default 1 */
+  intensity?: number
+  /** Show it behind the scene, in place of the background color */
+  background?: boolean
+  /** How blurred the background is, 0 to 1. Default 0 */
+  blur?: number
+  /** Turn it around the vertical axis, in degrees. Default 0 */
+  rotation?: number
+}
+
 export interface SceneSettings {
   /** CSS color of the background */
   background?: string
   fog?: SceneFog
+  environment?: SceneEnvironment
   [key: string]: unknown
 }
 

@@ -32,7 +32,9 @@ const mockRenderer = {
   update: vi.fn(),
   shouldRender: vi.fn().mockReturnValue(true),
 }
-const mockResources = {}
+const mockResources = {
+  on: vi.fn(),
+}
 const mockSizes = {
   on: vi.fn(),
 }

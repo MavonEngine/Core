@@ -2,9 +2,11 @@ import type { CubeTexture, Texture } from 'three'
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import type { Font, SVGResult } from 'three/examples/jsm/Addons.js'
 import type { Asset } from '../Types/Asset'
-import { AudioLoader, CubeTextureLoader, TextureLoader } from 'three'
+import { AudioLoader, CubeTextureLoader, EquirectangularReflectionMapping, TextureLoader } from 'three'
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js'
+import { EXRLoader } from 'three/addons/loaders/EXRLoader.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import { FontLoader, SVGLoader } from 'three/examples/jsm/Addons.js'
 import EventEmitter from './EventEmitter'
 
@@ -22,6 +24,9 @@ function loadFailure(reason: unknown, source: Asset): string {
   return String(reason)
 }
 
+/** `.exr` files are OpenEXR, anything else Radiance `.hdr` */
+const EXR_RE = /\.exr(?:[?#].*)?$/i
+
 export default class Resources extends EventEmitter {
   sources: Asset[]
   loaded: number
@@ -32,6 +37,8 @@ export default class Resources extends EventEmitter {
     gltfLoader: GLTFLoader
     textureLoader: TextureLoader
     cubeTextureLoader: CubeTextureLoader
+    hdrLoader: HDRLoader
+    exrLoader: EXRLoader
     audioLoader: AudioLoader
     svgLoader: SVGLoader
     fontLoader: FontLoader
@@ -50,6 +57,8 @@ export default class Resources extends EventEmitter {
       gltfLoader: new GLTFLoader(),
       textureLoader: new TextureLoader(),
       cubeTextureLoader: new CubeTextureLoader(),
+      hdrLoader: new HDRLoader(),
+      exrLoader: new EXRLoader(),
       audioLoader: new AudioLoader(),
       svgLoader: new SVGLoader(),
       fontLoader: new FontLoader(),
@@ -92,6 +101,12 @@ export default class Resources extends EventEmitter {
         case 'cubeTexture':
           this.loaders.cubeTextureLoader.load([...path], data => this.sourceLoaded(source, data))
           break
+        case 'hdrTexture':
+          this.loadHdr([path].flat()[0]!).then(
+            data => this.sourceLoaded(source, data),
+            reason => console.error(`Could not load ${source.name}: ${loadFailure(reason, source)}`),
+          )
+          break
       }
     })
   }
@@ -131,6 +146,8 @@ export default class Resources extends EventEmitter {
     const path = type !== 'cubeTexture' && Array.isArray(source.path)
       ? source.path[0]
       : source.path
+    if (type === 'hdrTexture')
+      return this.loadHdr(path as string)
     const loader = {
       gltfModel: this.loaders.gltfLoader,
       texture: this.loaders.textureLoader,
@@ -145,6 +162,19 @@ export default class Resources extends EventEmitter {
     return loader.loadAsync(type === 'cubeTexture'
       ? [...path]
       : path)
+  }
+
+  /**
+   * An equirectangular HDR map, by its extension, set up to wrap around the scene: what `scene.environment` and
+   * `scene.background` take
+   */
+  async loadHdr(path: string): Promise<Texture> {
+    const loader = EXR_RE.test(path)
+      ? this.loaders.exrLoader
+      : this.loaders.hdrLoader
+    const texture = await loader.loadAsync(path) as Texture
+    texture.mapping = EquirectangularReflectionMapping
+    return texture
   }
 
   private sourceLoaded(source: Asset, file: AssetType) {
