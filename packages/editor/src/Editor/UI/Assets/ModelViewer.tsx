@@ -8,6 +8,7 @@ import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.j
 import { applyShadeMode } from '../../applyShadeMode'
 import canvasStyles from '../CanvasPanel.module.css'
 import ShadeModeButtons from '../ShadeModeButtons'
+import { themeColor } from '../theme'
 import AssetStats from './AssetStats'
 import styles from './ModelViewer.module.css'
 
@@ -132,7 +133,7 @@ export default ({ model, animations }: { model: Object3D, animations?: Animation
 
     const renderer = new WebGLRenderer({ canvas, antialias: true })
     renderer.setPixelRatio(Game.instance().sizes.pixelRatio)
-    renderer.setClearColor('#181818')
+    renderer.setClearColor(themeColor('--panel-inset', 'black'))
 
     const controls = new OrbitControls(camera, canvas)
     controls.target.set(0, 0, 0)

@@ -1,24 +1,14 @@
 import type GameScene from '@mavonengine/core/Scene/GameScene'
 import type { SceneEntry } from '@mavonengine/core/Scene/GameScene'
 import type { SceneEnvironment } from '@mavonengine/core/Scene/types'
-import type GameObject from '@mavonengine/core/World/GameObject'
+import type { Object3D } from 'three'
 import { getSceneObject } from '@mavonengine/core/Scene/SceneObjectRegistry'
 import { useEffect, useReducer, useState } from 'react'
-import { Object3D } from 'three'
 import Icon from './Icon'
 import { objectIcon } from './objectIcon'
 import styles from './ScenePanel.module.css'
+import { selectable } from './sceneSelection'
 import SectionLabel from './SectionLabel'
-
-/** The Object3D the editor selects for a game object: its instance, or its editor helper's gizmo */
-function selectable(object: GameObject | undefined): Object3D | undefined {
-  if (!object)
-    return undefined
-  const { instance, editorHelper } = object as { instance?: unknown, editorHelper?: { mesh: Object3D } }
-  if (instance instanceof Object3D)
-    return instance
-  return editorHelper?.mesh
-}
 
 function typeLabel(type: string) {
   return getSceneObject(type)?.label ?? type

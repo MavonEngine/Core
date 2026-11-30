@@ -101,7 +101,12 @@ function Editor() {
               <DockArea
                 location="right"
                 builtins={[
-                  { id: 'properties', title: 'Properties', element: <PropertiesPanel /> },
+                  {
+                    id: 'properties',
+                    title: 'Properties',
+                    element: <PropertiesPanel />,
+                    padded: false,
+                  },
                   { id: 'brushes', title: 'Brushes', element: <BrushesPanel /> },
                 ]}
               />

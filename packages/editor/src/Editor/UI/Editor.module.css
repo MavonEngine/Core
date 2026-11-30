@@ -34,7 +34,7 @@
 .panel {
     font-family: var(--font-ui);
     font-size: var(--font-size-lg);
-    color: var(--text);
+    color: var(--text-2);
     background-color: var(--panel);
 }
 
@@ -48,7 +48,7 @@
 .panelBody {
     flex: 1;
     overflow: auto;
-    padding: var(--spacing-md);
+    padding: 14px 16px;
 }
 
 .middleGroup {

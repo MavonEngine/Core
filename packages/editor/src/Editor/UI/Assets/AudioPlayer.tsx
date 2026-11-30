@@ -1,5 +1,6 @@
 import { useWavesurfer } from '@wavesurfer/react'
 import { useEffect, useMemo, useRef } from 'react'
+import { themeColor } from '../theme'
 import AssetStats from './AssetStats'
 import styles from './AudioPlayer.module.css'
 
@@ -66,9 +67,9 @@ export default ({ buffer }: Props) => {
   const { wavesurfer, isPlaying, currentTime } = useWavesurfer({
     container: containerRef,
     url,
-    waveColor: '#4a9eff',
-    progressColor: '#007acc',
-    cursorColor: '#ffffff44',
+    waveColor: themeColor('--accent-text', 'blue'),
+    progressColor: themeColor('--accent', 'blue'),
+    cursorColor: themeColor('--text-3', 'gray'),
     height: 'auto',
     interact: true,
   })

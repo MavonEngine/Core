@@ -1,10 +1,16 @@
+import type { SceneEntry } from '@mavonengine/core/Scene/GameScene'
 import type { ContainerApi } from '@tweakpane/core'
 import type { Object3D } from 'three'
 import EditorHelper from '@mavonengine/core/Editor/EditorHelper'
+import { getSceneObject } from '@mavonengine/core/Scene/SceneObjectRegistry'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Mesh } from 'three'
 import { Pane } from 'tweakpane'
+import Icon from './Icon'
+import { objectIcon } from './objectIcon'
 import styles from './PropertiesPanel.module.css'
+import { selectable } from './sceneSelection'
+import SectionLabel from './SectionLabel'
 
 interface PrefabPaneConfig {
   label: string
@@ -77,25 +83,35 @@ function DraggableInput({ value, onChange, speed, className }: { value: number, 
 
 /* ── tiny reusable pieces ─────────────────────────── */
 
-function SectionHeader({ title, expanded, onToggle }: { title: string, expanded: boolean, onToggle(): void }) {
+function SectionHeader({ index, title, expanded, onToggle }: { index: number, title: string, expanded: boolean, onToggle(): void }) {
   return (
-    <div className={styles.sectionHeader} onClick={onToggle}>
-      <svg className={`${styles.sectionArrow} ${expanded ? '' : styles.collapsed}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M6 9l6 6 6-6" />
-      </svg>
-      <span className={styles.sectionTitle}>{title}</span>
-    </div>
+    <button className={styles.sectionHeader} aria-expanded={expanded} onClick={onToggle}>
+      <SectionLabel index={index} title={title} />
+      <Icon
+        name={expanded
+          ? 'chevronDown'
+          : 'chevronRight'}
+        size={12}
+        strokeWidth={2}
+      />
+    </button>
   )
 }
 
+const AXES = ['x', 'y', 'z'] as const
+
 function Vec3Row({ label, x, y, z, onChange }: { label: string, x: number, y: number, z: number, onChange(axis: 'x' | 'y' | 'z', v: number): void }) {
+  const values = { x, y, z }
   return (
-    <div className={styles.propertyRow3}>
+    <>
       <span className={styles.propertyLabel}>{label}</span>
-      <DraggableInput className={styles.draggableInput} value={x} onChange={v => onChange('x', v)} />
-      <DraggableInput className={styles.draggableInput} value={y} onChange={v => onChange('y', v)} />
-      <DraggableInput className={styles.draggableInput} value={z} onChange={v => onChange('z', v)} />
-    </div>
+      {AXES.map(axis => (
+        <label key={axis} className={styles.axisField} aria-label={`${label} ${axis.toUpperCase()}`}>
+          <span className={`${styles.axisLetter} ${styles[`axis${axis.toUpperCase()}`]}`}>{axis.toUpperCase()}</span>
+          <DraggableInput className={styles.draggableInput} value={values[axis]} onChange={v => onChange(axis, v)} />
+        </label>
+      ))}
+    </>
   )
 }
 
@@ -239,6 +255,76 @@ function PrefabPane({ config }: { config: PrefabPaneConfig }) {
   return <div className={styles.prefabSection} ref={containerRef} />
 }
 
+/* ── Selected object header ──────────────────────── */
+
+/** What the editor knows of where the selection comes from: its scene entry, or the live entity it belongs to */
+function describe(object: Object3D) {
+  const scene = window.Game.activeScene
+  const entry = scene?.entryOfObject3D(object)
+  const liveId = entry
+    ? undefined
+    : [...window.Game.world.entities.items].find(([, entity]) => selectable(entity) === object)?.[0]
+  // A live entity standing in for a scene object only the server builds: what the server sends of it
+  const serverEntry = liveId === undefined
+    ? undefined
+    : scene?.getEntries().find((other: SceneEntry) => other.data.id === liveId && !other.object)
+  return {
+    id: entry?.data.id ?? liveId,
+    type: entry
+      ? getSceneObject(entry.data.type)?.label ?? entry.data.type
+      : object.type,
+    sceneType: entry?.data.type ?? serverEntry?.data.type,
+    live: liveId !== undefined,
+    server: !!serverEntry || (!!entry && !entry.object),
+  }
+}
+
+function ObjectHeader({ object, onToggleVisible }: { object: Object3D, onToggleVisible(): void }) {
+  const info = describe(object)
+  const { icon } = objectIcon(info.sceneType ?? object.type)
+  const name = object.name || info.id || object.type
+
+  return (
+    <div className={styles.header}>
+      <div className={styles.headerRow}>
+        <span className={styles.headerIcon}>
+          <Icon name={icon} size={18} color="var(--accent-text)" />
+        </span>
+        <div className={styles.headerText}>
+          <span className={styles.headerName}>{name}</span>
+          <span className={styles.headerMeta}>
+            {`${info.type} · ${info.id ?? object.uuid.slice(0, 8)}`}
+          </span>
+        </div>
+        <button
+          className={styles.iconButton}
+          aria-label={object.visible
+            ? 'Hide object'
+            : 'Show object'}
+          aria-pressed={!object.visible}
+          title={object.visible
+            ? 'Hide'
+            : 'Show'}
+          onClick={onToggleVisible}
+        >
+          <Icon
+            name={object.visible
+              ? 'eye'
+              : 'eyeOff'}
+            size={14}
+            strokeWidth={2}
+          />
+        </button>
+      </div>
+      <div className={styles.badges}>
+        {info.server && <span className={`${styles.pill} ${styles.pillServer}`}>● SERVER</span>}
+        {info.live && <span className={`${styles.pill} ${styles.pillLive}`}>● LIVE</span>}
+        <span className={styles.pill}>{object.type.toUpperCase()}</span>
+      </div>
+    </div>
+  )
+}
+
 /* ── Main panel ───────────────────────────────────── */
 
 export default function PropertiesPanel() {
@@ -317,175 +403,182 @@ export default function PropertiesPanel() {
         : [object.material])
     : []
   const helperProperties = EditorHelper.from(object)?.attachment?.properties ?? null
+  let section = 0
 
   return (
     <div className={styles.container}>
-      {/* Name row */}
-      <div className={styles.nameRow}>
-        <svg className={styles.nameIcon} viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-        </svg>
-        <span className={styles.nameText}>{object.name || 'Object3D'}</span>
-      </div>
+      <ObjectHeader
+        object={object}
+        onToggleVisible={() => {
+          object.visible = !object.visible
+          tick()
+        }}
+      />
 
       {/* Transform */}
-      <SectionHeader title="Transform" expanded={expandTransform} onToggle={() => setExpandTransform(v => !v)} />
-      {expandTransform && (
-        <>
-          <Vec3Row
-            label="Position"
-            x={object.position.x}
-            y={object.position.y}
-            z={object.position.z}
-            onChange={(axis, v) => {
-              object.position[axis] = v
-              tick()
-            }}
-          />
-          <Vec3Row
-            label="Rotation"
-            x={object.rotation.x}
-            y={object.rotation.y}
-            z={object.rotation.z}
-            onChange={(axis, v) => {
-              object.rotation[axis] = v
-              tick()
-            }}
-          />
-          <Vec3Row
-            label="Scale"
-            x={object.scale.x}
-            y={object.scale.y}
-            z={object.scale.z}
-            onChange={(axis, v) => {
-              object.scale[axis] = v
-              tick()
-            }}
-          />
-        </>
-      )}
-
-      <div className={styles.divider} />
-
-      {/* Info */}
-      <SectionHeader title="Info" expanded={expandInfo} onToggle={() => setExpandInfo(v => !v)} />
-      {expandInfo && (
-        <>
-          <CheckboxRow
-            label="visible"
-            checked={object.visible}
-            onChange={(v) => {
-              object.visible = v
-              tick()
-            }}
-          />
-          <CheckboxRow
-            label="castShadow"
-            checked={object.castShadow}
-            onChange={(v) => {
-              object.castShadow = v
-              tick()
-            }}
-          />
-          <CheckboxRow
-            label="receiveShadow"
-            checked={object.receiveShadow}
-            onChange={(v) => {
-              object.receiveShadow = v
-              tick()
-            }}
-          />
-          <ReadonlyRow label="uuid" value={object.uuid} />
-        </>
-      )}
-
-      {/* Material (mesh only) */}
-      {isMesh && (
-        <>
-          <div className={styles.divider} />
-          <SectionHeader title="Material" expanded={expandMaterial} onToggle={() => setExpandMaterial(v => !v)} />
-          {expandMaterial && (
-            <CheckboxRow
-              label="wireframe"
-              checked={(materials[0] as { wireframe?: boolean }).wireframe ?? false}
-              onChange={(v) => {
-                materials.forEach((m) => {
-                  (m as { wireframe?: boolean, needsUpdate: boolean }).wireframe = v
-                  m.needsUpdate = true
-                })
+      <section className={styles.section}>
+        <SectionHeader index={++section} title="Transform" expanded={expandTransform} onToggle={() => setExpandTransform(v => !v)} />
+        {expandTransform && (
+          <div className={styles.transformGrid}>
+            <Vec3Row
+              label="Position"
+              x={object.position.x}
+              y={object.position.y}
+              z={object.position.z}
+              onChange={(axis, v) => {
+                object.position[axis] = v
                 tick()
               }}
             />
+            <Vec3Row
+              label="Rotation"
+              x={object.rotation.x}
+              y={object.rotation.y}
+              z={object.rotation.z}
+              onChange={(axis, v) => {
+                object.rotation[axis] = v
+                tick()
+              }}
+            />
+            <Vec3Row
+              label="Scale"
+              x={object.scale.x}
+              y={object.scale.y}
+              z={object.scale.z}
+              onChange={(axis, v) => {
+                object.scale[axis] = v
+                tick()
+              }}
+            />
+          </div>
+        )}
+      </section>
+
+      {/* Info */}
+      <section className={styles.section}>
+        <SectionHeader index={++section} title="Info" expanded={expandInfo} onToggle={() => setExpandInfo(v => !v)} />
+        {expandInfo && (
+          <div className={styles.rows}>
+            <CheckboxRow
+              label="visible"
+              checked={object.visible}
+              onChange={(v) => {
+                object.visible = v
+                tick()
+              }}
+            />
+            <CheckboxRow
+              label="castShadow"
+              checked={object.castShadow}
+              onChange={(v) => {
+                object.castShadow = v
+                tick()
+              }}
+            />
+            <CheckboxRow
+              label="receiveShadow"
+              checked={object.receiveShadow}
+              onChange={(v) => {
+                object.receiveShadow = v
+                tick()
+              }}
+            />
+            <ReadonlyRow label="uuid" value={object.uuid} />
+          </div>
+        )}
+      </section>
+
+      {/* Material (mesh only) */}
+      {isMesh && (
+        <section className={styles.section}>
+          <SectionHeader index={++section} title="Material" expanded={expandMaterial} onToggle={() => setExpandMaterial(v => !v)} />
+          {expandMaterial && (
+            <div className={styles.rows}>
+              <CheckboxRow
+                label="wireframe"
+                checked={(materials[0] as { wireframe?: boolean }).wireframe ?? false}
+                onChange={(v) => {
+                  materials.forEach((m) => {
+                    (m as { wireframe?: boolean, needsUpdate: boolean }).wireframe = v
+                    m.needsUpdate = true
+                  })
+                  tick()
+                }}
+              />
+            </div>
           )}
-        </>
+        </section>
       )}
 
       {/* Helper properties (e.g. lights, primitive material and geometry) */}
       {helperProperties && (
-        <>
-          <div className={styles.divider} />
-          <SectionHeader title="Properties" expanded={expandLight} onToggle={() => setExpandLight(v => !v)} />
-          {expandLight && helperProperties.map((field) => {
-            if (field.type === 'color') {
-              return (
-                <ColorRow
-                  key={field.label}
-                  label={field.label}
-                  value={field.getValue()}
-                  onChange={(v) => {
-                    field.setValue(v)
-                    tick()
-                  }}
-                />
-              )
-            }
-            if (field.type === 'slider') {
-              return (
-                <SliderRow
-                  key={field.label}
-                  label={field.label}
-                  min={field.min}
-                  max={field.max}
-                  step={field.step}
-                  value={field.getValue()}
-                  onChange={(v) => {
-                    field.setValue(v)
-                    tick()
-                  }}
-                />
-              )
-            }
-            if (field.type === 'select') {
-              return (
-                <SelectRow
-                  key={field.label}
-                  label={field.label}
-                  value={field.getValue()}
-                  options={field.options()}
-                  refresh={field.refresh}
-                  onChange={(v) => {
-                    field.setValue(v)
-                    tick()
-                  }}
-                />
-              )
-            }
-            if (field.type === 'checkbox') {
-              return (
-                <CheckboxRow
-                  key={field.label}
-                  label={field.label}
-                  checked={field.getValue()}
-                  onChange={(v) => {
-                    field.setValue(v)
-                    tick()
-                  }}
-                />
-              )
-            }
-            return null
-          })}
-        </>
+        <section className={styles.section}>
+          <SectionHeader index={++section} title="Properties" expanded={expandLight} onToggle={() => setExpandLight(v => !v)} />
+          {expandLight && (
+            <div className={styles.rows}>
+              {helperProperties.map((field) => {
+                if (field.type === 'color') {
+                  return (
+                    <ColorRow
+                      key={field.label}
+                      label={field.label}
+                      value={field.getValue()}
+                      onChange={(v) => {
+                        field.setValue(v)
+                        tick()
+                      }}
+                    />
+                  )
+                }
+                if (field.type === 'slider') {
+                  return (
+                    <SliderRow
+                      key={field.label}
+                      label={field.label}
+                      min={field.min}
+                      max={field.max}
+                      step={field.step}
+                      value={field.getValue()}
+                      onChange={(v) => {
+                        field.setValue(v)
+                        tick()
+                      }}
+                    />
+                  )
+                }
+                if (field.type === 'select') {
+                  return (
+                    <SelectRow
+                      key={field.label}
+                      label={field.label}
+                      value={field.getValue()}
+                      options={field.options()}
+                      refresh={field.refresh}
+                      onChange={(v) => {
+                        field.setValue(v)
+                        tick()
+                      }}
+                    />
+                  )
+                }
+                if (field.type === 'checkbox') {
+                  return (
+                    <CheckboxRow
+                      key={field.label}
+                      label={field.label}
+                      checked={field.getValue()}
+                      onChange={(v) => {
+                        field.setValue(v)
+                        tick()
+                      }}
+                    />
+                  )
+                }
+                return null
+              })}
+            </div>
+          )}
+        </section>
       )}
 
       {/* Prefab panes (still use tweakpane for addon-contributed UI) */}
