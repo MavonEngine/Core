@@ -1,4 +1,4 @@
-import type { DevMiddleware, DevPluginContext } from '@mavonengine/core/Plugins/types'
+import type { DevMiddleware, DevPluginContext, PluginTool } from '@mavonengine/core/Plugins/types'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import type { AmbientCgAsset, AssetKind, ImportedAsset, MaterialMap, Resolution } from './shared'
@@ -19,6 +19,7 @@ import {
   ID_RE,
   importedAssets,
   importedResources,
+  matches,
   MATERIAL_MAPS,
   materialGraph,
   RESOLUTIONS,
@@ -72,7 +73,7 @@ export class HttpError extends Error {
 }
 
 /** The part of the dev context this uses, so tests can make one */
-export type AmbientCgContext = Pick<DevPluginContext, 'dataDir' | 'filesDir' | 'projectRoot' | 'options' | 'logger' | 'updateOptions'>
+export type AmbientCgContext = Pick<DevPluginContext, 'dataDir' | 'filesDir' | 'projectRoot' | 'options' | 'logger' | 'updateOptions' | 'notify'>
 
 /**
  * Put the cached file `from` at `to` without a second copy on disk: a hard link, both names for the same data. A copy
@@ -478,8 +479,133 @@ export function ambientCgMiddleware(ctx: AmbientCgContext, ambientCg = new Ambie
   }
 }
 
+/** Search results are cut off at this many */
+const MAX_RESULTS = 100
+
+/** What the game loads for an import, by name: what a scene or a Texture node names */
+function resourcesOf(entry: ImportedAsset) {
+  return importedResources([entry], path => path).map(({ name, type }) => ({ name, type }))
+}
+
+/**
+ * The plugin's tools for AI assistants, through `mavonengine mcp`: `ambientcg_search`, `ambientcg_import` and
+ * `ambientcg_imported`. An import is sent to the open game pages, which load it like the panel does
+ */
+export function ambientCgTools(ctx: AmbientCgContext, ambientCg = new AmbientCg(ctx)): PluginTool[] {
+  return [
+    {
+      name: 'search',
+      title: 'Search ambientCG',
+      description: 'Search ambientCG\'s CC0 assets: materials (PBR textures) or HDRIs (environment maps that light the scene). Every word of the query must appear in the name, id, category or tags. Most popular first. Use the id with ambientcg_import.',
+      input: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ASSET_KINDS, description: 'What to search' },
+          query: { type: 'string', description: 'Words to match, e.g. "wet asphalt" or "night". Empty lists everything' },
+          category: { type: 'string', description: 'Only this category, e.g. "Wood" or "Bricks"' },
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: MAX_RESULTS,
+            description: 'How many to return, default 20',
+          },
+        },
+        required: ['kind'],
+      },
+      readOnly: true,
+      openWorld: true,
+      async run(args) {
+        const kind = String(args.kind) as AssetKind
+        if (!ASSET_KINDS.includes(kind))
+          throw new Error(`kind must be one of ${ASSET_KINDS.join(', ')}`)
+        const query = typeof args.query === 'string'
+          ? args.query
+          : ''
+        const category = typeof args.category === 'string'
+          ? args.category.toLowerCase()
+          : ''
+        const limit = Math.min(MAX_RESULTS, Math.max(1, Number(args.limit) || 20))
+        const found = (await ambientCg.list(kind)).filter(asset => matches(asset, query)
+          && (!category || asset.category.toLowerCase() === category))
+        const imported = new Set(importedAssets(ctx.options).map(entry => entry.id))
+        return {
+          total: found.length,
+          assets: found.slice(0, limit).map(asset => ({
+            id: asset.id,
+            name: asset.name,
+            category: asset.category,
+            tags: asset.tags.slice(0, 10),
+            ...(asset.maps.length
+              ? { maps: asset.maps }
+              : {}),
+            imported: imported.has(asset.id),
+          })),
+        }
+      },
+    },
+    {
+      name: 'import',
+      title: 'Import from ambientCG',
+      description: 'Import an ambientCG asset into the project, like the editor\'s Import button: downloads it at the resolution (or the largest smaller one it has), keeps the files in .mavonengine (not committed, fetched again by the release build), records it in mavonengine.json and loads it into the open editor. A material also gets a material graph to put on a primitive (its materialGraph prop); an HDRI loads as an hdrTexture resource for the scene\'s environment setting. Importing again replaces the files and keeps an existing graph.',
+      input: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'The asset\'s id, from ambientcg_search' },
+          kind: { type: 'string', enum: ASSET_KINDS },
+          resolution: { type: 'string', enum: RESOLUTIONS, description: 'Default 1K. HDRIs light well at 1K; 4K or more to look good as a background' },
+        },
+        required: ['id', 'kind'],
+      },
+      openWorld: true,
+      async run(args) {
+        const { graphCreated, ...entry } = await ambientCg.import(String(args.id), String(args.kind) as AssetKind, String(args.resolution ?? '1K') as Resolution)
+        ctx.notify('imported', entry)
+        return {
+          imported: entry,
+          resources: resourcesOf(entry),
+          ...(entry.graph
+            ? { graph: entry.graph, graphCreated }
+            : {}),
+        }
+      },
+    },
+    {
+      name: 'imported',
+      title: 'ambientCG imports',
+      description: 'What the project has imported from ambientCG: each asset with its resolution, the resources it loads as (what scenes and Texture nodes name) and, for a material, its material graph.',
+      readOnly: true,
+      run() {
+        return {
+          imported: importedAssets(ctx.options).map(entry => ({
+            id: entry.id,
+            kind: entry.kind,
+            name: entry.name,
+            resolution: entry.resolution,
+            resources: resourcesOf(entry),
+            ...(entry.graph
+              ? { graph: entry.graph }
+              : {}),
+          })),
+        }
+      },
+    },
+  ]
+}
+
+/** One AmbientCg per dev context, so the panel and the tools share its downloads under way */
+const instances = new WeakMap<object, AmbientCg>()
+function ambientCgOf(ctx: AmbientCgContext): AmbientCg {
+  let ambientCg = instances.get(ctx)
+  if (!ambientCg) {
+    ambientCg = new AmbientCg(ctx)
+    instances.set(ctx, ambientCg)
+  }
+  return ambientCg
+}
+
 export default defineDevPlugin({
   name: 'ambientCG',
-  middleware: ctx => ambientCgMiddleware(ctx),
+  middleware: ctx => ambientCgMiddleware(ctx, ambientCgOf(ctx)),
+  mcpTools: ctx => ambientCgTools(ctx, ambientCgOf(ctx)),
   release: ctx => new AmbientCg(ctx).release(ctx.usesResource),
 })

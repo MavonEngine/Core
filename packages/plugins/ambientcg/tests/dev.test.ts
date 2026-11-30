@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, u
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AmbientCg, HttpError, mapOfFile } from '../src/dev'
+import { AmbientCg, ambientCgTools, HttpError, mapOfFile } from '../src/dev'
 import { USER_AGENT } from '../src/shared'
 import { makeZip } from './zip'
 
@@ -104,6 +104,7 @@ function setup({ pageSize, redirectTo }: { pageSize?: number, redirectTo?: strin
       warn: vi.fn(),
       error: vi.fn(),
     },
+    notify: vi.fn(),
     updateOptions(change) {
       const copy = structuredClone(options)
       if (change(copy) === false)
@@ -402,5 +403,34 @@ describe('the release', () => {
       ]
     })
     expect(await ambientCg.release(() => true)).toEqual([])
+  })
+})
+
+describe('the MCP tools', () => {
+  const tool = (tools: ReturnType<typeof ambientCgTools>, name: string) => tools.find(t => t.name === name)!
+
+  it('search the catalog, import into the project and tell the open pages, and list the imports', async () => {
+    const { ctx, ambientCg } = setup()
+    const tools = ambientCgTools(ctx, ambientCg)
+    expect(tools.map(t => t.name)).toEqual(['search', 'import', 'imported'])
+
+    const metal = await tool(tools, 'search').run({ kind: 'materials', query: 'metal', category: 'METAL' }) as any
+    expect(metal.assets).toEqual([
+      expect.objectContaining({ id: 'Metal064', category: 'Metal', imported: false }),
+    ])
+    expect((await tool(tools, 'search').run({ kind: 'hdris' }) as any).assets.map((a: any) => a.id)).toEqual(['EveningSky049'])
+    await expect(tool(tools, 'search').run({ kind: 'models' })).rejects.toThrow(/kind must be/)
+
+    const result = await tool(tools, 'import').run({ id: 'EveningSky049', kind: 'hdris' }) as any
+    expect(result.resources).toEqual([
+      { name: 'ambientcg_EveningSky049', type: 'hdrTexture' },
+    ])
+    expect(result.graph).toBeUndefined()
+    expect(ctx.notify).toHaveBeenCalledWith('imported', result.imported)
+
+    const listed = await tool(tools, 'imported').run({}) as any
+    expect(listed.imported).toEqual([
+      expect.objectContaining({ id: 'EveningSky049', kind: 'hdris', resolution: '1K' }),
+    ])
   })
 })

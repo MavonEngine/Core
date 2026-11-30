@@ -56,6 +56,18 @@ An import takes the `.exr` out of ambientCG's download and puts it in the projec
 
 Imports load into the open editor right away, without a reload. They are recorded under `imported` in the plugin's options in `mavonengine.json`, so the game loads them on every start.
 
+## AI assistants
+
+While the dev server runs, `mavonengine mcp` offers three tools to an assistant like Claude:
+
+| Tool | What it does |
+| --- | --- |
+| `ambientcg_search` | Searches materials or HDRIs by words and category. Read-only |
+| `ambientcg_import` | Imports one at a resolution, like the Import button. The open editor loads it without a reload |
+| `ambientcg_imported` | Lists the project's imports with the resources and material graphs they load as. Read-only |
+
+The import tool doesn't place anything in a scene. The assistant does that with the scene tools, using the resource or graph names the import returns.
+
 ## Files and the release
 
 The downloaded files stay out of your git. An import writes them to `.mavonengine/plugins/@mavonengine/ambientcg/files/<id>/`, which isn't committed, and the dev server serves them from there at `/plugins/@mavonengine/ambientcg/<id>/…`. What you commit is small: the import list in `mavonengine.json`, the material graphs in `graphs/`, and the scenes that use them.
