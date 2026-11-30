@@ -4,6 +4,7 @@ import type { DevMiddleware, DevPlugin, DevPluginContext, PluginOptions, PluginT
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { PLUGIN_MESSAGE } from './devMessages.js'
 import { fromLocalhost, fromThisPage, readBody } from './devRequest.js'
 import { enabledPlugins, readConfig, updateConfig } from './ProjectConfig.js'
 import { DEV_PLUGINS_PATH, DEV_TOOLS_PATH, devPluginBase, pluginToolName } from './types.js'
@@ -13,6 +14,8 @@ export interface DevPluginHostOptions {
   clientRoot: string
   publicDir: string
   logger: { info(message: string): void, warn(message: string): void, error(message: string): void }
+  /** Send a Vite custom event to the open pages. Without it, `ctx.notify()` does nothing */
+  send?(event: string, data: unknown): void
   /** Imports a dev entry. Default: Node's `import()`, fresh when the file changed */
   importEntry?(entry: string): Promise<{ default?: unknown }>
 }
@@ -387,8 +390,8 @@ export class DevPluginHost {
 }
 
 /** The context a dev entry gets, in the dev server or when the release is built */
-export function devPluginContext(options: Pick<DevPluginHostOptions, 'projectRoot' | 'clientRoot' | 'publicDir' | 'logger'>, pkg: string, plugin: DevPlugin): DevPluginContext {
-  const { projectRoot, clientRoot, publicDir, logger } = options
+export function devPluginContext(options: Pick<DevPluginHostOptions, 'projectRoot' | 'clientRoot' | 'publicDir' | 'logger' | 'send'>, pkg: string, plugin: DevPlugin): DevPluginContext {
+  const { projectRoot, clientRoot, publicDir, logger, send } = options
   const prefix = `${plugin.name ?? pkg}: `
 
   return {
@@ -411,6 +414,9 @@ export function devPluginContext(options: Pick<DevPluginHostOptions, 'projectRoo
       info: message => logger.info(prefix + message),
       warn: message => logger.warn(prefix + message),
       error: message => logger.error(prefix + message),
+    },
+    notify(event, data) {
+      send?.(PLUGIN_MESSAGE, { package: pkg, event, data })
     },
     updateOptions(change) {
       return updateConfig(projectRoot, (config) => {

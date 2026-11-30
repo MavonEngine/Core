@@ -87,6 +87,11 @@ export interface ClientPluginContext extends PluginContextBase<Game, ClientPlugi
   registerNode(definition: Omit<NodeDefinition, 'plugin'>, tsl?: TslImplementation): string
   /** The editor, once it has booted (dev only) */
   readonly editor?: IEditor
+  /**
+   * Dev only: call `handler` with the data of every `event` this plugin's dev entry sends with `ctx.notify()`, e.g. to
+   * load what a tool imported into the open game without a reload. Returns its removal. Never called in a release
+   */
+  onDevMessage(event: string, handler: (data: any) => void): () => void
 }
 
 export interface EditorPluginContext extends ClientPluginContext {
@@ -312,6 +317,11 @@ export interface DevPluginContext {
   /** Where `middleware` is mounted, e.g. `/__mavonengine/plugins/<package>/`. Same as `devPluginBase(package)` */
   readonly base: string
   readonly logger: { info(message: string): void, warn(message: string): void, error(message: string): void }
+  /**
+   * Send `event` to this plugin's client entry in every open game page, which gets it through `ctx.onDevMessage()`.
+   * Fire and forget: pages that aren't open miss it. Does nothing outside the dev server, e.g. when the release builds
+   */
+  notify(event: string, data?: unknown): void
   /**
    * Change this plugin's `options` in mavonengine.json. `change` gets a copy to change; return false to write nothing.
    * Returns whether it wrote. The game reloads when options change, unless the manifest has `reloadOnOptions: false`

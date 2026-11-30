@@ -3,6 +3,7 @@ import type GameObject from '../World/GameObject'
 import type { BridgeClientInfo, BridgeQuery, BridgeRequest, BridgeResponse } from './bridgeProtocol'
 import type { EntitySummary } from './inspect'
 import { parseNetRecordQuery, setNetDebugDefault } from '../Networking/Debug/NetRecorder'
+import { deliverPluginMessage, PLUGIN_MESSAGE } from '../Plugins/devMessages'
 import { BRIDGE_ANNOUNCE, BRIDGE_HELLO, BRIDGE_QUERIES, BRIDGE_REQUEST, BRIDGE_RESPONSE, traceDuration } from './bridgeProtocol'
 import { describeScene, detailEntity, parseEntityQuery, queryEntities, summarizeEntity, vec } from './inspect'
 import { recordTrace } from './trace'
@@ -55,6 +56,8 @@ export function startDevBridge(hot: HotChannel) {
 
   const hello = () => hot.send(BRIDGE_HELLO, info())
   hot.on(BRIDGE_ANNOUNCE, hello)
+  // What plugins' dev entries send their client entries
+  hot.on(PLUGIN_MESSAGE, deliverPluginMessage)
   hot.on('vite:ws:connect', hello)
   hello()
 

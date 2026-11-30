@@ -16,6 +16,7 @@ import { registerTslNode } from './Graph/Material/tslNodes'
 import { pluginNodeType, registerNode } from './Graph/NodeRegistry'
 import InputManager from './InputManager'
 import ParticleSystem from './Particles/System/ParticleSystem'
+import { onPluginMessage } from './Plugins/devMessages'
 import PluginHost from './Plugins/PluginHost'
 import { pluginAssetBase } from './Plugins/types'
 import { registerPrefab } from './Prefab/PrefabRegistry'
@@ -230,6 +231,7 @@ export default class Game extends BaseGame {
         registerSceneObject({ ...definition, plugin: loaded.package })
         return sceneObjectKey({ ...definition, plugin: loaded.package })
       },
+      onDevMessage: (event, handler) => onPluginMessage(loaded.package, event, handler),
     }), this.logger, 'client')
     return host
   }

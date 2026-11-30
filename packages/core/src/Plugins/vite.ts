@@ -146,6 +146,8 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
   let bridge: DevBridgeHub | undefined
   let devPlugins: DevPluginHost | undefined
   let devPluginsRoot: string | undefined
+  /** The dev server's socket to the open pages, for the dev entries' `ctx.notify()` */
+  let sendToPages: ((event: string, data: unknown) => void) | undefined
 
   /** Start, restart or stop the plugins' dev entries for the project root as it is now */
   const syncDevPlugins = () => {
@@ -164,6 +166,7 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
               warn,
               error: message => config.logger.error(`[mavonengine] ${message}`),
             },
+            send: (event, data) => sendToPages?.(event, data),
           })
         : undefined
     }
@@ -260,6 +263,7 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
     },
 
     async configureServer(server) {
+      sendToPages = (event, data) => server.ws.send(event, data)
       watchConfig(server)
       if (devBridge)
         bridge = new DevBridgeHub(server.ws)
