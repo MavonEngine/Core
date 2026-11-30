@@ -1,6 +1,7 @@
 import type Game from '@mavonengine/core/Game'
 import type { Object3D } from 'three'
 import type { ImportedAsset } from './shared'
+import { compileMaterialGraph } from '@mavonengine/core/Graph/Material/compileMaterialGraph'
 import { materialGraphs } from '@mavonengine/core/Graph/Material/MaterialGraphs'
 import { defineClientPlugin, devPluginBase } from '@mavonengine/core/Plugins/types'
 import { RepeatWrapping, SRGBColorSpace, Texture } from 'three'
@@ -67,7 +68,19 @@ export default defineClientPlugin({
         preview: entry => openPreview(entry, {
           webgpu: ctx.game.renderer.isWebGPU,
           model: e => (ctx.game.resources.items[modelResource(e.id)] as { scene?: Object3D } | undefined)?.scene,
-          material: async e => (await materialGraphs.load(e.graph!)).material,
+          // A copy of its own, so the preview's sliders don't move the game's material. Loading the shared one first
+          // fetches the graph, registers its subgraphs and waits for the textures
+          material: async (e) => {
+            await materialGraphs.load(e.graph!)
+            return compileMaterialGraph(await materialGraphs.graph(e.graph!), {
+              textures: (name) => {
+                const item = ctx.game.resources.items[name] as unknown
+                return item instanceof Texture
+                  ? item
+                  : undefined
+              },
+            })
+          },
         }),
         // The scene explorer and properties refresh on this, like for the editor's own drops
         drop: dropHandler(ctx.game, () => ctx.editor.trigger('assetDropped')),

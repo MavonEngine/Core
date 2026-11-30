@@ -14,18 +14,23 @@ The editor gets a **Poly Haven** tab in the bottom dock. Pick Textures or Models
 
 - **Imported** shows only what the project has imported.
 - **Drag a card into the viewport** to use it there. A model is placed on the ground where you drop it. A texture's material graph goes on the primitive you drop it on (a plane, box, sphere…). Both are added to the open scene, so saving the scene keeps them. An asset that isn't imported yet is imported first, at the selected resolution.
-- **Double-click a card** to open a preview window. A model is shown as it is. A texture's material is shown on a sphere, cube or plane. Drag to orbit, scroll to zoom, right-drag to pan. Previewing an asset that isn't imported yet imports it first.
+- **Double-click a card** to open a preview window. A model is shown as it is. A texture's material is shown on a sphere, cube or plane, finely subdivided, with a **Displacement** slider that changes only the preview. It is lit by a room's reflections, so metals and normal maps look like they do in Poly Haven's renders. Drag to orbit, scroll to zoom, right-drag to pan. Previewing an asset that isn't imported yet imports it first.
 
-- **A texture** downloads its base color, OpenGL normal map and ARM map (AO, roughness, metalness) into `client/public/polyhaven/<id>/`. Each map becomes a texture resource named `polyhaven_<id>_diff`, `polyhaven_<id>_nor` and `polyhaven_<id>_arm`, so any **Texture** node can pick it. The plugin also writes the material graph `graphs/polyhaven_<id>.graph.json`:
+- **A texture** downloads its base color, OpenGL normal map, ARM map (AO, roughness, metalness) and height map into `client/public/polyhaven/<id>/`. Each map becomes a texture resource named `polyhaven_<id>_diff`, `polyhaven_<id>_nor`, `polyhaven_<id>_arm` and `polyhaven_<id>_disp`, so any **Texture** node can pick it. The plugin also writes the material graph `graphs/polyhaven_<id>.graph.json`:
 
   ```
   UV × tiling ─┬─ Texture (diff) ── rgb ──────────────────────── Base Color
-               ├─ Texture (arm)  ── Split ── y ───────────────── Roughness
+               ├─ Texture (arm)  ── Split ┬─ x ───────────────── Ambient Occlusion
+               │                          ├─ y ───────────────── Roughness
                │                          └─ z ───────────────── Metalness
-               └─ Texture (nor)  ── rgb ── Normal Map ── normal ─ Normal
+               ├─ Texture (nor)  ── rgb ── Normal Map ── normal ─ Normal
+               └─ Texture (disp) ── Split ── x × displacement
+                                              × Local Normal ──── Position Offset
   ```
 
-  To use it, pick `polyhaven_<id>` as a primitive's material graph. Change the `tiling` parameter to repeat the texture. Importing a texture again replaces its files but keeps the graph if you already edited it.
+  To use it, pick `polyhaven_<id>` as a primitive's material graph. Change the `tiling` parameter to repeat the texture.
+
+  The `displacement` parameter is how far, in the mesh's units, a white pixel of the height map moves the surface out. It starts at 0, which leaves the surface flat. Displacement moves vertices, so it only shows on a mesh with enough of them: raise the primitive's segments (a plane at 1×1 has four). A box's faces pull apart at its edges, so use it on planes and spheres. Poly Haven doesn't publish the height the map stands for, so pick what looks right; a few centimetres is usual. Importing a texture again replaces its files but keeps the graph if you already edited it.
 - **A model** downloads its glTF, `.bin` and textures into `client/public/polyhaven/<id>/`. It loads as the resource `polyhaven_<id>`.
 
 Imports load into the open editor right away, without a reload. They are recorded under `imported` in the plugin's options in `mavonengine.json`, so the game loads them on every start, in dev and in a release. Commit `client/public/polyhaven/`, `graphs/` and `mavonengine.json` together.

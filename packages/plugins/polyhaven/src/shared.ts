@@ -47,6 +47,8 @@ export const TEXTURE_MAPS = {
   nor: 'nor_gl',
   /** Ambient occlusion, roughness and metalness in r, g and b */
   arm: 'arm',
+  /** Height, 0 to 1, for the position offset. Off until the graph's `displacement` parameter is raised */
+  disp: 'Displacement',
 } as const
 export type TextureMap = keyof typeof TEXTURE_MAPS
 
@@ -132,8 +134,10 @@ export function importedResources(imported: ImportedAsset[]): Asset[] {
 export const NORMAL_MAP_NODE = `${PACKAGE}:normalMap`
 
 /**
- * A material graph for an imported texture: its maps sampled with tiled UVs, base color into the color, roughness and
- * metalness out of the ARM map, the normal map through the Normal Map node. `tiling` repeats the texture.
+ * A material graph for an imported texture: its maps sampled with tiled UVs, base color into the color, ambient
+ * occlusion, roughness and metalness out of the ARM map, the normal map through the Normal Map node, and the height map
+ * moving the surface along its normal. `tiling` repeats the texture. `displacement` is how far a height of 1 moves the
+ * surface: 0 by default, since it needs a mesh with enough segments to show it
  */
 export function textureGraph(id: string, maps: TextureMap[]): GraphData {
   const has = new Set(maps)
@@ -205,6 +209,10 @@ export function textureGraph(id: string, maps: TextureMap[]): GraphData {
         to: { node: 'armSplit_1', port: 'vector' },
       },
       {
+        from: { node: 'armSplit_1', port: 'x' },
+        to: { node: 'output', port: 'ao' },
+      },
+      {
         from: { node: 'armSplit_1', port: 'y' },
         to: { node: 'output', port: 'roughness' },
       },
@@ -233,15 +241,77 @@ export function textureGraph(id: string, maps: TextureMap[]): GraphData {
     )
   }
 
+  const parameters: GraphData['parameters'] = [
+    { name: 'tiling', type: 'float', default: 1 },
+  ]
+  if (has.has('disp')) {
+    // Local normal × height × displacement, into the position offset
+    nodes.push(
+      sample('disp', 600),
+      {
+        id: 'dispSplit_1',
+        type: 'vector.split',
+        position: [520, 600],
+      },
+      {
+        id: 'displacement_1',
+        type: 'input.parameter',
+        position: [520, 720],
+        values: { name: 'displacement' },
+      },
+      {
+        id: 'dispHeight_1',
+        type: 'math.multiply',
+        position: [700, 640],
+      },
+      {
+        id: 'normalLocal_1',
+        type: 'surface.normalLocal',
+        position: [700, 520],
+      },
+      {
+        id: 'dispOffset_1',
+        type: 'math.multiply',
+        position: [840, 560],
+      },
+    )
+    uvInto('disp_1')
+    edges.push(
+      {
+        from: { node: 'disp_1', port: 'color' },
+        to: { node: 'dispSplit_1', port: 'vector' },
+      },
+      {
+        from: { node: 'dispSplit_1', port: 'x' },
+        to: { node: 'dispHeight_1', port: 'a' },
+      },
+      {
+        from: { node: 'displacement_1', port: 'value' },
+        to: { node: 'dispHeight_1', port: 'b' },
+      },
+      {
+        from: { node: 'normalLocal_1', port: 'value' },
+        to: { node: 'dispOffset_1', port: 'a' },
+      },
+      {
+        from: { node: 'dispHeight_1', port: 'result' },
+        to: { node: 'dispOffset_1', port: 'b' },
+      },
+      {
+        from: { node: 'dispOffset_1', port: 'result' },
+        to: { node: 'output', port: 'positionOffset' },
+      },
+    )
+    parameters.push({ name: 'displacement', type: 'float', default: 0 })
+  }
+
   return {
     version: 1,
     kind: 'material',
     name: graphName(id),
     nodes,
     edges,
-    parameters: [
-      { name: 'tiling', type: 'float', default: 1 },
-    ],
+    parameters,
   }
 }
 

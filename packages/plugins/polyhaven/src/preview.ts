@@ -1,7 +1,7 @@
-import type { Material, Object3D } from 'three'
+import type { CompiledMaterial } from '@mavonengine/core/Graph/Material/compileMaterialGraph'
+import type { Object3D } from 'three'
 import type { ImportedAsset } from './shared'
 import {
-  AmbientLight,
   Box3,
   BoxGeometry,
   DirectionalLight,
@@ -13,7 +13,8 @@ import {
   Vector3,
 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { WebGPURenderer } from 'three/webgpu'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { PMREMGenerator, WebGPURenderer } from 'three/webgpu'
 
 /*
  * A floating window with its own canvas showing an import: a model as it is, a texture's material graph on a shape.
@@ -25,9 +26,19 @@ export interface PreviewSources {
   webgpu: boolean
   /** The loaded glTF scene of a model */
   model(entry: ImportedAsset): Object3D | undefined
-  /** The compiled material of a texture's graph */
-  material(entry: ImportedAsset): Promise<Material>
+  /** A texture's graph compiled for the preview alone: its parameters change only the preview, which disposes it */
+  material(entry: ImportedAsset): Promise<CompiledMaterial>
 }
+
+/** Furthest the Displacement slider goes, in the shape's units (the sphere's radius is 1) */
+const MAX_DISPLACEMENT = 0.1
+
+/**
+ * Segments of the shapes: enough vertices for displacement to show fine relief. The cube has six faces, so fewer each
+ * (1024 would be six million vertices)
+ */
+const SEGMENTS = 1024
+const CUBE_SEGMENTS = 512
 
 type Shape = 'sphere' | 'cube' | 'plane'
 
@@ -37,6 +48,9 @@ const STYLE = `
 .ph-preview-title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ph-preview-header button, .ph-preview-header select { background: var(--bg-input, #1e1e1e); border: 1px solid var(--border-primary, #333); border-radius: 2px; color: inherit; font: inherit; cursor: pointer; }
 .ph-preview-header button { width: 20px; height: 20px; padding: 0; }
+.ph-preview-header label { display: flex; align-items: center; gap: 4px; cursor: default; }
+.ph-preview-header input[type=range] { width: 80px; cursor: pointer; }
+.ph-preview-header output { min-width: 3em; font-variant-numeric: tabular-nums; }
 .ph-preview-body { position: relative; flex: 1; min-height: 0; }
 .ph-preview canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .ph-preview-hint { position: absolute; left: 8px; bottom: 6px; color: var(--text-muted, #666); pointer-events: none; }
@@ -53,7 +67,7 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<H
 /** Move `win` by dragging `handle`, keeping it on screen */
 function draggable(win: HTMLElement, handle: HTMLElement) {
   handle.addEventListener('pointerdown', (e) => {
-    if ((e.target as HTMLElement).closest('button, select'))
+    if ((e.target as HTMLElement).closest('button, select, input'))
       return
     const startX = e.clientX - win.offsetLeft
     const startY = e.clientY - win.offsetTop
@@ -91,10 +105,20 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
   const offset = (opened++ % 6) * 24
   const close = element('button', { type: 'button', textContent: '✕', title: 'Close' })
   const shapeSelect = element('select', { title: 'Shape' }, (['sphere', 'cube', 'plane'] as Shape[]).map(shape => element('option', { value: shape, textContent: shape })))
+  // Shown once the material has a `displacement` parameter
+  const displacementSlider = element('input', {
+    type: 'range',
+    min: '0',
+    max: String(MAX_DISPLACEMENT),
+    step: String(MAX_DISPLACEMENT / 200),
+  })
+  const displacementValue = element('output')
+  const displacement = element('label', { title: 'How far the height map moves the surface. Only this preview' }, ['Displacement', displacementSlider, displacementValue])
+  displacement.hidden = true
   const header = element('div', { className: 'ph-preview-header' }, [
     element('span', { className: 'ph-preview-title', textContent: `${entry.name} (${entry.resolution})` }),
     ...(entry.kind === 'textures'
-      ? [shapeSelect]
+      ? [displacement, shapeSelect]
       : []),
     close,
   ])
@@ -112,13 +136,12 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
   document.body.append(win)
   draggable(win, header)
 
+  // Lit mostly by a room's reflections (set once the renderer is ready), like Poly Haven's HDRI renders: normal maps
+  // and metals show everywhere, not only where a light catches them. One light from above for shape
   const scene = new Scene()
-  scene.add(new AmbientLight(0xFFFFFF, 0.6))
-  const key = new DirectionalLight(0xFFFFFF, 2.5)
+  const key = new DirectionalLight(0xFFFFFF, 1.5)
   key.position.set(3, 4, 5)
-  const rim = new DirectionalLight(0x9DC4FF, 1)
-  rim.position.set(-4, 1, -3)
-  scene.add(key, rim)
+  scene.add(key)
 
   const camera = new PerspectiveCamera(40, 1, 0.01, 100)
   const controls = new OrbitControls(camera, canvas)
@@ -133,11 +156,12 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
 
   const geometries: Record<Shape, () => BoxGeometry | SphereGeometry | PlaneGeometry> = {
-    sphere: () => new SphereGeometry(1, 96, 48),
-    cube: () => new BoxGeometry(1.5, 1.5, 1.5),
-    plane: () => new PlaneGeometry(2.5, 2.5).rotateX(-Math.PI / 2),
+    sphere: () => new SphereGeometry(1, SEGMENTS, SEGMENTS),
+    cube: () => new BoxGeometry(1.5, 1.5, 1.5, CUBE_SEGMENTS, CUBE_SEGMENTS, CUBE_SEGMENTS),
+    plane: () => new PlaneGeometry(2.5, 2.5, SEGMENTS, SEGMENTS).rotateX(-Math.PI / 2),
   }
   let shown: Object3D | undefined
+  let compiled: CompiledMaterial | undefined
   let closed = false
 
   if (entry.kind === 'models') {
@@ -158,8 +182,23 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
     scene.add(mesh)
     frame(mesh, camera, controls)
     sources.material(entry).then((material) => {
-      if (!closed)
-        mesh.material = material
+      if (closed) {
+        material.material.dispose()
+        return
+      }
+      compiled = material
+      mesh.material = material.material
+      const uniform = material.parameters.displacement
+      if (uniform) {
+        const show = () => displacementValue.textContent = Number(uniform.value).toFixed(3)
+        displacementSlider.value = String(uniform.value)
+        show()
+        displacementSlider.addEventListener('input', () => {
+          uniform.value = Number(displacementSlider.value)
+          show()
+        })
+        displacement.hidden = false
+      }
     }).catch((err: Error) => {
       hint.textContent = `Could not build ${entry.graph}: ${err.message}`
     })
@@ -170,9 +209,14 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
     })
   }
 
+  let pmrem: PMREMGenerator | undefined
   void renderer.init().then(() => {
     if (closed)
       return
+    pmrem = new PMREMGenerator(renderer)
+    const room = new RoomEnvironment()
+    scene.environment = pmrem.fromScene(room, 0.04).texture
+    room.dispose()
     void renderer.setAnimationLoop(() => {
       controls.update()
       renderer.render(scene, camera)
@@ -196,9 +240,12 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
     observer.disconnect()
     controls.dispose()
     void renderer.setAnimationLoop(null)
-    // The material is the graph's, shared with the game: only the preview's own geometry goes
+    // A model's materials are the game's; a texture's geometry and material are the preview's own
     if (shown instanceof Mesh)
       shown.geometry.dispose()
+    compiled?.material.dispose()
+    scene.environment?.dispose()
+    pmrem?.dispose()
     renderer.dispose()
     win.remove()
   }
