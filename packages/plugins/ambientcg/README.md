@@ -64,6 +64,28 @@ When you build the client, the plugin ships only the imports your scenes use. Th
 
 Imports made before this version were copied into `client/public/ambientcg/` and are shipped from there as before. Import them again to move them to `.mavonengine`, then delete `client/public/ambientcg/`.
 
+### Caching builds
+
+A build downloads only the files `.mavonengine/plugins/` doesn't have yet. Keep that directory between builds and it downloads nothing new. Keep it out of your build context, though: it can be large, and the build gets it from the cache instead.
+
+- **Docker:** use a BuildKit cache mount on the build step, and add `.mavonengine` to `.dockerignore`:
+
+  ```dockerfile
+  RUN --mount=type=cache,target=/app/.mavonengine \
+      npm run build
+  ```
+
+  The cache stays on the build machine. The files end up in the build output, so the image doesn't need the cache. A plain layer cache isn't enough, because any change to your sources reruns the build step without it.
+- **CI:** cache `.mavonengine/plugins`, keyed on `mavonengine.json` (it holds the import lists), with an older key as the fallback. On GitHub Actions:
+
+  ```yaml
+  - uses: actions/cache@v4
+    with:
+      path: .mavonengine/plugins
+      key: mavonengine-${{ hashFiles('mavonengine.json') }}
+      restore-keys: mavonengine-
+  ```
+
 The color and emission maps are set to sRGB and every map is set to repeat. Three's texture loader leaves both off.
 
 ### The Normal Map node
