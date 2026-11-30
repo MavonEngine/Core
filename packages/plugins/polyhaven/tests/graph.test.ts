@@ -55,7 +55,7 @@ describe('textureGraph', () => {
 })
 
 describe('imported assets', () => {
-  it('become the game\'s resources', () => {
+  it('become the game\'s resources, at the plugin\'s asset URL or, from before, in the public directory', () => {
     const imported = importedAssets({
       imported: [
         {
@@ -70,14 +70,14 @@ describe('imported assets', () => {
           kind: 'models',
           name: 'Crate',
           resolution: '2k',
-          files: { gltf: '/polyhaven/crate/crate_2k.gltf' },
+          files: { gltf: 'crate/crate_2k.gltf' },
         },
         {
           id: 'sky',
           kind: 'hdris',
           name: 'Sky',
           resolution: '1k',
-          files: { hdr: '/polyhaven/sky/sky_1k.hdr' },
+          files: { hdr: 'sky/sky_1k.hdr' },
         },
         {
           id: '../evil',
@@ -89,11 +89,11 @@ describe('imported assets', () => {
         'nonsense',
       ],
     })
-    expect(importedResources(imported)).toEqual([
+    expect(importedResources(imported, path => `/plugins/@mavonengine/polyhaven/${path}`)).toEqual([
       { name: 'polyhaven_rock_wall_diff', type: 'texture', path: '/polyhaven/rock_wall/d.jpg' },
       { name: 'polyhaven_rock_wall_nor', type: 'texture', path: '/polyhaven/rock_wall/n.jpg' },
-      { name: 'polyhaven_crate', type: 'gltfModel', path: '/polyhaven/crate/crate_2k.gltf' },
-      { name: 'polyhaven_sky', type: 'hdrTexture', path: '/polyhaven/sky/sky_1k.hdr' },
+      { name: 'polyhaven_crate', type: 'gltfModel', path: '/plugins/@mavonengine/polyhaven/crate/crate_2k.gltf' },
+      { name: 'polyhaven_sky', type: 'hdrTexture', path: '/plugins/@mavonengine/polyhaven/sky/sky_1k.hdr' },
     ])
   })
 })

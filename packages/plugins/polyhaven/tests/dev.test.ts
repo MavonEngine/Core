@@ -180,7 +180,7 @@ function setup(files = FILES) {
   let options: Record<string, unknown> = {}
   const ctx: PolyHavenContext = {
     projectRoot: root,
-    publicDir: join(root, 'client', 'public'),
+    filesDir: join(root, '.mavonengine', 'plugins', '@mavonengine', 'polyhaven', 'files'),
     dataDir: join(root, '.mavonengine', 'plugins', '@mavonengine', 'polyhaven'),
     get options() {
       return options
@@ -286,13 +286,13 @@ describe('importing', () => {
       graph: 'polyhaven_rock_wall',
       graphCreated: true,
       files: {
-        diff: '/polyhaven/rock_wall/rock_wall_diff_2k.jpg',
-        nor: '/polyhaven/rock_wall/rock_wall_nor_gl_1k.jpg',
-        arm: '/polyhaven/rock_wall/rock_wall_arm_1k.jpg',
-        disp: '/polyhaven/rock_wall/rock_wall_disp_1k.jpg',
+        diff: 'rock_wall/rock_wall_diff_2k.jpg',
+        nor: 'rock_wall/rock_wall_nor_gl_1k.jpg',
+        arm: 'rock_wall/rock_wall_arm_1k.jpg',
+        disp: 'rock_wall/rock_wall_disp_1k.jpg',
       },
     })
-    expect(readFileSync(join(ctx.publicDir, 'polyhaven/rock_wall/rock_wall_diff_2k.jpg'), 'utf8')).toBe('bytes of rock_wall_diff_2k.jpg')
+    expect(readFileSync(join(ctx.filesDir, 'rock_wall/rock_wall_diff_2k.jpg'), 'utf8')).toBe('bytes of rock_wall_diff_2k.jpg')
     expect(existsSync(join(ctx.dataDir, 'downloads', 'rock_wall', '2k', 'rock_wall_diff_2k.jpg'))).toBe(true)
 
     const graph = JSON.parse(readFileSync(join(root, 'graphs', 'polyhaven_rock_wall.graph.json'), 'utf8'))
@@ -313,8 +313,8 @@ describe('importing', () => {
     const again = await polyHaven.import('rock_wall', 'textures', '1k')
     expect(again.graphCreated).toBe(false)
     expect(readFileSync(graphFile, 'utf8')).toBe('{"edited":true}')
-    expect(existsSync(join(ctx.publicDir, 'polyhaven/rock_wall/rock_wall_diff_2k.jpg'))).toBe(false)
-    expect(existsSync(join(ctx.publicDir, 'polyhaven/rock_wall/rock_wall_diff_1k.jpg'))).toBe(true)
+    expect(existsSync(join(ctx.filesDir, 'rock_wall/rock_wall_diff_2k.jpg'))).toBe(false)
+    expect(existsSync(join(ctx.filesDir, 'rock_wall/rock_wall_diff_1k.jpg'))).toBe(true)
     // Only the 1k base color is new
     expect(calls(fetchMock, 'dl.polyhaven.org')).toBe(downloads + 1)
     expect((options().imported as unknown[]).length).toBe(1)
@@ -325,17 +325,17 @@ describe('importing', () => {
     const imported = await polyHaven.import('crate', 'models', '4k')
     expect(imported).toMatchObject({
       resolution: '1k',
-      files: { gltf: '/polyhaven/crate/crate_1k.gltf' },
+      files: { gltf: 'crate/crate_1k.gltf' },
     })
     expect(imported.graph).toBeUndefined()
     for (const file of ['crate_1k.gltf', 'crate.bin', 'textures/crate_diff_1k.jpg'])
-      expect(existsSync(join(ctx.publicDir, 'polyhaven/crate', file))).toBe(true)
+      expect(existsSync(join(ctx.filesDir, 'crate', file))).toBe(true)
   })
 
   it('a model cut out by alpha gets the PNG of its base color, which has the alpha', async () => {
     const { ctx, polyHaven } = setup()
     await polyHaven.import('fern', 'models', '1k')
-    const dir = join(ctx.publicDir, 'polyhaven/fern')
+    const dir = join(ctx.filesDir, 'fern')
     expect(readFileSync(join(dir, 'textures/fern_leaves_diff_1k.png'), 'utf8')).toBe('bytes of fern_leaves_diff_1k.png')
 
     const gltf = JSON.parse(readFileSync(join(dir, 'fern_1k.gltf'), 'utf8'))
@@ -351,10 +351,10 @@ describe('importing', () => {
     expect(imported).toMatchObject({
       kind: 'hdris',
       resolution: '2k',
-      files: { hdr: '/polyhaven/sky/sky_2k.hdr' },
+      files: { hdr: 'sky/sky_2k.hdr' },
     })
     expect(imported.graph).toBeUndefined()
-    expect(readFileSync(join(ctx.publicDir, 'polyhaven/sky/sky_2k.hdr'), 'utf8')).toBe('bytes of sky_2k.hdr')
+    expect(readFileSync(join(ctx.filesDir, 'sky/sky_2k.hdr'), 'utf8')).toBe('bytes of sky_2k.hdr')
     expect(options().imported).toHaveLength(1)
   })
 
@@ -378,5 +378,58 @@ describe('importing', () => {
     await expect(polyHaven.import('nope', 'textures', '1k')).rejects.toMatchObject({ status: 404 })
     await expect(polyHaven.import('brick', 'brushes' as 'textures', '1k')).rejects.toMatchObject({ status: 400 })
     await expect(polyHaven.import('brick', 'textures', '16k' as '1k')).rejects.toMatchObject({ status: 400 })
+  })
+})
+
+describe('the release', () => {
+  it('ships the files of the imports the scenes use, fetching again those that are missing', async () => {
+    const { ctx, fetchMock, polyHaven } = setup()
+    await polyHaven.import('rock_wall', 'textures', '1k')
+    await polyHaven.import('crate', 'models', '1k')
+    await polyHaven.import('sky', 'hdris', '1k')
+    // A fresh clone: the files directory isn't committed
+    const { rmSync: remove } = await import('node:fs')
+    remove(ctx.filesDir, { recursive: true, force: true })
+    remove(join(ctx.dataDir, 'downloads'), { recursive: true, force: true })
+    const downloads = calls(fetchMock, 'dl.polyhaven.org')
+
+    const used = new Set(['polyhaven_rock_wall_diff', 'polyhaven_crate'])
+    const shipped = await polyHaven.release(name => used.has(name))
+
+    expect(shipped.sort()).toEqual([
+      'crate/crate.bin',
+      'crate/crate_1k.gltf',
+      'crate/textures/crate_diff_1k.jpg',
+      'rock_wall/rock_wall_arm_1k.jpg',
+      'rock_wall/rock_wall_diff_1k.jpg',
+      'rock_wall/rock_wall_disp_1k.jpg',
+      'rock_wall/rock_wall_nor_gl_1k.jpg',
+    ])
+    for (const path of shipped)
+      expect(existsSync(join(ctx.filesDir, path)), path).toBe(true)
+    // The HDRI nothing uses isn't fetched
+    expect(existsSync(join(ctx.filesDir, 'sky'))).toBe(false)
+    expect(calls(fetchMock, 'dl.polyhaven.org')).toBeGreaterThan(downloads)
+
+    // Everything there now: nothing more is downloaded
+    const after = calls(fetchMock, 'dl.polyhaven.org')
+    await polyHaven.release(name => used.has(name))
+    expect(calls(fetchMock, 'dl.polyhaven.org')).toBe(after)
+  })
+
+  it('leaves imports from the public directory to the build', async () => {
+    const { ctx, polyHaven } = setup()
+    ctx.updateOptions((options) => {
+      options.imported = [
+        {
+          id: 'old',
+          kind: 'textures',
+          name: 'Old',
+          resolution: '1k',
+          files: { diff: '/polyhaven/old/d.jpg' },
+        },
+      ]
+    })
+    expect(await polyHaven.release(() => true)).toEqual([])
   })
 })

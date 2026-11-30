@@ -2,7 +2,7 @@ import type { DevMiddleware, DevPluginContext } from '@mavonengine/core/Plugins/
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { GltfJson } from './gltfAlpha'
 import type { AssetKind, ImportedAsset, PolyHavenAsset, Resolution, TextureMap } from './shared'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import process from 'node:process'
 import { readBody } from '@mavonengine/core/Plugins/devRequest'
@@ -16,7 +16,7 @@ import {
   graphName,
   ID_RE,
   importedAssets,
-  publicPath,
+  importedResources,
   RESOLUTIONS,
   TEXTURE_MAPS,
   textureGraph,
@@ -27,7 +27,8 @@ import {
 /*
  * The plugin's dev entry, in the client's Vite dev server. The editor's panel only ever talks to this, never to Poly
  * Haven: it fetches the asset lists, thumbnails and files once and keeps them in `.mavonengine/plugins/<package>/`,
- * and on import copies the files into the client's public directory, where they become part of the game.
+ * and on import copies the files into the plugin's files directory (`.mavonengine/plugins/<package>/files/`, not
+ * committed), which the dev server serves at `/plugins/<package>/`. The release fetches again those the scenes use.
  */
 
 /** How long the asset lists and file lists are used before asking Poly Haven again */
@@ -60,7 +61,7 @@ export class HttpError extends Error {
 }
 
 /** The part of the dev context this uses, so tests can make one */
-export type PolyHavenContext = Pick<DevPluginContext, 'dataDir' | 'publicDir' | 'projectRoot' | 'options' | 'logger' | 'updateOptions'>
+export type PolyHavenContext = Pick<DevPluginContext, 'dataDir' | 'filesDir' | 'projectRoot' | 'options' | 'logger' | 'updateOptions'>
 
 function writeAtomic(file: string, data: string | Uint8Array) {
   mkdirSync(dirname(file), { recursive: true })
@@ -184,9 +185,9 @@ export class PolyHaven {
   }
 
   /**
-   * Import an asset: download its files at `resolution` (or the closest smaller one it has), put them in the public
-   * directory, make a material graph for a texture, and record it in the options. Importing again replaces the files
-   * but keeps a graph that is already there, which may have been edited.
+   * Import an asset: download its files at `resolution` (or the closest smaller one it has), put them in the plugin's
+   * files directory, make a material graph for a texture, and record it in the options. Importing again replaces the
+   * files but keeps a graph that is already there, which may have been edited.
    */
   async import(id: string, kind: AssetKind, wanted: Resolution): Promise<ImportedAsset & { graphCreated?: boolean }> {
     if (!ID_RE.test(id))
@@ -200,6 +201,55 @@ export class PolyHaven {
     if (!listed)
       throw new HttpError(404, `Poly Haven has no ${kind.slice(0, -1)} ${id}`)
 
+    const entry = await this.fetchFiles(id, kind, wanted, listed.name)
+
+    let graphCreated = false
+    if (kind === 'textures') {
+      entry.graph = graphName(id)
+      const file = join(this.ctx.projectRoot, 'graphs', `${entry.graph}.graph.json`)
+      if (!existsSync(file)) {
+        writeAtomic(file, `${JSON.stringify(textureGraph(id, Object.keys(entry.files) as TextureMap[]), null, 2)}\n`)
+        graphCreated = true
+      }
+    }
+
+    this.ctx.updateOptions((options) => {
+      options.imported = [
+        ...importedAssets(options).filter(existing => existing.id !== id),
+        entry,
+      ]
+    })
+    this.ctx.logger.info(`Poly Haven: imported ${kind.slice(0, -1)} ${id} at ${entry.resolution}`)
+    return { ...entry, graphCreated }
+  }
+
+  /**
+   * The files the release needs: those of the imports a scene uses, fetched again when they aren't here (they aren't
+   * committed). Paths relative to the files directory
+   */
+  async release(usesResource: (name: string) => boolean): Promise<string[]> {
+    const shipped: string[] = []
+    for (const entry of importedAssets(this.ctx.options)) {
+      // Imported before files moved out of the public directory: the build copies those anyway
+      if (Object.values(entry.files).some(path => path.startsWith('/')))
+        continue
+      if (!importedResources([entry], path => path).some(resource => usesResource(resource.name)))
+        continue
+      const dir = resolveInside(this.ctx.filesDir, entry.id)!
+      const present = () => existsSync(dir) && Object.values(entry.files).every(path => existsSync(join(this.ctx.filesDir, path)))
+      if (!present()) {
+        this.ctx.logger.info(`Poly Haven: fetching ${entry.kind.slice(0, -1)} ${entry.id} at ${entry.resolution} for the release`)
+        await this.fetchFiles(entry.id, entry.kind, entry.resolution, entry.name)
+        if (!present())
+          throw new Error(`${entry.id} doesn't have the files it was imported with any more: import it again`)
+      }
+      shipped.push(...listFiles(dir).map(file => `${entry.id}/${file}`))
+    }
+    return shipped
+  }
+
+  /** Download an asset at `wanted` or the closest smaller resolution, into `<files>/<id>/`, replacing what was there */
+  private async fetchFiles(id: string, kind: AssetKind, wanted: Resolution, name: string): Promise<ImportedAsset> {
     const tree = await this.files(id)
     // The first of the wanted resolution and the smaller ones that the asset has
     const pick = <T>(byResolution: Record<string, T> | undefined): [Resolution, T] | undefined => {
@@ -210,16 +260,17 @@ export class PolyHaven {
       return undefined
     }
 
-    // Files to copy into the public directory: [path there, cached file]
+    // Files to copy into the files directory: [path there, cached file]
     const copies: [string, string][] = []
     const entry: ImportedAsset = {
       id,
       kind,
-      name: listed.name,
+      name,
       resolution: wanted,
       files: {},
     }
-    const urlOf = (path: string) => `/${publicPath(id)}/${path}`
+    // Relative to the files directory, served at the plugin's asset URL
+    const urlOf = (path: string) => `${id}/${path}`
 
     if (kind === 'textures') {
       const maps = (Object.keys(TEXTURE_MAPS) as TextureMap[]).flatMap((map) => {
@@ -295,7 +346,7 @@ export class PolyHaven {
     }
 
     // Replace what an earlier import of it put there: this directory is the plugin's own
-    const dir = resolveInside(this.ctx.publicDir, publicPath(id))!
+    const dir = resolveInside(this.ctx.filesDir, id)!
     rmSync(dir, { recursive: true, force: true })
     for (const [path, cached] of copies) {
       const target = resolveInside(dir, path)
@@ -305,24 +356,7 @@ export class PolyHaven {
       copyFileSync(cached, target)
     }
 
-    let graphCreated = false
-    if (kind === 'textures') {
-      entry.graph = graphName(id)
-      const file = join(this.ctx.projectRoot, 'graphs', `${entry.graph}.graph.json`)
-      if (!existsSync(file)) {
-        writeAtomic(file, `${JSON.stringify(textureGraph(id, Object.keys(entry.files) as TextureMap[]), null, 2)}\n`)
-        graphCreated = true
-      }
-    }
-
-    this.ctx.updateOptions((options) => {
-      options.imported = [
-        ...importedAssets(options).filter(existing => existing.id !== id),
-        entry,
-      ]
-    })
-    this.ctx.logger.info(`Poly Haven: imported ${kind.slice(0, -1)} ${id} at ${entry.resolution} into ${publicPath(id)}/`)
-    return { ...entry, graphCreated }
+    return entry
   }
 }
 
@@ -379,7 +413,15 @@ export function polyHavenMiddleware(ctx: PolyHavenContext, polyHaven = new PolyH
   }
 }
 
+/** Every file under `dir`, relative to it, with / between directories */
+function listFiles(dir: string, prefix = ''): string[] {
+  return readdirSync(join(dir, prefix), { withFileTypes: true }).flatMap(item => item.isDirectory()
+    ? listFiles(dir, `${prefix}${item.name}/`)
+    : [`${prefix}${item.name}`])
+}
+
 export default defineDevPlugin({
   name: 'Poly Haven',
   middleware: ctx => polyHavenMiddleware(ctx),
+  release: ctx => new PolyHaven(ctx).release(ctx.usesResource),
 })

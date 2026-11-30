@@ -16,7 +16,7 @@ The editor gets a **Poly Haven** tab in the bottom dock. Pick Textures, Models o
 - **Drag a card into the viewport** to use it there. A model is placed on the ground where you drop it. A texture's material graph goes on the primitive you drop it on (a plane, box, sphere…). An HDRI becomes the scene's environment. All of these go into the open scene, so saving the scene keeps them. An asset that isn't imported yet is imported first, at the selected resolution.
 - **Double-click a card** to open a preview window. A model is shown as it is. An HDRI is shown around a mirror ball and a matte one, lit by nothing else. A texture's material is shown on a sphere, cube or plane, finely subdivided, with a **Displacement** slider that changes only the preview. It is lit by a room's reflections, so metals and normal maps look like they do in Poly Haven's renders. Drag to orbit, scroll to zoom, right-drag to pan. Previewing an asset that isn't imported yet imports it first.
 
-- **A texture** downloads its base color, OpenGL normal map, ARM map (AO, roughness, metalness) and height map into `client/public/polyhaven/<id>/`. Each map becomes a texture resource named `polyhaven_<id>_diff`, `polyhaven_<id>_nor`, `polyhaven_<id>_arm` and `polyhaven_<id>_disp`, so any **Texture** node can pick it. The plugin also writes the material graph `graphs/polyhaven_<id>.graph.json`:
+- **A texture** downloads its base color, OpenGL normal map, ARM map (AO, roughness, metalness) and height map into the project's `.mavonengine/` (see [Files and the release](#files-and-the-release)). Each map becomes a texture resource named `polyhaven_<id>_diff`, `polyhaven_<id>_nor`, `polyhaven_<id>_arm` and `polyhaven_<id>_disp`, so any **Texture** node can pick it. The plugin also writes the material graph `graphs/polyhaven_<id>.graph.json`:
 
   ```
   UV × tiling ─┬─ Texture (diff) ── rgb ──────────────────────── Base Color
@@ -31,10 +31,18 @@ The editor gets a **Poly Haven** tab in the bottom dock. Pick Textures, Models o
   To use it, pick `polyhaven_<id>` as a primitive's material graph. Change the `tiling` parameter to repeat the texture.
 
   The `displacement` parameter is how far, in the mesh's units, a white pixel of the height map moves the surface out. It starts at 0, which leaves the surface flat. Displacement moves vertices, so it only shows on a mesh with enough of them: raise the primitive's segments (a plane at 1×1 has four). A box's faces pull apart at its edges, so use it on planes and spheres. Poly Haven doesn't publish the height the map stands for, so pick what looks right; a few centimetres is usual. Importing a texture again replaces its files but keeps the graph if you already edited it.
-- **A model** downloads its glTF, `.bin` and textures into `client/public/polyhaven/<id>/`. It loads as the resource `polyhaven_<id>`.
-- **An HDRI** downloads its `.hdr` into `client/public/polyhaven/<id>/`. It loads as the `hdrTexture` resource `polyhaven_<id>`. Dropping it on the viewport makes it the scene's environment, or you can pick it under **environment** in the Scene panel's Settings. The environment lights the scene and can show behind it, with intensity, rotation and blur. HDRIs are big: a 1k one is enough for lighting, 4k or more to look good as the background.
+- **A model** downloads its glTF, `.bin` and textures into the project's `.mavonengine/`. It loads as the resource `polyhaven_<id>`.
+- **An HDRI** downloads its `.hdr` into the project's `.mavonengine/`. It loads as the `hdrTexture` resource `polyhaven_<id>`. Dropping it on the viewport makes it the scene's environment, or you can pick it under **environment** in the Scene panel's Settings. The environment lights the scene and can show behind it, with intensity, rotation and blur. HDRIs are big: a 1k one is enough for lighting, 4k or more to look good as the background.
 
-Imports load into the open editor right away, without a reload. They are recorded under `imported` in the plugin's options in `mavonengine.json`, so the game loads them on every start, in dev and in a release. Commit `client/public/polyhaven/`, `graphs/` and `mavonengine.json` together.
+Imports load into the open editor right away, without a reload. They are recorded under `imported` in the plugin's options in `mavonengine.json`, so the game loads them on every start.
+
+## Files and the release
+
+The downloaded files stay out of your git. An import writes them to `.mavonengine/plugins/@mavonengine/polyhaven/files/<id>/`, which isn't committed, and the dev server serves them from there at `/plugins/@mavonengine/polyhaven/<id>/…`. What you commit is small: the import list in `mavonengine.json`, the material graphs in `graphs/`, and the scenes that use them.
+
+When you build the client, the plugin ships only the imports your scenes use. That covers a model placed in a scene, an HDRI set as a scene's environment, and a texture whose material graph is on a primitive. Imports that are missing from `.mavonengine`, for example on a fresh clone or in CI, are downloaded again at the resolution they were imported at, so building needs internet access the first time. Imports no scene uses are left out of the release, and the game skips them. A resource you only load from your own code, by name, isn't seen as used.
+
+Imports made before this version were copied into `client/public/polyhaven/` and are shipped from there as before. Import them again to move them to `.mavonengine`, then delete `client/public/polyhaven/`.
 
 The base color is set to sRGB and every map is set to repeat. Three's texture loader leaves both off.
 
@@ -51,8 +59,9 @@ The browser never talks to Poly Haven. The plugin's dev entry fetches everything
 | Asset lists, file lists | `api/` | A day, then refreshed. Used however old when Poly Haven can't be reached |
 | Thumbnails | `thumbs/<id>.png` | Until you delete them |
 | Downloads | `downloads/<id>/<resolution>/` | Until you delete them: importing again or at another resolution reuses them |
+| Imported files | `files/<id>/` | What the game loads. Downloaded again by the release build when missing |
 
-Delete the directory to start over.
+Delete the directory to start over. The next build downloads again what the scenes use.
 
 ## Poly Haven's terms
 
