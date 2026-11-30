@@ -4,7 +4,7 @@
     height: 100%;
     min-height: 0;
     font-size: var(--font-size-sm);
-    color: var(--text-primary);
+    color: var(--text);
 }
 
 .toolbar {
@@ -13,35 +13,35 @@
     align-items: center;
     gap: var(--spacing-md);
     padding: var(--spacing-sm) var(--spacing-md);
-    border-bottom: 1px solid var(--border-primary);
+    border-bottom: 1px solid var(--line);
 }
 
 .toolbar input[type='search'],
 .toolbar button {
-    background-color: var(--bg-input);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    color: var(--text-primary);
+    background-color: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    color: var(--text);
     font-family: var(--font-ui);
     font-size: var(--font-size-sm);
     padding: 2px var(--spacing-md);
 }
 
 .toolbar button {
-    background-color: var(--bg-active);
-    border-color: var(--border-active);
+    background-color: var(--surface-btn);
+    border-color: var(--line-strong);
     cursor: pointer;
 }
 
 .toolbar button:hover {
-    background-color: var(--bg-hover);
+    background-color: var(--hover);
 }
 
 .toolbar label {
     display: flex;
     align-items: center;
     gap: var(--spacing-sm);
-    color: var(--text-label);
+    color: var(--text-3);
     white-space: nowrap;
     cursor: pointer;
 }
@@ -69,7 +69,7 @@
     align-items: flex-start;
     gap: var(--spacing-md);
     padding: 2px var(--spacing-md);
-    border-bottom: 1px solid var(--border-subtle);
+    border-bottom: 1px solid var(--line);
 }
 
 .time {
@@ -82,8 +82,8 @@
     min-width: 14px;
     padding: 0 4px;
     border-radius: 7px;
-    background-color: var(--bg-active);
-    color: var(--text-bright);
+    background-color: var(--surface-btn);
+    color: var(--text);
     text-align: center;
 }
 
@@ -95,29 +95,29 @@
 }
 
 .value {
-    color: var(--accent-purple);
+    color: var(--server);
 }
 
 .stack {
-    color: var(--text-secondary);
+    color: var(--text-3);
 }
 
 .debug {
-    color: var(--text-secondary);
+    color: var(--text-3);
 }
 
 .info {
-    color: var(--text-primary);
+    color: var(--text);
 }
 
 .warn {
-    background-color: rgba(220, 220, 170, 0.08);
-    color: var(--accent-yellow);
+    background-color: color-mix(in srgb, var(--warn) 8%, transparent);
+    color: var(--warn);
 }
 
 .error {
-    background-color: rgba(244, 71, 71, 0.1);
-    color: var(--accent-red);
+    background-color: color-mix(in srgb, var(--danger) 10%, transparent);
+    color: var(--danger);
 }
 
 .empty {
