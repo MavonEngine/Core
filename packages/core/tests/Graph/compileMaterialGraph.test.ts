@@ -201,6 +201,28 @@ describe('compileMaterialGraph', () => {
     expect((parameters.tint!.value as Color).toArray()).toEqual([1, 0.3, 0])
   })
 
+  it('keeps a float parameter in its range, which a graph file keeps', () => {
+    const ranged = parseGraphData({
+      version: 1,
+      kind: 'material',
+      name: 'rock',
+      nodes: [{ id: 'out', type: 'material.output', position: [0, 0] }],
+      edges: [],
+      parameters: [
+        { name: 'displacement', type: 'float', default: 0, min: 0, max: 1 },
+        { name: 'tiling', type: 'float', default: 1, min: 'lots' },
+      ],
+    }, 'rock')
+    expect(ranged.parameters).toEqual([
+      { name: 'displacement', type: 'float', default: 0, min: 0, max: 1 },
+      { name: 'tiling', type: 'float', default: 1 },
+    ])
+
+    expect(compileMaterialGraph(ranged, { parameters: { displacement: 5 } }).parameters.displacement!.value).toBe(1)
+    expect(compileMaterialGraph(ranged, { parameters: { displacement: -2 } }).parameters.displacement!.value).toBe(0)
+    expect(compileMaterialGraph(ranged, { parameters: { tiling: -2 } }).parameters.tiling!.value).toBe(-2)
+  })
+
   it('splits a vector of any size, 0 for the components it hasn\'t', () => {
     const { material } = compileMaterialGraph(graph({
       nodes: [

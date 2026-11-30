@@ -24,7 +24,7 @@ describe('textureGraph', () => {
     expect(graph.nodes.find(node => node.id === 'diff_1')?.values?.texture).toBe(textureResource('rock_wall', 'diff'))
     expect(graph.parameters).toEqual([
       { name: 'tiling', type: 'float', default: 1 },
-      { name: 'displacement', type: 'float', default: 0 },
+      { name: 'displacement', type: 'float', default: 0, min: 0, max: 1 },
     ])
   })
 

@@ -56,7 +56,8 @@ export function parameterValue(parameter: GraphParameter, value: GraphValue): Pa
     case 'bool':
       return !!value
     default:
-      return v[0] ?? 0
+      // Kept in the parameter's range, when it has one
+      return Math.min(parameter.max ?? Infinity, Math.max(parameter.min ?? -Infinity, v[0] ?? 0))
   }
 }
 

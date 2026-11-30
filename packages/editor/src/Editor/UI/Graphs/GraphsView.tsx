@@ -184,13 +184,16 @@ function PreviewValue({ parameter, value, onChange }: { parameter: GraphParamete
     input = <input type="color" value={toHex(current)} onChange={e => onChange(fromHex(e.target.value))} />
   }
   else if (parameter.type === 'float') {
-    const n = Number(current) || 0
-    // Wide enough for the default and what was typed, at least -1 to 1
-    const span = Math.max(1, Math.abs(Number(parameter.default) || 0) * 4, Math.abs(n) * 2)
+    // The parameter's own range, otherwise wide enough for the default and what was typed, at least -1 to 1
+    const span = Math.max(1, Math.abs(Number(parameter.default) || 0) * 4, Math.abs(Number(current) || 0) * 2)
+    const min = parameter.min ?? -span
+    const max = parameter.max ?? span
+    const clamp = (v: number) => Math.min(max, Math.max(min, v))
+    const n = clamp(Number(current) || 0)
     input = (
       <>
-        <input className={styles.previewSlider} type="range" min={-span} max={span} step={span / 1000} value={n} onChange={e => onChange(Number(e.target.value))} />
-        <input className={styles.previewNumber} type="number" step="any" value={n} onKeyDown={stopKeys} onChange={e => e.target.value !== '' && onChange(Number(e.target.value))} />
+        <input className={styles.previewSlider} type="range" min={min} max={max} step={(max - min) / 1000} value={n} onChange={e => onChange(Number(e.target.value))} />
+        <input className={styles.previewNumber} type="number" step="any" min={parameter.min} max={parameter.max} value={n} onKeyDown={stopKeys} onChange={e => e.target.value !== '' && onChange(clamp(Number(e.target.value)))} />
       </>
     )
   }

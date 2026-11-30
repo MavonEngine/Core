@@ -46,7 +46,7 @@ describe('materialGraph', () => {
     expect(graph.nodes.find(node => node.id === 'color_1')?.values?.texture).toBe(textureResource('Concrete049', 'color'))
     expect(graph.parameters).toEqual([
       { name: 'tiling', type: 'float', default: 1 },
-      { name: 'displacement', type: 'float', default: 0 },
+      { name: 'displacement', type: 'float', default: 0, min: 0, max: 1 },
     ])
   })
 

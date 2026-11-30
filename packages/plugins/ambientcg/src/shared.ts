@@ -341,7 +341,7 @@ export function materialGraph(id: string, maps: MaterialMap[]): GraphData {
         to: { node: 'output', port: 'positionOffset' },
       },
     )
-    parameters.push({ name: 'displacement', type: 'float', default: 0 })
+    parameters.push({ name: 'displacement', type: 'float', default: 0, min: 0, max: 1 })
   }
 
   return {
