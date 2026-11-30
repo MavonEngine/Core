@@ -15,6 +15,7 @@ import SceneExplorer from './SceneExplorer'
 import ScenePanel from './ScenePanel'
 import ServerPanel from './Server/ServerPanel'
 import StatusBar from './StatusBar'
+import TopBar from './TopBar'
 import './global.css'
 
 function Editor() {
@@ -31,6 +32,7 @@ function Editor() {
 
   return (
     <div className={styles.root}>
+      <TopBar />
       <div className={styles.main}>
         <ActivityBar active={activity} onSelect={setActivity} />
         <div className={styles.workspace}>

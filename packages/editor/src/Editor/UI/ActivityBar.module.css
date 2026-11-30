@@ -1,36 +1,37 @@
 .activityBar {
-  width: 40px;
-  min-width: 40px;
+  flex: 0 0 52px;
+  width: 52px;
   height: 100%;
-  background-color: var(--panel);
+  background-color: var(--bg-chrome);
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: var(--spacing-md) 0;
-  gap: var(--spacing-xs);
+  padding: 10px 0;
+  gap: 6px;
   border-right: 1px solid var(--line);
 }
 
 .icon {
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
-  border-radius: var(--r-sm);
-  transition: background-color 0.1s ease;
+  border-radius: var(--r-lg);
+  border: 1px solid transparent;
+  background: none;
+  color: var(--text-3);
+  transition: background-color 0.1s ease, color 0.1s ease;
 }
 
 .icon:hover {
   background-color: var(--hover);
+  color: var(--text);
 }
 
 .icon.active {
-  background-color: var(--accent);
-}
-
-.icon svg {
-  width: 16px;
-  height: 16px;
+  background-color: var(--accent-tint);
+  border-color: var(--line-accent);
+  color: var(--accent-text);
 }
