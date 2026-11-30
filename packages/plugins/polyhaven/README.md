@@ -1,6 +1,6 @@
 # @mavonengine/polyhaven
 
-Browse [Poly Haven](https://polyhaven.com)'s CC0 textures and models in the editor, and pull them into your project with one click. Textures arrive as a ready material graph you can edit in the Graphs view.
+Browse [Poly Haven](https://polyhaven.com)'s CC0 textures, models and HDRIs in the editor, and pull them into your project with one click. Textures arrive as a ready material graph you can edit in the Graphs view. HDRIs light the scene.
 
 ```bash
 npx @mavonengine/cli install @mavonengine/polyhaven
@@ -10,11 +10,11 @@ Or install it from the editor's Plugins view.
 
 ## Using it
 
-The editor gets a **Poly Haven** tab in the bottom dock. Pick Textures or Models, search by name, tag or category, choose a resolution (1k to 8k), and press **Import**.
+The editor gets a **Poly Haven** tab in the bottom dock. Pick Textures, Models or HDRIs, search by name, tag or category, choose a resolution (1k to 8k), and press **Import**.
 
 - **Imported** shows only what the project has imported.
-- **Drag a card into the viewport** to use it there. A model is placed on the ground where you drop it. A texture's material graph goes on the primitive you drop it on (a plane, box, sphere…). Both are added to the open scene, so saving the scene keeps them. An asset that isn't imported yet is imported first, at the selected resolution.
-- **Double-click a card** to open a preview window. A model is shown as it is. A texture's material is shown on a sphere, cube or plane, finely subdivided, with a **Displacement** slider that changes only the preview. It is lit by a room's reflections, so metals and normal maps look like they do in Poly Haven's renders. Drag to orbit, scroll to zoom, right-drag to pan. Previewing an asset that isn't imported yet imports it first.
+- **Drag a card into the viewport** to use it there. A model is placed on the ground where you drop it. A texture's material graph goes on the primitive you drop it on (a plane, box, sphere…). An HDRI becomes the scene's environment. All of these go into the open scene, so saving the scene keeps them. An asset that isn't imported yet is imported first, at the selected resolution.
+- **Double-click a card** to open a preview window. A model is shown as it is. An HDRI is shown around a mirror ball and a matte one, lit by nothing else. A texture's material is shown on a sphere, cube or plane, finely subdivided, with a **Displacement** slider that changes only the preview. It is lit by a room's reflections, so metals and normal maps look like they do in Poly Haven's renders. Drag to orbit, scroll to zoom, right-drag to pan. Previewing an asset that isn't imported yet imports it first.
 
 - **A texture** downloads its base color, OpenGL normal map, ARM map (AO, roughness, metalness) and height map into `client/public/polyhaven/<id>/`. Each map becomes a texture resource named `polyhaven_<id>_diff`, `polyhaven_<id>_nor`, `polyhaven_<id>_arm` and `polyhaven_<id>_disp`, so any **Texture** node can pick it. The plugin also writes the material graph `graphs/polyhaven_<id>.graph.json`:
 
@@ -32,6 +32,7 @@ The editor gets a **Poly Haven** tab in the bottom dock. Pick Textures or Models
 
   The `displacement` parameter is how far, in the mesh's units, a white pixel of the height map moves the surface out. It starts at 0, which leaves the surface flat. Displacement moves vertices, so it only shows on a mesh with enough of them: raise the primitive's segments (a plane at 1×1 has four). A box's faces pull apart at its edges, so use it on planes and spheres. Poly Haven doesn't publish the height the map stands for, so pick what looks right; a few centimetres is usual. Importing a texture again replaces its files but keeps the graph if you already edited it.
 - **A model** downloads its glTF, `.bin` and textures into `client/public/polyhaven/<id>/`. It loads as the resource `polyhaven_<id>`.
+- **An HDRI** downloads its `.hdr` into `client/public/polyhaven/<id>/`. It loads as the `hdrTexture` resource `polyhaven_<id>`. Dropping it on the viewport makes it the scene's environment, or you can pick it under **environment** in the Scene panel's Settings. The environment lights the scene and can show behind it, with intensity, rotation and blur. HDRIs are big: a 1k one is enough for lighting, 4k or more to look good as the background.
 
 Imports load into the open editor right away, without a reload. They are recorded under `imported` in the plugin's options in `mavonengine.json`, so the game loads them on every start, in dev and in a release. Commit `client/public/polyhaven/`, `graphs/` and `mavonengine.json` together.
 
@@ -57,4 +58,3 @@ Delete the directory to start over.
 
 The assets are [CC0](https://polyhaven.com/license): you can use them for anything, commercial work included, without credit. The [API terms](https://github.com/Poly-Haven/Public-API/blob/master/ToS.md) ask a tool built on the live API to say where the assets come from, and to send a User-Agent naming the software. The panel shows "Assets from Poly Haven, CC0. Powered by Poly Haven", and every request sends `MavonEngine-PolyHaven/<version>`. Files only download from `dl.polyhaven.org`.
 
-HDRIs are not offered yet: the engine has no loader for `.hdr` environment maps.

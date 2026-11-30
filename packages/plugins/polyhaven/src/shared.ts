@@ -16,9 +16,9 @@ export const API_BASE = 'https://api.polyhaven.com'
 /** The only host files are downloaded from: URLs come from the API's answers, so anything else is turned away */
 export const DOWNLOAD_HOSTS = ['dl.polyhaven.org']
 
-/** The kinds the panel browses and imports. Poly Haven's HDRIs need an HDR loader the engine doesn't have yet */
-export type AssetKind = 'textures' | 'models'
-export const ASSET_KINDS: AssetKind[] = ['textures', 'models']
+/** The kinds the panel browses and imports */
+export type AssetKind = 'textures' | 'models' | 'hdris'
+export const ASSET_KINDS: AssetKind[] = ['textures', 'models', 'hdris']
 
 export const RESOLUTIONS = ['1k', '2k', '4k', '8k'] as const
 export type Resolution = typeof RESOLUTIONS[number]
@@ -58,8 +58,8 @@ export interface ImportedAsset {
   kind: AssetKind
   name: string
   resolution: Resolution
-  /** URL path of each file the game loads: one per map for a texture, the .gltf for a model */
-  files: Partial<Record<TextureMap | 'gltf', string>>
+  /** URL path of each file the game loads: one per map for a texture, the .gltf for a model, the .hdr for an HDRI */
+  files: Partial<Record<TextureMap | 'gltf' | 'hdr', string>>
   /** The material graph made for a texture */
   graph?: string
 }
@@ -94,6 +94,11 @@ export function modelResource(id: string): string {
   return `polyhaven_${id}`
 }
 
+/** Resource name of an HDRI: what the scene's environment picks */
+export function hdriResource(id: string): string {
+  return `polyhaven_${id}`
+}
+
 /** Name of the material graph made for a texture */
 export function graphName(id: string): string {
   return `polyhaven_${id}`
@@ -107,6 +112,17 @@ export function publicPath(id: string): string {
 /** The resources the game loads for the imports */
 export function importedResources(imported: ImportedAsset[]): Asset[] {
   return imported.flatMap((entry): Asset[] => {
+    if (entry.kind === 'hdris') {
+      return entry.files.hdr
+        ? [
+            {
+              name: hdriResource(entry.id),
+              type: 'hdrTexture',
+              path: entry.files.hdr,
+            },
+          ]
+        : []
+    }
     if (entry.kind === 'models') {
       return entry.files.gltf
         ? [

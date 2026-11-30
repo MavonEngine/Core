@@ -31,6 +31,15 @@ const ASSETS = {
       download_count: 50,
     },
   },
+  hdris: {
+    sky: {
+      name: 'Sky',
+      categories: ['skies'],
+      tags: [],
+      authors: {},
+      download_count: 3,
+    },
+  },
   models: {
     crate: {
       name: 'Crate',
@@ -74,6 +83,17 @@ const FILES: Record<string, unknown> = {
             'textures/crate_diff_1k.jpg': { url: `${DL}/Models/jpg/1k/crate/crate_diff_1k.jpg` },
           },
         },
+      },
+    },
+  },
+  sky: {
+    hdri: {
+      '1k': {
+        hdr: { url: `${DL}/HDRIs/hdr/1k/sky_1k.hdr` },
+        exr: { url: `${DL}/HDRIs/exr/1k/sky_1k.exr` },
+      },
+      '2k': {
+        hdr: { url: `${DL}/HDRIs/hdr/2k/sky_2k.hdr` },
       },
     },
   },
@@ -252,6 +272,19 @@ describe('importing', () => {
       expect(existsSync(join(ctx.publicDir, 'polyhaven/crate', file))).toBe(true)
   })
 
+  it('an HDRI copies its .hdr', async () => {
+    const { ctx, polyHaven, options } = setup()
+    const imported = await polyHaven.import('sky', 'hdris', '4k')
+    expect(imported).toMatchObject({
+      kind: 'hdris',
+      resolution: '2k',
+      files: { hdr: '/polyhaven/sky/sky_2k.hdr' },
+    })
+    expect(imported.graph).toBeUndefined()
+    expect(readFileSync(join(ctx.publicDir, 'polyhaven/sky/sky_2k.hdr'), 'utf8')).toBe('bytes of sky_2k.hdr')
+    expect(options().imported).toHaveLength(1)
+  })
+
   it('refuses files outside the asset\'s directory or from another host', async () => {
     const { root, polyHaven } = setup()
     ;(ASSETS.models as Record<string, unknown>).evil = { name: 'Evil' }
@@ -270,7 +303,7 @@ describe('importing', () => {
   it('turns away what isn\'t an asset', async () => {
     const { polyHaven } = setup()
     await expect(polyHaven.import('nope', 'textures', '1k')).rejects.toMatchObject({ status: 404 })
-    await expect(polyHaven.import('brick', 'hdris' as 'textures', '1k')).rejects.toMatchObject({ status: 400 })
+    await expect(polyHaven.import('brick', 'brushes' as 'textures', '1k')).rejects.toMatchObject({ status: 400 })
     await expect(polyHaven.import('brick', 'textures', '16k' as '1k')).rejects.toMatchObject({ status: 400 })
   })
 })

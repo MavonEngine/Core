@@ -9,7 +9,7 @@ import { dropHandler } from './drop'
 import { mountPanel } from './panel'
 import { openPreview } from './preview'
 import { waitUntilServed } from './served'
-import { importedAssets, importedResources, modelResource, PACKAGE, TEXTURE_MAPS, textureResource } from './shared'
+import { hdriResource, importedAssets, importedResources, modelResource, PACKAGE, TEXTURE_MAPS, textureResource } from './shared'
 
 /** Textures already set up for tiling and color, so it happens once each */
 const prepared = new WeakSet<Texture>()
@@ -65,6 +65,12 @@ export default defineClientPlugin({
         preview: entry => openPreview(entry, {
           webgpu: ctx.game.renderer.isWebGPU,
           model: e => (ctx.game.resources.items[modelResource(e.id)] as { scene?: Object3D } | undefined)?.scene,
+          environment: (e) => {
+            const item = ctx.game.resources.items[hdriResource(e.id)] as unknown
+            return item instanceof Texture
+              ? item
+              : undefined
+          },
           // A copy of its own, so the preview's sliders don't move the game's material. Loading the shared one first
           // fetches the graph, registers its subgraphs and waits for the textures
           material: async (e) => {

@@ -36,7 +36,19 @@ export const DRAG_MIME = 'application/x-mavonengine-polyhaven'
 /** Cards rendered at once; "Show more" adds as many again */
 const PAGE = 120
 
-const KIND_LABELS: Record<AssetKind, string> = { textures: 'Textures', models: 'Models' }
+const KIND_LABELS: Record<AssetKind, string> = { textures: 'Textures', models: 'Models', hdris: 'HDRIs' }
+
+const IMPORT_TITLES: Record<AssetKind, string> = {
+  textures: 'Download the maps into the project and make a material graph for them',
+  models: 'Download the glTF into the project',
+  hdris: 'Download the .hdr into the project, for the scene\'s environment',
+}
+
+const DRAG_HINTS: Record<AssetKind, string> = {
+  textures: 'Drag onto a primitive in the viewport to give it this material',
+  models: 'Drag into the viewport to place it',
+  hdris: 'Drag into the viewport to light the scene with it',
+}
 
 const STYLE = `
 .ph-root { display: flex; flex-direction: column; height: 100%; overflow: hidden; font-family: var(--font-ui); font-size: var(--font-size-sm, 11px); color: var(--text-primary, #e0e0e0); }
@@ -175,15 +187,11 @@ export function mountPanel(container: HTMLElement, options: PanelOptions): () =>
         : imported
           ? `Reimport ${resolution.value}`
           : `Import ${resolution.value}`,
-      title: kind === 'textures'
-        ? 'Download the maps into the project and make a material graph for them'
-        : 'Download the glTF into the project',
+      title: IMPORT_TITLES[assetKind],
     })
     button.addEventListener('click', () => void importAsset(asset, assetKind))
     const hint = options.drop
-      ? assetKind === 'models'
-        ? '\nDrag into the viewport to place it. Double-click to preview'
-        : '\nDrag onto a primitive in the viewport to give it this material. Double-click to preview'
+      ? `\n${DRAG_HINTS[assetKind]}. Double-click to preview`
       : ''
     const element = el('div', {
       className: 'ph-card',
@@ -271,9 +279,11 @@ export function mountPanel(container: HTMLElement, options: PanelOptions): () =>
       await options.onImported(imported)
       const where = imported.kind === 'models'
         ? `as the model ${imported.files.gltf}`
-        : imported.graphCreated
-          ? `with the material graph ${imported.graph}`
-          : `keeping your material graph ${imported.graph}`
+        : imported.kind === 'hdris'
+          ? `as ${imported.files.hdr}. Drag it into the viewport, or pick it as the environment in the scene's Settings`
+          : imported.graphCreated
+            ? `with the material graph ${imported.graph}`
+            : `keeping your material graph ${imported.graph}`
       setStatus(`Imported ${asset.name} at ${imported.resolution} ${where}`)
       return imported
     }

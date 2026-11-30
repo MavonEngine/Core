@@ -1,10 +1,11 @@
 import type { CompiledMaterial } from '@mavonengine/core/Graph/Material/compileMaterialGraph'
-import type { Object3D } from 'three'
+import type { Object3D, Texture } from 'three'
 import type { ImportedAsset } from './shared'
 import {
   Box3,
   BoxGeometry,
   DirectionalLight,
+  Group,
   Mesh,
   PerspectiveCamera,
   PlaneGeometry,
@@ -14,10 +15,11 @@ import {
 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { PMREMGenerator, WebGPURenderer } from 'three/webgpu'
+import { MeshStandardNodeMaterial, PMREMGenerator, WebGPURenderer } from 'three/webgpu'
 
 /*
- * A floating window with its own canvas showing an import: a model as it is, a texture's material graph on a shape.
+ * A floating window with its own canvas showing an import: a model as it is, a texture's material graph on a shape, an
+ * HDRI around a mirror ball and a matte one.
  * Drag to orbit, scroll to zoom, right-drag to pan. Plain DOM and its own renderer, on the game's backend.
  */
 
@@ -28,6 +30,8 @@ export interface PreviewSources {
   model(entry: ImportedAsset): Object3D | undefined
   /** A texture's graph compiled for the preview alone: its parameters change only the preview, which disposes it */
   material(entry: ImportedAsset): Promise<CompiledMaterial>
+  /** The loaded map of an HDRI, the game's own: the preview shows it but leaves it be */
+  environment(entry: ImportedAsset): Texture | undefined
 }
 
 /** Furthest the Displacement slider goes, in the shape's units (the sphere's radius is 1) */
@@ -162,9 +166,40 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
   }
   let shown: Object3D | undefined
   let compiled: CompiledMaterial | undefined
+  /** The HDRI shown, which is the game's: not disposed with the preview */
+  let hdri: Texture | undefined
+  /** What the preview made and disposes when it closes */
+  const owned: { dispose(): void }[] = []
   let closed = false
 
-  if (entry.kind === 'models') {
+  if (entry.kind === 'hdris') {
+    hdri = sources.environment(entry)
+    if (hdri) {
+      scene.environment = hdri
+      scene.background = hdri
+    }
+    else {
+      hint.textContent = `${entry.name} isn't loaded yet`
+    }
+    // Lit by the HDRI alone
+    key.visible = false
+    const group = new Group()
+    for (const [x, metalness, roughness] of [
+      [-0.7, 1, 0],
+      [0.7, 0, 1],
+    ] as const) {
+      const geometry = new SphereGeometry(0.6, 96, 48)
+      const material = new MeshStandardNodeMaterial({ metalness, roughness })
+      owned.push(geometry, material)
+      const ball = new Mesh(geometry, material)
+      ball.position.x = x
+      group.add(ball)
+    }
+    shown = group
+    scene.add(group)
+    frame(group, camera, controls)
+  }
+  else if (entry.kind === 'models') {
     const model = sources.model(entry)
     if (model) {
       // A copy: the resource's own scene stays as the game has it
@@ -213,10 +248,14 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
   void renderer.init().then(() => {
     if (closed)
       return
-    pmrem = new PMREMGenerator(renderer)
-    const room = new RoomEnvironment()
-    scene.environment = pmrem.fromScene(room, 0.04).texture
-    room.dispose()
+    if (!hdri) {
+      pmrem = new PMREMGenerator(renderer)
+      const room = new RoomEnvironment()
+      const map = pmrem.fromScene(room, 0.04).texture
+      owned.push(map)
+      scene.environment = map
+      room.dispose()
+    }
     void renderer.setAnimationLoop(() => {
       controls.update()
       renderer.render(scene, camera)
@@ -240,11 +279,12 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
     observer.disconnect()
     controls.dispose()
     void renderer.setAnimationLoop(null)
-    // A model's materials are the game's; a texture's geometry and material are the preview's own
+    // A model's materials and an HDRI's map are the game's; a texture's geometry and material are the preview's own
     if (shown instanceof Mesh)
       shown.geometry.dispose()
     compiled?.material.dispose()
-    scene.environment?.dispose()
+    for (const item of owned)
+      item.dispose()
     pmrem?.dispose()
     renderer.dispose()
     win.remove()

@@ -73,6 +73,13 @@ describe('imported assets', () => {
           files: { gltf: '/polyhaven/crate/crate_2k.gltf' },
         },
         {
+          id: 'sky',
+          kind: 'hdris',
+          name: 'Sky',
+          resolution: '1k',
+          files: { hdr: '/polyhaven/sky/sky_1k.hdr' },
+        },
+        {
           id: '../evil',
           kind: 'textures',
           name: 'x',
@@ -86,6 +93,7 @@ describe('imported assets', () => {
       { name: 'polyhaven_rock_wall_diff', type: 'texture', path: '/polyhaven/rock_wall/d.jpg' },
       { name: 'polyhaven_rock_wall_nor', type: 'texture', path: '/polyhaven/rock_wall/n.jpg' },
       { name: 'polyhaven_crate', type: 'gltfModel', path: '/polyhaven/crate/crate_2k.gltf' },
+      { name: 'polyhaven_sky', type: 'hdrTexture', path: '/polyhaven/sky/sky_1k.hdr' },
     ])
   })
 })

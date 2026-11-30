@@ -238,6 +238,16 @@ export class PolyHaven {
         entry.files[map] = urlOf(name)
       }
     }
+    else if (kind === 'hdris') {
+      const found = pick(tree.hdri)
+      const hdr = found?.[1].hdr
+      if (!hdr)
+        throw new HttpError(502, `Poly Haven has no .hdr of ${id} at ${wanted} or smaller`)
+      entry.resolution = found![0]
+      const name = `${id}_${entry.resolution}.hdr`
+      copies.push([name, await this.download(id, entry.resolution, hdr, name)])
+      entry.files.hdr = urlOf(name)
+    }
     else {
       const found = pick(tree.gltf)
       const gltf = found?.[1].gltf

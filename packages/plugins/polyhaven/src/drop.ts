@@ -3,11 +3,12 @@ import type { Object3D } from 'three'
 import type { DropHandler } from './panel'
 import type { ImportedAsset } from './shared'
 import { Mesh, Plane, Vector2, Vector3 } from 'three'
-import { modelResource } from './shared'
+import { hdriResource, modelResource } from './shared'
 
 /*
  * Dropping a Poly Haven card on the viewport: a model is placed where it lands, a texture's material graph goes on the
- * primitive it lands on. Both through the active scene, so saving the scene keeps them.
+ * primitive it lands on, an HDRI becomes the scene's environment. All through the active scene, so saving the scene
+ * keeps them.
  */
 
 /** The scene object type of a glTF resource placed in a scene, `MODEL_TYPE` in core's builtinSceneObjects */
@@ -57,6 +58,19 @@ export function placeDropped(game: Pick<Game, 'activeScene'>, entry: ImportedAss
   const scene = game.activeScene
   if (!scene)
     throw new Error(`Imported ${entry.name}. Open a scene to drop it in`)
+
+  if (entry.kind === 'hdris') {
+    // Its intensity, rotation and blur stay as they were set for the last one
+    scene.setSettings({
+      environment: {
+        intensity: 1,
+        background: true,
+        ...scene.settings.environment,
+        resource: hdriResource(entry.id),
+      },
+    })
+    return `Lit the scene with ${entry.name}`
+  }
 
   if (entry.kind === 'models') {
     if (!target.ground)
