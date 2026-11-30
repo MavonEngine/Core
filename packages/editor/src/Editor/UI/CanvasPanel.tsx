@@ -17,14 +17,36 @@ export default () => {
     /**
      * https://github.com/mrdoob/three.js/pull/26973
      *
-     * Dispatch the pointercancel event so the camera doesnt get stuck dragging
+     * Cancel a drag that started on the canvas when the pointer leaves it, so the camera doesn't get stuck dragging.
+     * Only that drag: react-resizable-panels ends a panel resize on any pointercancel in the document, so one sent
+     * while a panel divider is dragged past the canvas dropped the divider. And not when the canvas captured the
+     * pointer, which keeps getting its events outside the canvas anyway
      */
-    const handlePointerLeave = () => {
-      canvas.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }))
+    let dragging: number | undefined
+    const handlePointerDown = (e: PointerEvent) => {
+      dragging = e.pointerId
     }
+    const handlePointerUp = (e: PointerEvent) => {
+      if (e.pointerId === dragging)
+        dragging = undefined
+    }
+    const handlePointerLeave = (e: PointerEvent) => {
+      if (e.pointerId !== dragging || canvas.hasPointerCapture(e.pointerId))
+        return
+      dragging = undefined
+      canvas.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: e.pointerId }))
+    }
+    canvas.addEventListener('pointerdown', handlePointerDown)
+    window.addEventListener('pointerup', handlePointerUp)
+    window.addEventListener('pointercancel', handlePointerUp)
     canvas.addEventListener('pointerleave', handlePointerLeave)
-    return () => canvas.removeEventListener('pointerleave', handlePointerLeave)
-  })
+    return () => {
+      canvas.removeEventListener('pointerdown', handlePointerDown)
+      window.removeEventListener('pointerup', handlePointerUp)
+      window.removeEventListener('pointercancel', handlePointerUp)
+      canvas.removeEventListener('pointerleave', handlePointerLeave)
+    }
+  }, [])
 
   /**
    * Render at the viewport's size, under the toolbar, as the panels around it are dragged. Not the window's, which is
