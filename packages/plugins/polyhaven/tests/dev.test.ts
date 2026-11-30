@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync } f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { HttpError, PolyHaven } from '../src/dev'
+import { HttpError, PolyHaven, polyHavenTools } from '../src/dev'
 import { USER_AGENT } from '../src/shared'
 
 const dirs: string[] = []
@@ -190,6 +190,7 @@ function setup(files = FILES) {
       warn: vi.fn(),
       error: vi.fn(),
     },
+    notify: vi.fn(),
     updateOptions(change) {
       const copy = structuredClone(options)
       if (change(copy) === false)
@@ -433,5 +434,48 @@ describe('the release', () => {
       ]
     })
     expect(await polyHaven.release(() => true)).toEqual([])
+  })
+})
+
+describe('the MCP tools', () => {
+  const tool = (tools: ReturnType<typeof polyHavenTools>, name: string) => tools.find(t => t.name === name)!
+
+  it('search the catalog, import into the project and tell the open pages, and list the imports', async () => {
+    const { ctx, polyHaven } = setup()
+    const tools = polyHavenTools(ctx, polyHaven)
+    expect(tools.map(t => t.name)).toEqual(['search', 'import', 'imported'])
+    expect(tool(tools, 'search').readOnly).toBe(true)
+    expect(tool(tools, 'import').readOnly).toBeFalsy()
+
+    const all = await tool(tools, 'search').run({ kind: 'textures' }) as any
+    expect(all.total).toBe(2)
+    expect(all.assets.map((a: any) => a.id)).toEqual(['brick', 'rock_wall'])
+    const rocks = await tool(tools, 'search').run({
+      kind: 'textures',
+      query: 'wall',
+      category: 'ROCK',
+      limit: 5,
+    }) as any
+    expect(rocks.assets).toEqual([
+      expect.objectContaining({ id: 'rock_wall', name: 'Rock Wall', imported: false }),
+    ])
+    await expect(tool(tools, 'search').run({ kind: 'brushes' })).rejects.toThrow(/kind must be/)
+
+    const result = await tool(tools, 'import').run({ id: 'rock_wall', kind: 'textures' }) as any
+    expect(result).toMatchObject({ graph: 'polyhaven_rock_wall', graphCreated: true })
+    expect(result.resources).toContainEqual({ name: 'polyhaven_rock_wall_diff', type: 'texture' })
+    expect(ctx.notify).toHaveBeenCalledWith('imported', result.imported)
+    expect(result.imported.graphCreated).toBeUndefined()
+
+    expect((await tool(tools, 'search').run({ kind: 'textures', query: 'wall' }) as any).assets[0].imported).toBe(true)
+    const listed = await tool(tools, 'imported').run({}) as any
+    expect(listed.imported).toEqual([
+      expect.objectContaining({
+        id: 'rock_wall',
+        kind: 'textures',
+        resolution: '1k',
+        graph: 'polyhaven_rock_wall',
+      }),
+    ])
   })
 })

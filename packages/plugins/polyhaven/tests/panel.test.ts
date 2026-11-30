@@ -249,3 +249,43 @@ describe('the Imported filter and previews', () => {
     cleanup()
   })
 })
+
+describe('imports from elsewhere', () => {
+  it('show once they come in', async () => {
+    const imported: ImportedAsset[] = []
+    let listener: (() => void) | undefined
+    const unsubscribe = vi.fn()
+    const container = document.createElement('div')
+    const cleanup = mountPanel(container, {
+      base: '/base/',
+      imported: () => imported,
+      onImported: async () => {},
+      subscribe: (l) => {
+        listener = l
+        return unsubscribe
+      },
+      fetch: (async () => Response.json({
+        assets: [
+          asset('rock_wall', ['rock']),
+        ],
+      })) as unknown as typeof fetch,
+    })
+    await flush()
+    expect(container.querySelector('.ph-badge')).toBeNull()
+
+    // A tool imported it
+    imported.push({
+      id: 'rock_wall',
+      kind: 'textures',
+      name: 'Rock Wall',
+      resolution: '2k',
+      files: {},
+      graph: 'polyhaven_rock_wall',
+    })
+    listener!()
+    expect(container.querySelector('.ph-badge')?.textContent).toBe('Imported 2k')
+
+    cleanup()
+    expect(unsubscribe).toHaveBeenCalled()
+  })
+})

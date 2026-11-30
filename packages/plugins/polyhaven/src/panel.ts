@@ -1,5 +1,5 @@
 import type { AssetKind, ImportedAsset, PolyHavenAsset, Resolution } from './shared'
-import { ASSET_KINDS, RESOLUTIONS } from './shared'
+import { ASSET_KINDS, matches, RESOLUTIONS } from './shared'
 
 /*
  * The editor panel, in plain DOM: the editor bundles its own React, so a plugin renders into the element it is given.
@@ -17,6 +17,8 @@ export interface PanelOptions {
   preview?(entry: ImportedAsset): void
   /** Dropping a card on the viewport, when given */
   drop?: DropHandler<any>
+  /** Call `listener` when an import comes in from elsewhere, e.g. a tool, to show it. Returns its removal */
+  subscribe?(listener: () => void): () => void
   fetch?: typeof fetch
 }
 
@@ -79,17 +81,6 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
   const element = Object.assign(document.createElement(tag), props)
   element.append(...children)
   return element
-}
-
-/** Whether `asset` matches every word of `query` in its name, id, tags or categories */
-export function matches(asset: PolyHavenAsset, query: string): boolean {
-  const haystack = [
-    asset.name,
-    asset.id,
-    ...asset.tags,
-    ...asset.categories,
-  ].join(' ').toLowerCase()
-  return query.toLowerCase().split(/\s+/).filter(Boolean).every(word => haystack.includes(word))
 }
 
 /** Render the panel into `container`. Returns its cleanup */
@@ -374,6 +365,11 @@ export function mountPanel(container: HTMLElement, options: PanelOptions): () =>
     }
   }
 
+  const unsubscribe = options.subscribe?.(() => {
+    if (!disposed)
+      render()
+  })
+
   const dropListener = (e: DragEvent) => void onDrop(e)
   options.drop?.canvas.addEventListener('dragover', onDragOver)
   options.drop?.canvas.addEventListener('drop', dropListener)
@@ -384,6 +380,7 @@ export function mountPanel(container: HTMLElement, options: PanelOptions): () =>
 
   return () => {
     disposed = true
+    unsubscribe?.()
     options.drop?.canvas.removeEventListener('dragover', onDragOver)
     options.drop?.canvas.removeEventListener('drop', dropListener)
     root.remove()

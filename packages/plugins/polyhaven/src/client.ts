@@ -1,4 +1,5 @@
 import type Game from '@mavonengine/core/Game'
+import type { ClientPluginContext } from '@mavonengine/core/Plugins/types'
 import type { Object3D } from 'three'
 import type { ImportedAsset } from './shared'
 import { compileMaterialGraph } from '@mavonengine/core/Graph/Material/compileMaterialGraph'
@@ -35,6 +36,24 @@ export function prepareTextures(game: Pick<Game, 'resources'>, imported: Importe
   }
 }
 
+/** The imports the game has, those it started with and those since: what the panel lists */
+let imported: ImportedAsset[] = []
+/** Called when one comes in, to show it */
+const listeners = new Set<() => void>()
+
+/** Load an import into the running game: its resources, its textures set up, its graph listed */
+async function loadImport(ctx: ClientPluginContext, entry: ImportedAsset) {
+  const index = imported.findIndex(existing => existing.id === entry.id)
+  if (index >= 0)
+    imported.splice(index, 1)
+  imported.push(entry)
+  await ctx.game.resources.add(importedResources([entry], path => ctx.assetUrl(path)))
+  prepareTextures(ctx.game, [entry])
+  // The new graph, for the material graph pickers and the Graphs view
+  await materialGraphs.refreshList()
+  listeners.forEach(listener => listener())
+}
+
 export default defineClientPlugin({
   name: 'Poly Haven',
 
@@ -42,16 +61,18 @@ export default defineClientPlugin({
   assets: ctx => importedResources(importedAssets(ctx.options), path => ctx.assetUrl(path)),
 
   setup(ctx) {
-    const imported = importedAssets(ctx.options)
+    imported = importedAssets(ctx.options)
     const prepare = () => prepareTextures(ctx.game, imported)
     prepare()
     ctx.game.resources.on('loaded', prepare)
+
+    // Imported by a tool (polyhaven_import over MCP) while the game is open: loaded like the panel's own imports
+    ctx.onDevMessage('imported', (entry: ImportedAsset) => {
+      loadImport(ctx, entry).catch(err => ctx.logger?.warn(`Poly Haven: could not load ${entry?.id}: ${(err as Error).message}`))
+    })
   },
 
   editor(ctx) {
-    // Imported while the editor is open: the options the page started with don't have them yet
-    const imported = importedAssets(ctx.options)
-
     ctx.editor.addPanel({
       id: PACKAGE,
       title: 'Poly Haven',
@@ -86,15 +107,10 @@ export default defineClientPlugin({
         }),
         // The scene explorer and properties refresh on this, like for the editor's own drops
         drop: dropHandler(ctx.game, () => ctx.editor.trigger('assetDropped')),
-        async onImported(entry) {
-          const index = imported.findIndex(existing => existing.id === entry.id)
-          if (index >= 0)
-            imported.splice(index, 1)
-          imported.push(entry)
-          await ctx.game.resources.add(importedResources([entry], path => ctx.assetUrl(path)))
-          prepareTextures(ctx.game, [entry])
-          // The new graph, for the material graph pickers and the Graphs view
-          await materialGraphs.refreshList()
+        onImported: entry => loadImport(ctx, entry),
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => listeners.delete(listener)
         },
       }),
     })

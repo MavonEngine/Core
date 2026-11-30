@@ -319,7 +319,13 @@ export function textureGraph(id: string, maps: TextureMap[]): GraphData {
         to: { node: 'output', port: 'positionOffset' },
       },
     )
-    parameters.push({ name: 'displacement', type: 'float', default: 0, min: 0, max: 1 })
+    parameters.push({
+      name: 'displacement',
+      type: 'float',
+      default: 0,
+      min: 0,
+      max: 1,
+    })
   }
 
   return {
@@ -335,4 +341,15 @@ export function textureGraph(id: string, maps: TextureMap[]): GraphData {
 /** Poly Haven's thumbnail of an asset, which the dev entry fetches once and keeps */
 export function thumbnailUrl(id: string): string {
   return `https://cdn.polyhaven.com/asset_img/thumbs/${id}.png?width=256&height=256`
+}
+
+/** Whether `asset` matches every word of `query` in its name, id, tags or categories */
+export function matches(asset: PolyHavenAsset, query: string): boolean {
+  const haystack = [
+    asset.name,
+    asset.id,
+    ...asset.tags,
+    ...asset.categories,
+  ].join(' ').toLowerCase()
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every(word => haystack.includes(word))
 }

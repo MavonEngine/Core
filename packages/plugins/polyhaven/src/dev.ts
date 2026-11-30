@@ -1,4 +1,4 @@
-import type { DevMiddleware, DevPluginContext } from '@mavonengine/core/Plugins/types'
+import type { DevMiddleware, DevPluginContext, PluginTool } from '@mavonengine/core/Plugins/types'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { GltfJson } from './gltfAlpha'
 import type { AssetKind, ImportedAsset, PolyHavenAsset, Resolution, TextureMap } from './shared'
@@ -17,6 +17,7 @@ import {
   ID_RE,
   importedAssets,
   importedResources,
+  matches,
   RESOLUTIONS,
   TEXTURE_MAPS,
   textureGraph,
@@ -61,7 +62,7 @@ export class HttpError extends Error {
 }
 
 /** The part of the dev context this uses, so tests can make one */
-export type PolyHavenContext = Pick<DevPluginContext, 'dataDir' | 'filesDir' | 'projectRoot' | 'options' | 'logger' | 'updateOptions'>
+export type PolyHavenContext = Pick<DevPluginContext, 'dataDir' | 'filesDir' | 'projectRoot' | 'options' | 'logger' | 'updateOptions' | 'notify'>
 
 /**
  * Put the cached file `from` at `to` without a second copy on disk: a hard link, both names for the same data. A copy
@@ -434,8 +435,131 @@ function listFiles(dir: string, prefix = ''): string[] {
     : [`${prefix}${item.name}`])
 }
 
+/** Search results are cut off at this many */
+const MAX_RESULTS = 100
+
+/** What the game loads for an import, by name: what a scene or a Texture node names */
+function resourcesOf(entry: ImportedAsset) {
+  return importedResources([entry], path => path).map(({ name, type }) => ({ name, type }))
+}
+
+/**
+ * The plugin's tools for AI assistants, through `mavonengine mcp`: `polyhaven_search`, `polyhaven_import` and
+ * `polyhaven_imported`. An import is sent to the open game pages, which load it like the panel does
+ */
+export function polyHavenTools(ctx: PolyHavenContext, polyHaven = new PolyHaven(ctx)): PluginTool[] {
+  return [
+    {
+      name: 'search',
+      title: 'Search Poly Haven',
+      description: 'Search Poly Haven\'s CC0 assets: textures (PBR materials), models (glTF) or HDRIs (environment maps that light the scene). Every word of the query must appear in the name, id, tags or categories. Most downloaded first. Use the id with polyhaven_import.',
+      input: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ASSET_KINDS, description: 'What to search' },
+          query: { type: 'string', description: 'Words to match, e.g. "red brick" or "forest sunset". Empty lists everything' },
+          category: { type: 'string', description: 'Only this category, e.g. "brick" or "outdoor"' },
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: MAX_RESULTS,
+            description: 'How many to return, default 20',
+          },
+        },
+        required: ['kind'],
+      },
+      readOnly: true,
+      openWorld: true,
+      async run(args) {
+        const kind = String(args.kind) as AssetKind
+        if (!ASSET_KINDS.includes(kind))
+          throw new Error(`kind must be one of ${ASSET_KINDS.join(', ')}`)
+        const query = typeof args.query === 'string'
+          ? args.query
+          : ''
+        const category = typeof args.category === 'string'
+          ? args.category.toLowerCase()
+          : ''
+        const limit = Math.min(MAX_RESULTS, Math.max(1, Number(args.limit) || 20))
+        const found = (await polyHaven.list(kind)).filter(asset => matches(asset, query)
+          && (!category || asset.categories.some(c => c.toLowerCase() === category)))
+        const imported = new Set(importedAssets(ctx.options).map(entry => entry.id))
+        return {
+          total: found.length,
+          assets: found.slice(0, limit).map(asset => ({
+            id: asset.id,
+            name: asset.name,
+            categories: asset.categories,
+            tags: asset.tags.slice(0, 10),
+            maxResolution: asset.maxResolution,
+            imported: imported.has(asset.id),
+          })),
+        }
+      },
+    },
+    {
+      name: 'import',
+      title: 'Import from Poly Haven',
+      description: 'Import a Poly Haven asset into the project, like the editor\'s Import button: downloads it at the resolution (or the largest smaller one it has), keeps the files in .mavonengine (not committed, fetched again by the release build), records it in mavonengine.json and loads it into the open editor. A texture also gets a material graph to put on a primitive (its materialGraph prop). A model loads as a gltfModel resource to place, an HDRI as an hdrTexture resource for the scene\'s environment setting. Importing again replaces the files and keeps an existing graph.',
+      input: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'The asset\'s id, from polyhaven_search' },
+          kind: { type: 'string', enum: ASSET_KINDS },
+          resolution: { type: 'string', enum: RESOLUTIONS, description: 'Default 1k. HDRIs light well at 1k; 4k or more to look good as a background' },
+        },
+        required: ['id', 'kind'],
+      },
+      openWorld: true,
+      async run(args) {
+        const { graphCreated, ...entry } = await polyHaven.import(String(args.id), String(args.kind) as AssetKind, String(args.resolution ?? '1k') as Resolution)
+        ctx.notify('imported', entry)
+        return {
+          imported: entry,
+          resources: resourcesOf(entry),
+          ...(entry.graph
+            ? { graph: entry.graph, graphCreated }
+            : {}),
+        }
+      },
+    },
+    {
+      name: 'imported',
+      title: 'Poly Haven imports',
+      description: 'What the project has imported from Poly Haven: each asset with its resolution, the resources it loads as (what scenes and Texture nodes name) and, for a texture, its material graph.',
+      readOnly: true,
+      run() {
+        return {
+          imported: importedAssets(ctx.options).map(entry => ({
+            id: entry.id,
+            kind: entry.kind,
+            name: entry.name,
+            resolution: entry.resolution,
+            resources: resourcesOf(entry),
+            ...(entry.graph
+              ? { graph: entry.graph }
+              : {}),
+          })),
+        }
+      },
+    },
+  ]
+}
+
+/** One PolyHaven per dev context, so the panel and the tools share its downloads under way */
+const instances = new WeakMap<object, PolyHaven>()
+function polyHavenOf(ctx: PolyHavenContext): PolyHaven {
+  let polyHaven = instances.get(ctx)
+  if (!polyHaven) {
+    polyHaven = new PolyHaven(ctx)
+    instances.set(ctx, polyHaven)
+  }
+  return polyHaven
+}
+
 export default defineDevPlugin({
   name: 'Poly Haven',
-  middleware: ctx => polyHavenMiddleware(ctx),
+  middleware: ctx => polyHavenMiddleware(ctx, polyHavenOf(ctx)),
+  mcpTools: ctx => polyHavenTools(ctx, polyHavenOf(ctx)),
   release: ctx => new PolyHaven(ctx).release(ctx.usesResource),
 })
