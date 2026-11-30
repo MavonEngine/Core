@@ -1,0 +1,73 @@
+# @mavonengine/ambientcg
+
+Browse [ambientCG](https://ambientcg.com)'s 2000+ CC0 PBR materials in the editor, and pull them into your project with one click. Each one arrives as a ready material graph you can edit in the Graphs view.
+
+```bash
+npx @mavonengine/cli install @mavonengine/ambientcg
+```
+
+Or install it from the editor's Plugins view.
+
+## Using it
+
+The editor gets an **ambientCG** tab in the bottom dock. Search by name, tag or category, pick a resolution (1K to 8K), and press **Import**.
+
+- **Imported** shows only what the project has imported.
+- **Drag a card onto a primitive** in the viewport (a plane, box, sphere…) to give it the material. The change is added to the open scene, so saving the scene keeps it. A material that isn't imported yet is imported first, at the selected resolution.
+- **Double-click a card** to open a preview window, with the material on a sphere, cube or plane and a Displacement slider. Drag to orbit, scroll to zoom, right-drag to pan. Previewing a material that isn't imported yet imports it first.
+
+An import takes the maps the material has out of ambientCG's JPG download and puts them in `client/public/ambientcg/<id>/`:
+
+| Map | File | Resource |
+| --- | --- | --- |
+| Base color (sRGB) | `…_Color.jpg` | `ambientcg_<id>_color` |
+| Normal (OpenGL) | `…_NormalGL.jpg` | `ambientcg_<id>_normal` |
+| Roughness | `…_Roughness.jpg` | `ambientcg_<id>_roughness` |
+| Metalness | `…_Metalness.jpg` | `ambientcg_<id>_metalness` |
+| Ambient occlusion | `…_AmbientOcclusion.jpg` | `ambientcg_<id>_ao` |
+| Height | `…_Displacement.jpg` | `ambientcg_<id>_displacement` |
+| Opacity | `…_Opacity.jpg` | `ambientcg_<id>_opacity` |
+| Emission (sRGB) | `…_Emission.jpg` | `ambientcg_<id>_emission` |
+
+Not every material has every map: most have color, normal, roughness and height. Any **Texture** node can pick these resources. The DirectX normal map, the `.blend`, `.usdc`, `.mtlx` and `.tres` files in the download are left out.
+
+The plugin also writes the material graph `graphs/ambientcg_<id>.graph.json`, with the maps the material has:
+
+```
+UV × tiling ─┬─ Texture (color)        ── rgb ─────────────────────────── Base Color
+             ├─ Texture (roughness)    ── Split ── x ──────────────────── Roughness
+             ├─ Texture (metalness)    ── Split ── x ──────────────────── Metalness
+             ├─ Texture (ao)           ── Split ── x ──────────────────── Ambient Occlusion
+             ├─ Texture (opacity)      ── Split ── x ──────────────────── Opacity
+             ├─ Texture (emission)     ── rgb ─────────────────────────── Emissive
+             ├─ Texture (normal)       ── rgb ── Normal Map ── normal ─── Normal
+             └─ Texture (displacement) ── Split ── x × displacement × Local Normal ── Position Offset
+```
+
+To use it, pick `ambientcg_<id>` as a primitive's material graph. Change the `tiling` parameter to repeat the texture. `displacement` starts at 0: raise it to move the surface by the height map, on a mesh with enough segments to show it. A material with an opacity map is transparent. Importing a material again replaces its files but keeps the graph if you already edited it.
+
+Imports load into the open editor right away, without a reload. They are recorded under `imported` in the plugin's options in `mavonengine.json`, so the game loads them on every start, in dev and in a release. Commit `client/public/ambientcg/`, `graphs/` and `mavonengine.json` together.
+
+The color and emission maps are set to sRGB and every map is set to repeat. Three's texture loader leaves both off.
+
+### The Normal Map node
+
+The plugin adds a **Normal Map** node (category Texture, `@mavonengine/ambientcg:normalMap` in graph files). It turns a tangent-space normal map into the surface normal that the Material Output's **Normal** input expects, with a **Strength** input. You can use it with any normal map.
+
+## Caching
+
+The browser never talks to ambientCG. The plugin's dev entry fetches everything and keeps it in `.mavonengine/plugins/@mavonengine/ambientcg/`, which is not committed:
+
+| What | Where | Kept |
+| --- | --- | --- |
+| Material list, download lists | `api/` | A day, then refreshed. Used however old when ambientCG can't be reached |
+| Thumbnails | `thumbs/<id>.png` | Until you delete them |
+| Maps | `downloads/<id>/<resolution>-JPG/` | Until you delete them: importing again or at another resolution reuses them |
+
+The ZIP is unpacked as soon as it's downloaded and then deleted. Only the maps are kept. Delete the directory to start over.
+
+## ambientCG's terms
+
+The materials are [CC0](https://docs.ambientcg.com/license/): you can use them for anything, commercial work included, without credit. The panel still says where they come from, and every request sends the User-Agent `MavonEngine-AmbientCG/<version>`. Files only download from `ambientcg.com` and the storage host it redirects to, `acg-download.struffelproductions.com`. Each redirect is checked.
+
+Only materials are offered. ambientCG's API doesn't list 3D models separately, and the engine has no loader for HDRIs yet.

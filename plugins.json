@@ -63,6 +63,15 @@
       "engine": ">=0.0.28",
       "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/polyhaven",
       "readme": "https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/polyhaven/README.md"
+    },
+    {
+      "package": "@mavonengine/ambientcg",
+      "name": "ambientCG",
+      "description": "Browse ambientCG's CC0 PBR materials in the editor and import them as ready material graphs",
+      "target": "client",
+      "engine": ">=0.0.28",
+      "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/ambientcg",
+      "readme": "https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/ambientcg/README.md"
     }
   ]
 }

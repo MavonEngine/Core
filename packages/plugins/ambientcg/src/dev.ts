@@ -1,0 +1,422 @@
+import type { DevMiddleware, DevPluginContext } from '@mavonengine/core/Plugins/types'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { ReadableStream as WebReadableStream } from 'node:stream/web'
+import type { AmbientCgAsset, ImportedAsset, MaterialMap, Resolution } from './shared'
+import { copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join, posix } from 'node:path'
+import process from 'node:process'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { readBody } from '@mavonengine/core/Plugins/devRequest'
+import { resolveInside } from '@mavonengine/core/Plugins/ProjectConfig'
+import { defineDevPlugin } from '@mavonengine/core/Plugins/types'
+import {
+  API_BASE,
+  DOWNLOAD_HOSTS,
+  graphName,
+  ID_RE,
+  importedAssets,
+  MATERIAL_MAPS,
+  materialGraph,
+  publicPath,
+  RESOLUTIONS,
+  thumbnailUrl,
+  USER_AGENT,
+} from './shared'
+import { readZipEntry, zipEntries } from './unzip'
+
+/*
+ * The plugin's dev entry, in the client's Vite dev server. The editor's panel only ever talks to this, never to
+ * ambientCG: it fetches the material list, thumbnails and downloads once and keeps them in
+ * `.mavonengine/plugins/<package>/`, and on import copies the maps into the client's public directory, where they
+ * become part of the game.
+ */
+
+/** How long the material list and download lists are used before asking ambientCG again */
+const LIST_TTL_MS = 24 * 60 * 60 * 1000
+const REQUEST_TIMEOUT_MS = 20_000
+const DOWNLOAD_TIMEOUT_MS = 10 * 60_000
+/** Materials per page of the list. ambientCG answers up to this many at once */
+const PAGE = 1000
+const MAX_REDIRECTS = 5
+
+/** A material as `full_json` describes it, the part used here */
+interface RawAsset {
+  assetId?: string
+  displayName?: string
+  displayCategory?: string
+  tags?: string[]
+  maps?: string[]
+  downloadCount?: number
+  releaseDate?: string
+  downloadFolders?: Record<string, {
+    downloadFiletypeCategories?: Record<string, {
+      downloads?: { downloadLink?: string, attribute?: string, size?: number }[]
+    }>
+  }>
+}
+interface RawPage {
+  numberOfResults?: number
+  foundAssets?: RawAsset[]
+}
+
+/** A download of a material, by its attribute, e.g. `1K-JPG` */
+type Downloads = Record<string, { url: string, size?: number }>
+
+/** The maps taken out of a download, by map, as file names in the cache */
+type ExtractedMaps = Partial<Record<MaterialMap, string>>
+
+export class HttpError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message)
+  }
+}
+
+/** The part of the dev context this uses, so tests can make one */
+export type AmbientCgContext = Pick<DevPluginContext, 'dataDir' | 'publicDir' | 'projectRoot' | 'options' | 'logger' | 'updateOptions'>
+
+function writeAtomic(file: string, data: string | Uint8Array) {
+  mkdirSync(dirname(file), { recursive: true })
+  const temp = `${file}.${process.pid}.tmp`
+  writeFileSync(temp, data)
+  renameSync(temp, file)
+}
+
+/** The map a file in a download is, by its name: `Concrete049_1K-JPG_NormalGL.jpg` is the normal map */
+export function mapOfFile(name: string): MaterialMap | undefined {
+  const match = /_([a-z]+)\.(?:jpe?g|png)$/i.exec(name)
+  if (!match)
+    return undefined
+  const suffix = match[1]!.toLowerCase()
+  return (Object.keys(MATERIAL_MAPS) as MaterialMap[]).find(map => MATERIAL_MAPS[map].toLowerCase() === suffix)
+}
+
+/** ambientCG, through the plugin's cache in its data directory */
+export class AmbientCg {
+  /** Thumbnails and downloads under way, so the same file is fetched once however many ask for it */
+  private pending = new Map<string, Promise<unknown>>()
+
+  constructor(private readonly ctx: AmbientCgContext, private readonly fetchImpl: typeof fetch = fetch) {}
+
+  private cacheFile(...parts: string[]): string {
+    return join(this.ctx.dataDir, ...parts)
+  }
+
+  /** Once at a time per `key`: who asks while it runs gets the same promise */
+  private once<T>(key: string, run: () => Promise<T>): Promise<T> {
+    let pending = this.pending.get(key) as Promise<T> | undefined
+    if (!pending) {
+      pending = run().finally(() => this.pending.delete(key))
+      this.pending.set(key, pending)
+    }
+    return pending
+  }
+
+  private async request(url: string, timeout = REQUEST_TIMEOUT_MS, init: RequestInit = {}): Promise<Response> {
+    let res: Response
+    try {
+      res = await this.fetchImpl(url, {
+        ...init,
+        headers: { 'User-Agent': USER_AGENT },
+        signal: AbortSignal.timeout(timeout),
+      })
+    }
+    catch (err) {
+      throw new HttpError(502, `ambientCG can't be reached: ${(err as Error).message}`)
+    }
+    if (!res.ok && !(init.redirect === 'manual' && res.status >= 300 && res.status < 400)) {
+      throw new HttpError(res.status === 404
+        ? 404
+        : 502, `ambientCG answered ${res.status} for ${url}`)
+    }
+    return res
+  }
+
+  /** JSON kept in `file` for a day. When ambientCG can't be reached, what was kept, however old */
+  private async cached<T>(file: string, what: string, fetchFresh: () => Promise<T>): Promise<T> {
+    const fresh = existsSync(file) && Date.now() - statSync(file).mtimeMs < LIST_TTL_MS
+    if (!fresh) {
+      try {
+        writeAtomic(file, JSON.stringify(await fetchFresh()))
+      }
+      catch (err) {
+        if (!existsSync(file))
+          throw err
+        this.ctx.logger.warn(`ambientCG: using the cached ${what}, ${(err as Error).message}`)
+      }
+    }
+    return JSON.parse(readFileSync(file, 'utf8')) as T
+  }
+
+  private async page(query: string): Promise<RawPage> {
+    const res = await this.request(`${API_BASE}/full_json?${query}`)
+    try {
+      return await res.json() as RawPage
+    }
+    catch {
+      throw new HttpError(502, 'ambientCG answered with something that isn\'t JSON')
+    }
+  }
+
+  /** Every material, most popular first, as ambientCG orders them */
+  list(): Promise<AmbientCgAsset[]> {
+    return this.once('list', () => this.cached(this.cacheFile('api', 'materials.json'), 'material list', async () => {
+      const assets: AmbientCgAsset[] = []
+      const seen = new Set<string>()
+      // By what each page brought, should ambientCG answer with fewer than asked
+      for (let offset = 0; ;) {
+        const page = await this.page(`type=Material&sort=Popular&limit=${PAGE}&offset=${offset}&include=tagData,displayData,mapData,statisticsData`)
+        const found = page.foundAssets ?? []
+        offset += found.length
+        for (const raw of found) {
+          const id = raw.assetId
+          if (!id || !ID_RE.test(id) || seen.has(id))
+            continue
+          seen.add(id)
+          assets.push({
+            id,
+            name: raw.displayName || id,
+            category: raw.displayCategory ?? '',
+            tags: raw.tags ?? [],
+            maps: raw.maps ?? [],
+            downloads: raw.downloadCount ?? 0,
+            released: raw.releaseDate ?? '',
+          })
+        }
+        if (!found.length || offset >= (page.numberOfResults ?? 0))
+          return assets
+      }
+    }))
+  }
+
+  /** The downloads of a material, by attribute */
+  private downloads(id: string): Promise<Downloads> {
+    return this.cached(this.cacheFile('api', 'downloads', `${id}.json`), `downloads of ${id}`, async () => {
+      const raw = (await this.page(`id=${encodeURIComponent(id)}&include=downloadData`)).foundAssets?.find(asset => asset.assetId === id)
+      const downloads: Downloads = {}
+      for (const folder of Object.values(raw?.downloadFolders ?? {})) {
+        for (const file of folder.downloadFiletypeCategories?.zip?.downloads ?? []) {
+          if (file.attribute && file.downloadLink)
+            downloads[file.attribute] = { url: file.downloadLink, size: file.size }
+        }
+      }
+      return downloads
+    })
+  }
+
+  /** The thumbnail of an asset, from the cache, fetched on first ask */
+  async thumbnail(id: string): Promise<string> {
+    if (!ID_RE.test(id))
+      throw new HttpError(400, `Not an ambientCG id: ${id}`)
+    const file = this.cacheFile('thumbs', `${id}.png`)
+    if (!existsSync(file)) {
+      await this.once(file, async () => {
+        const res = await this.request(thumbnailUrl(id))
+        writeAtomic(file, new Uint8Array(await res.arrayBuffer()))
+      })
+    }
+    return file
+  }
+
+  /** Check a download URL before fetching it: https, on one of ambientCG's hosts */
+  private allowed(href: string, base?: string): URL {
+    let url: URL
+    try {
+      url = new URL(href, base)
+    }
+    catch {
+      throw new HttpError(502, `ambientCG listed a download without a valid URL: ${href}`)
+    }
+    if (url.protocol !== 'https:' || !DOWNLOAD_HOSTS.includes(url.hostname))
+      throw new HttpError(502, `Not downloading ${url.href}: files only come from ${DOWNLOAD_HOSTS.join(', ')}`)
+    return url
+  }
+
+  /** Stream `href` into `file`, following redirects only to ambientCG's hosts */
+  private async downloadTo(href: string, file: string): Promise<void> {
+    let url = this.allowed(href)
+    let res: Response | undefined
+    for (let hop = 0; ; hop++) {
+      res = await this.request(url.href, DOWNLOAD_TIMEOUT_MS, { redirect: 'manual' })
+      if (res.status < 300 || res.status >= 400)
+        break
+      const location = res.headers.get('location')
+      if (!location || hop >= MAX_REDIRECTS)
+        throw new HttpError(502, `ambientCG redirected ${href} nowhere, or too often`)
+      url = this.allowed(location, url.href)
+    }
+    if (!res.body)
+      throw new HttpError(502, `ambientCG sent nothing for ${href}`)
+    mkdirSync(dirname(file), { recursive: true })
+    const temp = `${file}.${process.pid}.tmp`
+    try {
+      await pipeline(Readable.fromWeb(res.body as WebReadableStream<Uint8Array>), createWriteStream(temp))
+      renameSync(temp, file)
+    }
+    catch (err) {
+      rmSync(temp, { force: true })
+      throw err
+    }
+  }
+
+  /**
+   * The maps of a material at `attribute`, downloaded and taken out of the ZIP once. Kept in
+   * `downloads/<id>/<attribute>/` with `maps.json` naming them; the ZIP itself (with its .blend, .usdc and the DirectX
+   * normal map) is deleted
+   */
+  private maps(id: string, attribute: string, href: string): Promise<{ dir: string, maps: ExtractedMaps }> {
+    const dir = this.cacheFile('downloads', id, attribute)
+    const index = join(dir, 'maps.json')
+    return this.once(dir, async () => {
+      if (existsSync(index)) {
+        return {
+          dir,
+          maps: JSON.parse(readFileSync(index, 'utf8')) as ExtractedMaps,
+        }
+      }
+
+      const zip = this.cacheFile('downloads', id, `${attribute}.zip`)
+      await this.downloadTo(href, zip)
+      try {
+        const maps: ExtractedMaps = {}
+        for (const entry of zipEntries(zip)) {
+          // The file's own name only: what directories it says it is in don't matter
+          const name = posix.basename(entry.name.replace(/\\/g, '/'))
+          const map = mapOfFile(name)
+          if (!map || maps[map] || !/^[\w.-]+$/.test(name))
+            continue
+          writeAtomic(join(dir, name), readZipEntry(zip, entry))
+          maps[map] = name
+        }
+        if (!maps.color)
+          throw new HttpError(502, `ambientCG's ${attribute} download of ${id} has no color map`)
+        writeAtomic(index, JSON.stringify(maps))
+        return { dir, maps }
+      }
+      catch (err) {
+        if (err instanceof HttpError)
+          throw err
+        throw new HttpError(502, `Could not unpack ambientCG's ${attribute} download of ${id}: ${(err as Error).message}`)
+      }
+      finally {
+        rmSync(zip, { force: true })
+      }
+    })
+  }
+
+  /**
+   * Import a material: download its maps at `resolution` (or the closest smaller one it has), put them in the public
+   * directory, make a material graph for them, and record it in the options. Importing again replaces the files but
+   * keeps a graph that is already there, which may have been edited.
+   */
+  async import(id: string, wanted: Resolution): Promise<ImportedAsset & { graphCreated?: boolean }> {
+    if (!ID_RE.test(id))
+      throw new HttpError(400, `Not an ambientCG id: ${id}`)
+    if (!RESOLUTIONS.includes(wanted))
+      throw new HttpError(400, `Not a resolution: ${wanted}`)
+
+    const listed = (await this.list()).find(asset => asset.id === id)
+    if (!listed)
+      throw new HttpError(404, `ambientCG has no material ${id}`)
+
+    const downloads = await this.downloads(id)
+    const resolution = RESOLUTIONS.slice(0, RESOLUTIONS.indexOf(wanted) + 1).reverse().find(r => downloads[`${r}-JPG`])
+    if (!resolution)
+      throw new HttpError(502, `ambientCG has no JPG download of ${id} at ${wanted} or smaller`)
+    const { dir: cached, maps } = await this.maps(id, `${resolution}-JPG`, downloads[`${resolution}-JPG`]!.url)
+
+    const entry: ImportedAsset = {
+      id,
+      name: listed.name,
+      resolution,
+      files: {},
+      graph: graphName(id),
+    }
+
+    // Replace what an earlier import of it put there: this directory is the plugin's own
+    const dir = resolveInside(this.ctx.publicDir, publicPath(id))!
+    rmSync(dir, { recursive: true, force: true })
+    mkdirSync(dir, { recursive: true })
+    for (const map of Object.keys(MATERIAL_MAPS) as MaterialMap[]) {
+      const name = maps[map]
+      if (!name)
+        continue
+      copyFileSync(join(cached, name), join(dir, name))
+      entry.files[map] = `/${publicPath(id)}/${name}`
+    }
+
+    let graphCreated = false
+    const file = join(this.ctx.projectRoot, 'graphs', `${entry.graph}.graph.json`)
+    if (!existsSync(file)) {
+      writeAtomic(file, `${JSON.stringify(materialGraph(id, Object.keys(entry.files) as MaterialMap[]), null, 2)}\n`)
+      graphCreated = true
+    }
+
+    this.ctx.updateOptions((options) => {
+      options.imported = [
+        ...importedAssets(options).filter(existing => existing.id !== id),
+        entry,
+      ]
+    })
+    this.ctx.logger.info(`ambientCG: imported ${id} at ${resolution} into ${publicPath(id)}/`)
+    return { ...entry, graphCreated }
+  }
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown) {
+  res.statusCode = status
+  res.setHeader('Content-Type', 'application/json')
+  res.end(JSON.stringify(body))
+}
+
+/** The routes the editor panel calls, under `devPluginBase('@mavonengine/ambientcg')` */
+export function ambientCgMiddleware(ctx: AmbientCgContext, ambientCg = new AmbientCg(ctx)): DevMiddleware {
+  return async (req: IncomingMessage, res: ServerResponse, next) => {
+    const url = new URL(req.url ?? '/', 'http://localhost')
+    const [, route, arg] = url.pathname.split('/')
+    try {
+      if (req.method === 'GET' && route === 'assets' && !arg)
+        return sendJson(res, 200, { assets: await ambientCg.list() })
+
+      if (req.method === 'GET' && route === 'thumbs' && arg?.endsWith('.png')) {
+        const file = await ambientCg.thumbnail(arg.slice(0, -'.png'.length))
+        res.setHeader('Content-Type', 'image/png')
+        res.setHeader('Cache-Control', 'max-age=604800')
+        res.end(readFileSync(file))
+        return
+      }
+
+      if (req.method === 'GET' && route === 'imported' && !arg) {
+        return sendJson(res, 200, {
+          imported: importedAssets(ctx.options),
+        })
+      }
+
+      if (req.method === 'POST' && route === 'import' && !arg) {
+        let body: { id?: unknown, resolution?: unknown }
+        try {
+          body = JSON.parse(await readBody(req, 4096))
+        }
+        catch {
+          throw new HttpError(400, 'Send { id, resolution } as JSON')
+        }
+        const imported = await ambientCg.import(String(body.id), String(body.resolution ?? '1K') as Resolution)
+        return sendJson(res, 200, { imported })
+      }
+    }
+    catch (err) {
+      const status = err instanceof HttpError
+        ? err.status
+        : 500
+      if (status >= 500)
+        ctx.logger.warn(`ambientCG: ${req.method} ${req.url} failed: ${(err as Error).message}`)
+      return sendJson(res, status, { error: (err as Error).message })
+    }
+    next()
+  }
+}
+
+export default defineDevPlugin({
+  name: 'ambientCG',
+  middleware: ctx => ambientCgMiddleware(ctx),
+})
