@@ -1,3 +1,4 @@
+import type { CompiledMaterial } from '@mavonengine/core/Graph/Material/compileMaterialGraph'
 import type { GraphData, GraphKind, GraphParameter, GraphValue, PinType } from '@mavonengine/core/Graph/types'
 import type { GraphIssue } from '@mavonengine/core/Graph/validate'
 import type { Connection, NodeTypes } from '@xyflow/react'
@@ -7,7 +8,7 @@ import type { GraphEditorContext } from './GraphNode'
 import Game from '@mavonengine/core/Game'
 import { GraphRuntime, GraphRuntimeError } from '@mavonengine/core/Graph/Logic/GraphRuntime'
 import { loadGraph, LOGIC_GRAPH_TYPE, logicGraphUsers, reloadLogicGraph, watchLogicGraph } from '@mavonengine/core/Graph/Logic/logicGraphObject'
-import { MaterialGraphError } from '@mavonengine/core/Graph/Material/compileMaterialGraph'
+import { MaterialGraphError, parameterValue } from '@mavonengine/core/Graph/Material/compileMaterialGraph'
 import { materialGraphs, registerGraphAsSubgraph } from '@mavonengine/core/Graph/Material/MaterialGraphs'
 import { canConnect, getNode, getNodes } from '@mavonengine/core/Graph/NodeRegistry'
 import { registerBuiltinNodes } from '@mavonengine/core/Graph/Nodes/builtin'
@@ -18,7 +19,7 @@ import { GRAPH_SAVE_PATH } from '@mavonengine/core/Plugins/types'
 import { Background, Controls, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow } from '@xyflow/react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Group, Panel, Separator } from 'react-resizable-panels'
-import { Texture } from 'three'
+import { Color, Texture } from 'three'
 import { commentLayout, defaultLogicGraph, defaultMaterialGraph, defaultSubgraph, defaultValue, edgeId, fromFlow, graphKey, groupLayout, groupsFirst, newNodeId, PIN_COLORS, toFlow } from './graphModel'
 import GraphNode, { GraphContext } from './GraphNode'
 import styles from './Graphs.module.css'
@@ -152,33 +153,109 @@ function NodePalette({ kind, exclude, at, onPick, onClose }: { kind: GraphKind, 
   )
 }
 
-function ParameterList({ parameters, readOnly, onChange }: { parameters: GraphParameter[], readOnly?: boolean, onChange(parameters: GraphParameter[]): void }) {
+/** Values the material preview uses instead of the parameters' defaults. Not saved, and only the preview sees them */
+interface PreviewValues {
+  values: Record<string, GraphValue>
+  /** Undefined goes back to the default */
+  onChange(name: string, value: GraphValue | undefined): void
+}
+
+const stopKeys = (e: React.KeyboardEvent) => e.stopPropagation()
+
+/** A color parameter's value as the #rrggbb a color input shows, and back */
+function toHex(value: GraphValue): string {
+  return `#${(typeof value === 'string'
+    ? new Color(value)
+    : new Color(...(Array.isArray(value)
+        ? value
+        : [1, 1, 1]) as [number, number, number])).getHexString()}`
+}
+
+function fromHex(hex: string): number[] {
+  const color = new Color(hex)
+  return [color.r, color.g, color.b]
+}
+
+/** The input for a parameter's preview value: a slider and a number, a color, or a number per component */
+function PreviewValue({ parameter, value, onChange }: { parameter: GraphParameter, value: GraphValue | undefined, onChange(value: GraphValue | undefined): void }) {
+  const current = value ?? parameter.default
+  let input: React.ReactNode
+  if (parameter.type === 'color') {
+    input = <input type="color" value={toHex(current)} onChange={e => onChange(fromHex(e.target.value))} />
+  }
+  else if (parameter.type === 'float') {
+    // The parameter's own range, otherwise wide enough for the default and what was typed, at least -1 to 1
+    const span = Math.max(1, Math.abs(Number(parameter.default) || 0) * 4, Math.abs(Number(current) || 0) * 2)
+    const min = parameter.min ?? -span
+    const max = parameter.max ?? span
+    const clamp = (v: number) => Math.min(max, Math.max(min, v))
+    const n = clamp(Number(current) || 0)
+    input = (
+      <>
+        <input className={styles.previewSlider} type="range" min={min} max={max} step={(max - min) / 1000} value={n} onChange={e => onChange(Number(e.target.value))} />
+        <input className={styles.previewNumber} type="number" step="any" min={parameter.min} max={parameter.max} value={n} onKeyDown={stopKeys} onChange={e => e.target.value !== '' && onChange(clamp(Number(e.target.value)))} />
+      </>
+    )
+  }
+  else if (Array.isArray(current)) {
+    input = current.map((component, i) => (
+      <input
+        // The components of a vector, by position
+        key={i}
+        className={styles.previewNumber}
+        type="number"
+        step="any"
+        value={component}
+        onKeyDown={stopKeys}
+        onChange={e => e.target.value !== '' && onChange(current.map((c, j) => j === i
+          ? Number(e.target.value)
+          : c))}
+      />
+    ))
+  }
+  else {
+    return null
+  }
+
+  return (
+    <div className={styles.previewValue} title="In the preview only: not saved, and the scene keeps the default">
+      {input}
+      <button className={styles.iconButton} title="Back to the default" disabled={value === undefined} onClick={() => onChange(undefined)}>↺</button>
+    </div>
+  )
+}
+
+function ParameterList({ parameters, readOnly, preview, onChange }: { parameters: GraphParameter[], readOnly?: boolean, preview?: PreviewValues, onChange(parameters: GraphParameter[]): void }) {
   const [name, setName] = useState('')
   const taken = parameters.some(p => p.name === name)
 
   return (
     <div className={styles.section}>
       <div className={styles.sectionTitle}>Parameters</div>
+      {preview && parameters.length > 0 && <div className={styles.muted}>The values change only the preview above</div>}
       {parameters.map((parameter, index) => (
-        <div key={parameter.name} className={styles.parameter}>
-          <span className={styles.parameterName}>{parameter.name}</span>
-          <select
-            value={parameter.type}
-            disabled={readOnly}
-            onChange={(e) => {
-              const type = e.target.value as PinType
-              onChange(parameters.map((p, i) => i === index
-                ? {
-                    ...p,
-                    type,
-                    default: defaultValue(type),
-                  }
-                : p))
-            }}
-          >
-            {PARAMETER_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
-          </select>
-          {!readOnly && <button className={styles.iconButton} title="Remove" onClick={() => onChange(parameters.filter((_, i) => i !== index))}>×</button>}
+        <div key={parameter.name} className={styles.parameterBlock}>
+          <div className={styles.parameter}>
+            <span className={styles.parameterName}>{parameter.name}</span>
+            <select
+              value={parameter.type}
+              disabled={readOnly}
+              onChange={(e) => {
+                const type = e.target.value as PinType
+                onChange(parameters.map((p, i) => i === index
+                  ? {
+                      ...p,
+                      type,
+                      default: defaultValue(type),
+                    }
+                  : p))
+              }}
+            >
+              {PARAMETER_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
+            </select>
+            {!readOnly && <button className={styles.iconButton} title="Remove" onClick={() => onChange(parameters.filter((_, i) => i !== index))}>×</button>}
+          </div>
+          {preview && <PreviewValue parameter={parameter} value={preview.values[parameter.name]} onChange={value => preview.onChange(parameter.name, value)} />}
         </div>
       ))}
       {readOnly && !parameters.length && <div className={styles.muted}>None</div>}
@@ -220,7 +297,11 @@ function GraphEditor({ initial, onSaved, onCopied }: { initial: GraphData, onSav
   const [palette, setPalette] = useState<{ screen: { x: number, y: number }, flow: { x: number, y: number } }>()
   // Made the same way as `graph` below, so an untouched graph compares equal
   const [saved, setSaved] = useState(() => JSON.stringify(fromFlow(initial, flow.nodes, flow.edges, initial.parameters)))
-  const [compiled, setCompiled] = useState<{ material?: Material, issues: GraphIssue[], running?: number }>({ issues: [] })
+  const [compiled, setCompiled] = useState<{ material?: Material, preview?: CompiledMaterial, issues: GraphIssue[], running?: number }>({ issues: [] })
+  // The preview's own copy of the material, which its parameter values change, and those values
+  const previewRef = useRef<CompiledMaterial>(undefined)
+  const [previewValues, setPreviewValues] = useState<Record<string, GraphValue>>({})
+  useEffect(() => () => previewRef.current?.material.dispose(), [])
   const active = useActiveNodes(initial.kind === 'logic'
     ? initial.name
     : undefined)
@@ -307,7 +388,12 @@ function GraphEditor({ initial, onSaved, onCopied }: { initial: GraphData, onSav
       }
       else {
         // Also puts it on the scene's meshes that use this graph
-        setCompiled({ material: materialGraphs.set(graph.name, graph).material, issues: [] })
+        const material = materialGraphs.set(graph.name, graph).material
+        // And a copy for the preview, whose parameters it changes without changing the scene
+        const preview = materialGraphs.compile(graph)
+        previewRef.current?.material.dispose()
+        previewRef.current = preview
+        setCompiled({ material, preview, issues: [] })
       }
     }
     catch (err) {
@@ -323,6 +409,17 @@ function GraphEditor({ initial, onSaved, onCopied }: { initial: GraphData, onSav
     }
   }, [key])
   const { material, issues, running } = compiled
+
+  // The preview values onto the preview's copy, the defaults where there are none. Uniforms: nothing compiles again
+  useEffect(() => {
+    if (!compiled.preview)
+      return
+    for (const parameter of parameters) {
+      const uniform = compiled.preview.parameters[parameter.name]
+      if (uniform)
+        uniform.value = parameterValue(parameter, previewValues[parameter.name] ?? parameter.default)
+    }
+  }, [compiled.preview, previewValues, parameters])
 
   // Exec edges white and thick, value edges in their type's color
   const styledEdges = useMemo(() => edges.map((edge) => {
@@ -548,7 +645,7 @@ function GraphEditor({ initial, onSaved, onCopied }: { initial: GraphData, onSav
             ? (
                 <Group orientation="vertical" className={styles.split}>
                   <Panel id="preview" defaultSize="50%" minSize="15%">
-                    <MaterialPreview material={material} fill />
+                    <MaterialPreview material={compiled.preview?.material ?? material} fill />
                   </Panel>
                   <Separator className={styles.splitHandle} />
                   <Panel id="nodes" minSize="20%">
@@ -600,7 +697,19 @@ function GraphEditor({ initial, onSaved, onCopied }: { initial: GraphData, onSav
               <button onClick={place}>Place in scene</button>
             </div>
           )}
-          <ParameterList parameters={parameters} readOnly={readOnly} onChange={setParameters} />
+          <ParameterList
+            parameters={parameters}
+            readOnly={readOnly}
+            preview={graph.kind === 'material' && !isFunction
+              ? {
+                  values: previewValues,
+                  onChange: (name, value) => setPreviewValues(({ [name]: _, ...rest }) => value === undefined
+                    ? rest
+                    : { ...rest, [name]: value }),
+                }
+              : undefined}
+            onChange={setParameters}
+          />
           {issues.length > 0 && (
             <div className={styles.section}>
               <div className={styles.sectionTitle}>Problems</div>

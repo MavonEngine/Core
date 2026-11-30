@@ -155,6 +155,43 @@ describe('compileMaterialGraph', () => {
     expect(material.roughnessNode).toBeNull()
   })
 
+  it('turns a normal map into the surface normal', () => {
+    const { material } = compileMaterialGraph(graph({
+      nodes: [
+        {
+          id: 'tex',
+          type: 'texture.sample',
+          position: [0, 0],
+          values: { texture: 'rock_normal' },
+        },
+        {
+          id: 'normalMap',
+          type: 'texture.normalMap',
+          position: [0, 0],
+          values: { strength: 0.5 },
+        },
+        {
+          id: 'out',
+          type: 'material.output',
+          position: [0, 0],
+        },
+      ],
+      edges: [
+        {
+          from: { node: 'tex', port: 'rgb' },
+          to: { node: 'normalMap', port: 'color' },
+        },
+        {
+          from: { node: 'normalMap', port: 'normal' },
+          to: { node: 'out', port: 'normal' },
+        },
+      ],
+    }), {
+      textures: () => new Texture(),
+    })
+    expect(material.normalNode).toBeTruthy()
+  })
+
   it('makes a uniform per parameter, starting at the given value or the default', () => {
     const { parameters } = compileMaterialGraph(lava, {
       parameters: { speed: 3 },
@@ -162,6 +199,57 @@ describe('compileMaterialGraph', () => {
     expect(parameters.speed!.value).toBe(3)
     expect(parameters.tint!.value).toBeInstanceOf(Color)
     expect((parameters.tint!.value as Color).toArray()).toEqual([1, 0.3, 0])
+  })
+
+  it('keeps a float parameter in its range, which a graph file keeps', () => {
+    const ranged = parseGraphData({
+      version: 1,
+      kind: 'material',
+      name: 'rock',
+      nodes: [
+        {
+          id: 'out',
+          type: 'material.output',
+          position: [0, 0],
+        },
+      ],
+      edges: [],
+      parameters: [
+        {
+          name: 'displacement',
+          type: 'float',
+          default: 0,
+          min: 0,
+          max: 1,
+        },
+        {
+          name: 'tiling',
+          type: 'float',
+          default: 1,
+          min: 'lots',
+        },
+      ],
+    }, 'rock')
+    expect(ranged.parameters).toEqual([
+      {
+        name: 'displacement',
+        type: 'float',
+        default: 0,
+        min: 0,
+        max: 1,
+      },
+      { name: 'tiling', type: 'float', default: 1 },
+    ])
+
+    expect(compileMaterialGraph(ranged, {
+      parameters: { displacement: 5 },
+    }).parameters.displacement!.value).toBe(1)
+    expect(compileMaterialGraph(ranged, {
+      parameters: { displacement: -2 },
+    }).parameters.displacement!.value).toBe(0)
+    expect(compileMaterialGraph(ranged, {
+      parameters: { tiling: -2 },
+    }).parameters.tiling!.value).toBe(-2)
   })
 
   it('splits a vector of any size, 0 for the components it hasn\'t', () => {

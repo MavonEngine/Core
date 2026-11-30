@@ -1,9 +1,9 @@
 import type { PolyHavenContext } from '../src/dev'
-import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { HttpError, PolyHaven } from '../src/dev'
+import { HttpError, PolyHaven, polyHavenTools } from '../src/dev'
 import { USER_AGENT } from '../src/shared'
 
 const dirs: string[] = []
@@ -31,7 +31,23 @@ const ASSETS = {
       download_count: 50,
     },
   },
+  hdris: {
+    sky: {
+      name: 'Sky',
+      categories: ['skies'],
+      tags: [],
+      authors: {},
+      download_count: 3,
+    },
+  },
   models: {
+    fern: {
+      name: 'Fern',
+      categories: ['plants'],
+      tags: [],
+      authors: {},
+      download_count: 2,
+    },
     crate: {
       name: 'Crate',
       categories: ['props'],
@@ -77,6 +93,37 @@ const FILES: Record<string, unknown> = {
       },
     },
   },
+  sky: {
+    hdri: {
+      '1k': {
+        hdr: { url: `${DL}/HDRIs/hdr/1k/sky_1k.hdr` },
+        exr: { url: `${DL}/HDRIs/exr/1k/sky_1k.exr` },
+      },
+      '2k': {
+        hdr: { url: `${DL}/HDRIs/hdr/2k/sky_2k.hdr` },
+      },
+    },
+  },
+  fern: {
+    leaves_diff: {
+      '1k': {
+        jpg: { url: `${DL}/Models/jpg/1k/fern/fern_leaves_diff_1k.jpg` },
+        png: { url: `${DL}/Models/png/1k/fern/fern_leaves_diff_1k.png` },
+      },
+    },
+    gltf: {
+      '1k': {
+        gltf: {
+          url: `${DL}/Models/gltf/1k/fern/fern_1k.gltf`,
+          include: {
+            'fern.bin': { url: `${DL}/Models/gltf/8k/fern/fern.bin` },
+            'textures/fern_stem_diff_1k.jpg': { url: `${DL}/Models/jpg/1k/fern/fern_stem_diff_1k.jpg` },
+            'textures/fern_leaves_diff_1k.jpg': { url: `${DL}/Models/jpg/1k/fern/fern_leaves_diff_1k.jpg` },
+          },
+        },
+      },
+    },
+  },
   evil: {
     gltf: {
       '1k': {
@@ -98,13 +145,42 @@ const FILES: Record<string, unknown> = {
   },
 }
 
+/** The .gltf files, by name: a fern whose leaves are cut out by alpha */
+const GLTFS: Record<string, unknown> = {
+  'fern_1k.gltf': {
+    materials: [
+      {
+        name: 'stem',
+        pbrMetallicRoughness: {
+          baseColorTexture: { index: 0 },
+        },
+      },
+      {
+        name: 'leaves',
+        alphaMode: 'BLEND',
+        pbrMetallicRoughness: {
+          baseColorTexture: { index: 1 },
+        },
+      },
+    ],
+    textures: [
+      { source: 0 },
+      { source: 1 },
+    ],
+    images: [
+      { uri: 'textures/fern_stem_diff_1k.jpg', mimeType: 'image/jpeg' },
+      { uri: 'textures/fern_leaves_diff_1k.jpg', mimeType: 'image/jpeg' },
+    ],
+  },
+}
+
 function setup(files = FILES) {
   const root = mkdtempSync(join(tmpdir(), 'mavonengine-polyhaven-'))
   dirs.push(root)
   let options: Record<string, unknown> = {}
   const ctx: PolyHavenContext = {
     projectRoot: root,
-    publicDir: join(root, 'client', 'public'),
+    filesDir: join(root, '.mavonengine', 'plugins', '@mavonengine', 'polyhaven', 'files'),
     dataDir: join(root, '.mavonengine', 'plugins', '@mavonengine', 'polyhaven'),
     get options() {
       return options
@@ -114,6 +190,7 @@ function setup(files = FILES) {
       warn: vi.fn(),
       error: vi.fn(),
     },
+    notify: vi.fn(),
     updateOptions(change) {
       const copy = structuredClone(options)
       if (change(copy) === false)
@@ -131,8 +208,12 @@ function setup(files = FILES) {
       return Response.json(files[url.pathname.slice('/files/'.length)] ?? {})
     if (url.hostname === 'cdn.polyhaven.com')
       return new Response(`thumb of ${url.pathname}`)
-    if (url.hostname === 'dl.polyhaven.org')
-      return new Response(`bytes of ${url.pathname.split('/').pop()}`)
+    if (url.hostname === 'dl.polyhaven.org') {
+      const name = url.pathname.split('/').pop()!
+      if (name.endsWith('.gltf'))
+        return Response.json(GLTFS[name] ?? {})
+      return new Response(`bytes of ${name}`)
+    }
     return new Response('not found', { status: 404 })
   })
   return {
@@ -170,7 +251,7 @@ describe('the asset lists', () => {
     utimesSync(file, old, old)
     fetchMock.mockRejectedValueOnce(new Error('offline'))
 
-    expect((await polyHaven.list('models')).map(asset => asset.id)).toEqual(['crate'])
+    expect((await polyHaven.list('models')).map(asset => asset.id)).toEqual(['fern', 'crate'])
     expect(ctx.logger.warn).toHaveBeenCalled()
   })
 })
@@ -206,14 +287,16 @@ describe('importing', () => {
       graph: 'polyhaven_rock_wall',
       graphCreated: true,
       files: {
-        diff: '/polyhaven/rock_wall/rock_wall_diff_2k.jpg',
-        nor: '/polyhaven/rock_wall/rock_wall_nor_gl_1k.jpg',
-        arm: '/polyhaven/rock_wall/rock_wall_arm_1k.jpg',
-        disp: '/polyhaven/rock_wall/rock_wall_disp_1k.jpg',
+        diff: 'rock_wall/rock_wall_diff_2k.jpg',
+        nor: 'rock_wall/rock_wall_nor_gl_1k.jpg',
+        arm: 'rock_wall/rock_wall_arm_1k.jpg',
+        disp: 'rock_wall/rock_wall_disp_1k.jpg',
       },
     })
-    expect(readFileSync(join(ctx.publicDir, 'polyhaven/rock_wall/rock_wall_diff_2k.jpg'), 'utf8')).toBe('bytes of rock_wall_diff_2k.jpg')
+    expect(readFileSync(join(ctx.filesDir, 'rock_wall/rock_wall_diff_2k.jpg'), 'utf8')).toBe('bytes of rock_wall_diff_2k.jpg')
     expect(existsSync(join(ctx.dataDir, 'downloads', 'rock_wall', '2k', 'rock_wall_diff_2k.jpg'))).toBe(true)
+    // The same data as the cached download, not a second copy
+    expect(statSync(join(ctx.filesDir, 'rock_wall/rock_wall_diff_2k.jpg')).ino).toBe(statSync(join(ctx.dataDir, 'downloads', 'rock_wall', '2k', 'rock_wall_diff_2k.jpg')).ino)
 
     const graph = JSON.parse(readFileSync(join(root, 'graphs', 'polyhaven_rock_wall.graph.json'), 'utf8'))
     expect(graph).toMatchObject({ kind: 'material', name: 'polyhaven_rock_wall' })
@@ -233,8 +316,8 @@ describe('importing', () => {
     const again = await polyHaven.import('rock_wall', 'textures', '1k')
     expect(again.graphCreated).toBe(false)
     expect(readFileSync(graphFile, 'utf8')).toBe('{"edited":true}')
-    expect(existsSync(join(ctx.publicDir, 'polyhaven/rock_wall/rock_wall_diff_2k.jpg'))).toBe(false)
-    expect(existsSync(join(ctx.publicDir, 'polyhaven/rock_wall/rock_wall_diff_1k.jpg'))).toBe(true)
+    expect(existsSync(join(ctx.filesDir, 'rock_wall/rock_wall_diff_2k.jpg'))).toBe(false)
+    expect(existsSync(join(ctx.filesDir, 'rock_wall/rock_wall_diff_1k.jpg'))).toBe(true)
     // Only the 1k base color is new
     expect(calls(fetchMock, 'dl.polyhaven.org')).toBe(downloads + 1)
     expect((options().imported as unknown[]).length).toBe(1)
@@ -245,11 +328,37 @@ describe('importing', () => {
     const imported = await polyHaven.import('crate', 'models', '4k')
     expect(imported).toMatchObject({
       resolution: '1k',
-      files: { gltf: '/polyhaven/crate/crate_1k.gltf' },
+      files: { gltf: 'crate/crate_1k.gltf' },
     })
     expect(imported.graph).toBeUndefined()
     for (const file of ['crate_1k.gltf', 'crate.bin', 'textures/crate_diff_1k.jpg'])
-      expect(existsSync(join(ctx.publicDir, 'polyhaven/crate', file))).toBe(true)
+      expect(existsSync(join(ctx.filesDir, 'crate', file))).toBe(true)
+  })
+
+  it('a model cut out by alpha gets the PNG of its base color, which has the alpha', async () => {
+    const { ctx, polyHaven } = setup()
+    await polyHaven.import('fern', 'models', '1k')
+    const dir = join(ctx.filesDir, 'fern')
+    expect(readFileSync(join(dir, 'textures/fern_leaves_diff_1k.png'), 'utf8')).toBe('bytes of fern_leaves_diff_1k.png')
+
+    const gltf = JSON.parse(readFileSync(join(dir, 'fern_1k.gltf'), 'utf8'))
+    expect(gltf.images[1]).toEqual({ uri: 'textures/fern_leaves_diff_1k.png', mimeType: 'image/png' })
+    expect(gltf.materials[1]).toMatchObject({ alphaMode: 'MASK', alphaCutoff: 0.5 })
+    // The opaque stem keeps its JPG
+    expect(gltf.images[0].uri).toBe('textures/fern_stem_diff_1k.jpg')
+  })
+
+  it('an HDRI copies its .hdr', async () => {
+    const { ctx, polyHaven, options } = setup()
+    const imported = await polyHaven.import('sky', 'hdris', '4k')
+    expect(imported).toMatchObject({
+      kind: 'hdris',
+      resolution: '2k',
+      files: { hdr: 'sky/sky_2k.hdr' },
+    })
+    expect(imported.graph).toBeUndefined()
+    expect(readFileSync(join(ctx.filesDir, 'sky/sky_2k.hdr'), 'utf8')).toBe('bytes of sky_2k.hdr')
+    expect(options().imported).toHaveLength(1)
   })
 
   it('refuses files outside the asset\'s directory or from another host', async () => {
@@ -270,7 +379,103 @@ describe('importing', () => {
   it('turns away what isn\'t an asset', async () => {
     const { polyHaven } = setup()
     await expect(polyHaven.import('nope', 'textures', '1k')).rejects.toMatchObject({ status: 404 })
-    await expect(polyHaven.import('brick', 'hdris' as 'textures', '1k')).rejects.toMatchObject({ status: 400 })
+    await expect(polyHaven.import('brick', 'brushes' as 'textures', '1k')).rejects.toMatchObject({ status: 400 })
     await expect(polyHaven.import('brick', 'textures', '16k' as '1k')).rejects.toMatchObject({ status: 400 })
+  })
+})
+
+describe('the release', () => {
+  it('ships the files of the imports the scenes use, fetching again those that are missing', async () => {
+    const { ctx, fetchMock, polyHaven } = setup()
+    await polyHaven.import('rock_wall', 'textures', '1k')
+    await polyHaven.import('crate', 'models', '1k')
+    await polyHaven.import('sky', 'hdris', '1k')
+    // A fresh clone: the files directory isn't committed
+    const { rmSync: remove } = await import('node:fs')
+    remove(ctx.filesDir, { recursive: true, force: true })
+    remove(join(ctx.dataDir, 'downloads'), { recursive: true, force: true })
+    const downloads = calls(fetchMock, 'dl.polyhaven.org')
+
+    const used = new Set(['polyhaven_rock_wall_diff', 'polyhaven_crate'])
+    const shipped = await polyHaven.release(name => used.has(name))
+
+    expect(shipped.sort()).toEqual([
+      'crate/crate.bin',
+      'crate/crate_1k.gltf',
+      'crate/textures/crate_diff_1k.jpg',
+      'rock_wall/rock_wall_arm_1k.jpg',
+      'rock_wall/rock_wall_diff_1k.jpg',
+      'rock_wall/rock_wall_disp_1k.jpg',
+      'rock_wall/rock_wall_nor_gl_1k.jpg',
+    ])
+    for (const path of shipped)
+      expect(existsSync(join(ctx.filesDir, path)), path).toBe(true)
+    // The HDRI nothing uses isn't fetched
+    expect(existsSync(join(ctx.filesDir, 'sky'))).toBe(false)
+    expect(calls(fetchMock, 'dl.polyhaven.org')).toBeGreaterThan(downloads)
+
+    // Everything there now: nothing more is downloaded
+    const after = calls(fetchMock, 'dl.polyhaven.org')
+    await polyHaven.release(name => used.has(name))
+    expect(calls(fetchMock, 'dl.polyhaven.org')).toBe(after)
+  })
+
+  it('leaves imports from the public directory to the build', async () => {
+    const { ctx, polyHaven } = setup()
+    ctx.updateOptions((options) => {
+      options.imported = [
+        {
+          id: 'old',
+          kind: 'textures',
+          name: 'Old',
+          resolution: '1k',
+          files: { diff: '/polyhaven/old/d.jpg' },
+        },
+      ]
+    })
+    expect(await polyHaven.release(() => true)).toEqual([])
+  })
+})
+
+describe('the MCP tools', () => {
+  const tool = (tools: ReturnType<typeof polyHavenTools>, name: string) => tools.find(t => t.name === name)!
+
+  it('search the catalog, import into the project and tell the open pages, and list the imports', async () => {
+    const { ctx, polyHaven } = setup()
+    const tools = polyHavenTools(ctx, polyHaven)
+    expect(tools.map(t => t.name)).toEqual(['search', 'import', 'imported'])
+    expect(tool(tools, 'search').readOnly).toBe(true)
+    expect(tool(tools, 'import').readOnly).toBeFalsy()
+
+    const all = await tool(tools, 'search').run({ kind: 'textures' }) as any
+    expect(all.total).toBe(2)
+    expect(all.assets.map((a: any) => a.id)).toEqual(['brick', 'rock_wall'])
+    const rocks = await tool(tools, 'search').run({
+      kind: 'textures',
+      query: 'wall',
+      category: 'ROCK',
+      limit: 5,
+    }) as any
+    expect(rocks.assets).toEqual([
+      expect.objectContaining({ id: 'rock_wall', name: 'Rock Wall', imported: false }),
+    ])
+    await expect(tool(tools, 'search').run({ kind: 'brushes' })).rejects.toThrow(/kind must be/)
+
+    const result = await tool(tools, 'import').run({ id: 'rock_wall', kind: 'textures' }) as any
+    expect(result).toMatchObject({ graph: 'polyhaven_rock_wall', graphCreated: true })
+    expect(result.resources).toContainEqual({ name: 'polyhaven_rock_wall_diff', type: 'texture' })
+    expect(ctx.notify).toHaveBeenCalledWith('imported', result.imported)
+    expect(result.imported.graphCreated).toBeUndefined()
+
+    expect((await tool(tools, 'search').run({ kind: 'textures', query: 'wall' }) as any).assets[0].imported).toBe(true)
+    const listed = await tool(tools, 'imported').run({}) as any
+    expect(listed.imported).toEqual([
+      expect.objectContaining({
+        id: 'rock_wall',
+        kind: 'textures',
+        resolution: '1k',
+        graph: 'polyhaven_rock_wall',
+      }),
+    ])
   })
 })

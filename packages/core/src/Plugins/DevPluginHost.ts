@@ -4,6 +4,7 @@ import type { DevMiddleware, DevPlugin, DevPluginContext, PluginOptions, PluginT
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { PLUGIN_MESSAGE } from './devMessages.js'
 import { fromLocalhost, fromThisPage, readBody } from './devRequest.js'
 import { enabledPlugins, readConfig, updateConfig } from './ProjectConfig.js'
 import { DEV_PLUGINS_PATH, DEV_TOOLS_PATH, devPluginBase, pluginToolName } from './types.js'
@@ -13,6 +14,8 @@ export interface DevPluginHostOptions {
   clientRoot: string
   publicDir: string
   logger: { info(message: string): void, warn(message: string): void, error(message: string): void }
+  /** Send a Vite custom event to the open pages. Without it, `ctx.notify()` does nothing */
+  send?(event: string, data: unknown): void
   /** Imports a dev entry. Default: Node's `import()`, fresh when the file changed */
   importEntry?(entry: string): Promise<{ default?: unknown }>
 }
@@ -34,7 +37,16 @@ export function pluginDataDir(projectRoot: string, pkg: string): string {
   return join(projectRoot, '.mavonengine', 'plugins', ...pkg.split('/'))
 }
 
-function defaultImport(entry: string): Promise<{ default?: unknown }> {
+/**
+ * Where a plugin keeps the files it brought into the project, e.g. downloads it imported: `<data dir>/files`. Served at
+ * `/plugins/<package>/` in dev; the release ships the ones its `release()` names
+ */
+export function pluginFilesDir(projectRoot: string, pkg: string): string {
+  return join(pluginDataDir(projectRoot, pkg), 'files')
+}
+
+/** Import a dev entry, fresh when the file changed */
+export function defaultImport(entry: string): Promise<{ default?: unknown }> {
   let version = ''
   try {
     version = `?v=${statSync(entry).mtimeMs}`
@@ -207,45 +219,7 @@ export class DevPluginHost {
   }
 
   private context(pkg: string, plugin: DevPlugin): DevPluginContext {
-    const { projectRoot, clientRoot, publicDir, logger } = this.options
-    const prefix = `${plugin.name ?? pkg}: `
-
-    return {
-      package: pkg,
-      get options(): PluginOptions {
-        try {
-          return readConfig(projectRoot).plugins[pkg]?.options ?? {}
-        }
-        catch {
-          return {}
-        }
-      },
-      projectRoot,
-      clientRoot,
-      publicDir,
-      dataDir: pluginDataDir(projectRoot, pkg),
-      base: devPluginBase(pkg),
-      logger: {
-        info: message => logger.info(prefix + message),
-        warn: message => logger.warn(prefix + message),
-        error: message => logger.error(prefix + message),
-      },
-      updateOptions(change) {
-        return updateConfig(projectRoot, (config) => {
-          const entry = config.plugins[pkg]
-          if (!entry)
-            return false
-
-          const current = entry.options ?? {}
-          const next = structuredClone(current)
-          if (change(next) === false || JSON.stringify(next) === JSON.stringify(current))
-            return false
-
-          entry.options = next
-          return true
-        })
-      },
-    }
+    return devPluginContext(this.options, pkg, plugin)
   }
 
   /**
@@ -412,5 +386,52 @@ export class DevPluginHost {
       match.ctx.logger.error(`request ${req.method} ${req.url} failed: ${(err as Error).stack ?? err}`)
       reply(500, (err as Error).message)
     }
+  }
+}
+
+/** The context a dev entry gets, in the dev server or when the release is built */
+export function devPluginContext(options: Pick<DevPluginHostOptions, 'projectRoot' | 'clientRoot' | 'publicDir' | 'logger' | 'send'>, pkg: string, plugin: DevPlugin): DevPluginContext {
+  const { projectRoot, clientRoot, publicDir, logger, send } = options
+  const prefix = `${plugin.name ?? pkg}: `
+
+  return {
+    package: pkg,
+    get options(): PluginOptions {
+      try {
+        return readConfig(projectRoot).plugins[pkg]?.options ?? {}
+      }
+      catch {
+        return {}
+      }
+    },
+    projectRoot,
+    clientRoot,
+    publicDir,
+    dataDir: pluginDataDir(projectRoot, pkg),
+    filesDir: pluginFilesDir(projectRoot, pkg),
+    base: devPluginBase(pkg),
+    logger: {
+      info: message => logger.info(prefix + message),
+      warn: message => logger.warn(prefix + message),
+      error: message => logger.error(prefix + message),
+    },
+    notify(event, data) {
+      send?.(PLUGIN_MESSAGE, { package: pkg, event, data })
+    },
+    updateOptions(change) {
+      return updateConfig(projectRoot, (config) => {
+        const entry = config.plugins[pkg]
+        if (!entry)
+          return false
+
+        const current = entry.options ?? {}
+        const next = structuredClone(current)
+        if (change(next) === false || JSON.stringify(next) === JSON.stringify(current))
+          return false
+
+        entry.options = next
+        return true
+      })
+    },
   }
 }

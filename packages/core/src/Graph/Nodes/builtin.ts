@@ -476,6 +476,20 @@ export const BUILTIN_NODES: NodeDefinition[] = [
     },
   },
   {
+    type: 'texture.normalMap',
+    label: 'Normal Map',
+    category: 'Texture',
+    description: 'A tangent space normal map (OpenGL, green up) as the surface normal, for the Material Output\'s Normal',
+    kinds: MATERIAL,
+    inputs: {
+      color: { type: 'color', label: 'Map' },
+      strength: f(1, 'Strength'),
+    },
+    outputs: {
+      normal: { type: 'vec3' },
+    },
+  },
+  {
     type: 'noise.perlin3d',
     label: 'Perlin Noise',
     category: 'Noise',

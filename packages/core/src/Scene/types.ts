@@ -39,10 +39,37 @@ export interface SceneFog {
   density: number
 }
 
+/** An HDR map lighting the scene, and optionally seen around it */
+export interface SceneEnvironment {
+  /** Name of an `hdrTexture` resource */
+  resource: string
+  /** How bright its light is. Default 1 */
+  intensity?: number
+  /** Show it behind the scene, in place of the background color */
+  background?: boolean
+  /** How blurred the background is, 0 to 1. Default 0 */
+  blur?: number
+  /** Turn it around the vertical axis, in degrees. Default 0 */
+  rotation?: number
+  /**
+   * Tip it around the horizontal axis, in degrees, before it is turned: the horizon tilts, and turning spins the tilted
+   * map around. Default 0
+   */
+  tilt?: number
+  /**
+   * Let the world's sun light stand in for the map's sun: shining from its brightest spot, with its color and light,
+   * so it casts shadows, which an environment map doesn't. Turned with the map. Default off
+   */
+  sun?: boolean
+  /** How strong that light is, 1 being as bright as the sun in the map. Default 1 */
+  sunIntensity?: number
+}
+
 export interface SceneSettings {
   /** CSS color of the background */
   background?: string
   fog?: SceneFog
+  environment?: SceneEnvironment
   [key: string]: unknown
 }
 

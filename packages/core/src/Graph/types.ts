@@ -103,6 +103,10 @@ export interface GraphParameter {
   name: string
   type: PinType
   default: GraphValue
+  /** For a float: the lowest value it takes, in the editor and when the material is compiled */
+  min?: number
+  /** For a float: the highest value it takes */
+  max?: number
 }
 
 export interface GraphData {
@@ -179,7 +183,15 @@ export function parseGraphData(value: unknown, fallbackName = 'untitled'): Graph
   const parameters = (raw.parameters ?? []).map((parameter, index): GraphParameter => {
     if (!parameter || typeof parameter.name !== 'string' || !parameter.name || typeof parameter.type !== 'string')
       throw new Error(`Graph parameter ${index} needs a "name" and a "type"`)
-    return { name: parameter.name, type: parameter.type, default: parameter.default ?? 0 }
+    const range = Object.fromEntries((['min', 'max'] as const)
+      .filter(key => typeof parameter[key] === 'number' && Number.isFinite(parameter[key]))
+      .map(key => [key, parameter[key]]))
+    return {
+      name: parameter.name,
+      type: parameter.type,
+      default: parameter.default ?? 0,
+      ...range,
+    }
   })
 
   return {

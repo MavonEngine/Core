@@ -185,6 +185,85 @@ describe('build', () => {
     expect(JSON.parse(readFileSync(join(outDir, 'scenes', 'main.json'), 'utf8')).name).toBe('main')
   })
 
+  it('ships the files plugins imported that the scenes use, fetched again by release() when missing', async () => {
+    installPlugin(root, 'quarry', {
+      target: 'client',
+      client: './client.js',
+      dev: './dev.js',
+    }, {
+      'client.js': 'export default { name: "Quarry" }',
+      // Imports granite and marble; only granite is used. marble.txt is on disk, granite.txt is fetched again
+      'dev.js': `import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+export default {
+  release(ctx) {
+    const files = []
+    for (const name of ['granite', 'marble']) {
+      if (!ctx.usesResource('quarry_' + name))
+        continue
+      const file = join(ctx.filesDir, name + '.txt')
+      if (!existsSync(file)) {
+        mkdirSync(ctx.filesDir, { recursive: true })
+        writeFileSync(file, 'fetched ' + name)
+      }
+      files.push(name + '.txt')
+    }
+    files.push('missing.txt')
+    return files
+  },
+}
+`,
+    })
+    writeConfig(root, {
+      plugins: { quarry: {} },
+    })
+    writeFile(join(root, '.mavonengine', 'plugins', 'quarry', 'files', 'marble.txt'), 'marble')
+    // The scene names the graph, the graph samples the texture
+    writeFile(join(root, 'scenes', 'main.json'), JSON.stringify({
+      version: 1,
+      name: 'main',
+      objects: [
+        {
+          id: 'floor',
+          type: 'Primitive:Plane',
+          props: { materialGraph: 'stone' },
+        },
+      ],
+    }))
+    writeFile(join(root, 'graphs', 'stone.graph.json'), JSON.stringify({
+      version: 1,
+      kind: 'material',
+      name: 'stone',
+      nodes: [
+        {
+          id: 't',
+          type: 'texture.sample',
+          values: { texture: 'quarry_granite' },
+        },
+      ],
+      edges: [],
+      parameters: [],
+    }))
+
+    const outDir = join(root, 'client', 'dist')
+    await build({
+      root: join(root, 'client'),
+      logLevel: 'silent',
+      configFile: false,
+      plugins: [
+        mavonEnginePlugins(),
+      ],
+      build: { outDir, minify: false },
+    })
+
+    expect(readFileSync(join(outDir, 'plugins', 'quarry', 'granite.txt'), 'utf8')).toBe('fetched granite')
+    expect(existsSync(join(outDir, 'plugins', 'quarry', 'marble.txt'))).toBe(false)
+    expect(existsSync(join(outDir, 'plugins', 'quarry', 'missing.txt'))).toBe(false)
+    // The game is told which ones shipped, to skip the rest
+    const js = readdirSync(join(outDir, 'assets')).filter(f => f.endsWith('.js')).map(f => readFileSync(join(outDir, 'assets', f), 'utf8')).join('\n')
+    expect(js).toContain('"granite.txt"')
+  })
+
   it('ships the graph files', async () => {
     writeFile(join(root, 'graphs', 'lava.graph.json'), '{"version":1,"kind":"material","name":"lava","nodes":[],"edges":[],"parameters":[]}')
     const outDir = join(root, 'client', 'dist')
@@ -255,6 +334,15 @@ describe('dev server', () => {
     expect(tree.status).toBe(200)
     expect(await tree.text()).toBe('tree')
     expect(await rock.text()).toBe('rock')
+  })
+
+  it('serves the files a plugin imported into the project from its files directory', async () => {
+    writeFile(join(root, '.mavonengine', 'plugins', 'forest', 'files', 'imported', 'pine.txt'), 'pine')
+    const res = await fetch(`${base}/plugins/forest/imported/pine.txt`)
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('pine')
+    // Its own assets come first
+    expect(await (await fetch(`${base}/plugins/forest/tree.txt`)).text()).toBe('tree')
   })
 
   it('does not serve files outside the assets directory', async () => {

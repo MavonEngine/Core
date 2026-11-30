@@ -39,7 +39,40 @@ function fakeScene() {
   }
 }
 
+const hdri: ImportedAsset = {
+  id: 'sky',
+  kind: 'hdris',
+  name: 'Sky',
+  resolution: '1k',
+  files: { hdr: '/polyhaven/sky/sky_1k.hdr' },
+}
+
 describe('placeDropped', () => {
+  it('lights the scene with an HDRI, keeping how the last one was set', () => {
+    const scene = {
+      ...fakeScene(),
+      settings: {
+        environment: { resource: 'old', intensity: 0.4, background: false },
+      },
+      setSettings: vi.fn(),
+    }
+    const message = placeDropped({ activeScene: scene } as unknown as Game, hdri, {})
+    expect(scene.setSettings).toHaveBeenCalledWith({
+      environment: { resource: 'polyhaven_sky', intensity: 0.4, background: false },
+    })
+    expect(message).toBe('Lit the scene with Sky')
+
+    const fresh = {
+      ...fakeScene(),
+      settings: {},
+      setSettings: vi.fn(),
+    }
+    placeDropped({ activeScene: fresh } as unknown as Game, hdri, {})
+    expect(fresh.setSettings).toHaveBeenCalledWith({
+      environment: { resource: 'polyhaven_sky', intensity: 1, background: true },
+    })
+  })
+
   it('places a model where it landed on the ground', () => {
     const scene = fakeScene()
     const message = placeDropped({ activeScene: scene } as unknown as Game, model, {

@@ -1,3 +1,4 @@
+import { EquirectangularReflectionMapping, Texture } from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import Resources from '../../src/Utils/Resources'
 
@@ -89,5 +90,23 @@ describe('resources.add', () => {
     await expect(res.add([
       { name: 'rock_diff', type: 'texture', path: '/rock/diff.jpg' },
     ])).rejects.toThrow('Could not load rock_diff: could not load /rock/diff.jpg: missing, or not a texture')
+  })
+})
+
+describe('hdrTexture', () => {
+  it('loads .hdr and .exr with their loaders, ready to wrap around the scene', async () => {
+    const res = resources()
+    res.loaders.hdrLoader.loadAsync = vi.fn(async () => new Texture()) as any
+    res.loaders.exrLoader.loadAsync = vi.fn(async () => new Texture()) as any
+
+    await res.add([
+      { name: 'sky', type: 'hdrTexture', path: '/polyhaven/sky/sky_1k.hdr' },
+      { name: 'evening', type: 'hdrTexture', path: '/ambientcg/Evening/Evening_1K_HDR.exr' },
+    ])
+
+    expect(res.loaders.hdrLoader.loadAsync).toHaveBeenCalledWith('/polyhaven/sky/sky_1k.hdr')
+    expect(res.loaders.exrLoader.loadAsync).toHaveBeenCalledWith('/ambientcg/Evening/Evening_1K_HDR.exr')
+    for (const name of ['sky', 'evening'])
+      expect((res.items[name] as Texture).mapping).toBe(EquirectangularReflectionMapping)
   })
 })

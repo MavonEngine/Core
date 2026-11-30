@@ -16,9 +16,9 @@ export const API_BASE = 'https://api.polyhaven.com'
 /** The only host files are downloaded from: URLs come from the API's answers, so anything else is turned away */
 export const DOWNLOAD_HOSTS = ['dl.polyhaven.org']
 
-/** The kinds the panel browses and imports. Poly Haven's HDRIs need an HDR loader the engine doesn't have yet */
-export type AssetKind = 'textures' | 'models'
-export const ASSET_KINDS: AssetKind[] = ['textures', 'models']
+/** The kinds the panel browses and imports */
+export type AssetKind = 'textures' | 'models' | 'hdris'
+export const ASSET_KINDS: AssetKind[] = ['textures', 'models', 'hdris']
 
 export const RESOLUTIONS = ['1k', '2k', '4k', '8k'] as const
 export type Resolution = typeof RESOLUTIONS[number]
@@ -58,8 +58,11 @@ export interface ImportedAsset {
   kind: AssetKind
   name: string
   resolution: Resolution
-  /** URL path of each file the game loads: one per map for a texture, the .gltf for a model */
-  files: Partial<Record<TextureMap | 'gltf', string>>
+  /**
+   * Each file the game loads, relative to the plugin's files directory: one per map for a texture, the .gltf for a
+   * model, the .hdr for an HDRI. Imports from before that are URL paths into the public directory, starting with /
+   */
+  files: Partial<Record<TextureMap | 'gltf' | 'hdr', string>>
   /** The material graph made for a texture */
   graph?: string
 }
@@ -94,26 +97,43 @@ export function modelResource(id: string): string {
   return `polyhaven_${id}`
 }
 
+/** Resource name of an HDRI: what the scene's environment picks */
+export function hdriResource(id: string): string {
+  return `polyhaven_${id}`
+}
+
 /** Name of the material graph made for a texture */
 export function graphName(id: string): string {
   return `polyhaven_${id}`
 }
 
-/** Directory in the client's public directory an asset's files go to, and the URL path they are served at */
-export function publicPath(id: string): string {
-  return `polyhaven/${id}`
-}
-
-/** The resources the game loads for the imports */
-export function importedResources(imported: ImportedAsset[]): Asset[] {
+/**
+ * The resources the game loads for the imports. `url` turns a path in the files directory into the URL it is served
+ * at, `ctx.assetUrl`; paths from before, starting with /, are URLs already
+ */
+export function importedResources(imported: ImportedAsset[], url: (path: string) => string): Asset[] {
+  const at = (path: string) => path.startsWith('/')
+    ? path
+    : url(path)
   return imported.flatMap((entry): Asset[] => {
+    if (entry.kind === 'hdris') {
+      return entry.files.hdr
+        ? [
+            {
+              name: hdriResource(entry.id),
+              type: 'hdrTexture',
+              path: at(entry.files.hdr),
+            },
+          ]
+        : []
+    }
     if (entry.kind === 'models') {
       return entry.files.gltf
         ? [
             {
               name: modelResource(entry.id),
               type: 'gltfModel',
-              path: entry.files.gltf,
+              path: at(entry.files.gltf),
             },
           ]
         : []
@@ -123,15 +143,12 @@ export function importedResources(imported: ImportedAsset[]): Asset[] {
           {
             name: textureResource(entry.id, map),
             type: 'texture' as const,
-            path: entry.files[map]!,
+            path: at(entry.files[map]!),
           },
         ]
       : [])
   })
 }
-
-/** The type of the Normal Map node this plugin registers, as graph files name it */
-export const NORMAL_MAP_NODE = `${PACKAGE}:normalMap`
 
 /**
  * A material graph for an imported texture: its maps sampled with tiled UVs, base color into the color, ambient
@@ -225,7 +242,7 @@ export function textureGraph(id: string, maps: TextureMap[]): GraphData {
   if (has.has('nor')) {
     nodes.push(sample('nor', 360), {
       id: 'normalMap_1',
-      type: NORMAL_MAP_NODE,
+      type: 'texture.normalMap',
       position: [640, 360],
     })
     uvInto('nor_1')
@@ -302,7 +319,13 @@ export function textureGraph(id: string, maps: TextureMap[]): GraphData {
         to: { node: 'output', port: 'positionOffset' },
       },
     )
-    parameters.push({ name: 'displacement', type: 'float', default: 0 })
+    parameters.push({
+      name: 'displacement',
+      type: 'float',
+      default: 0,
+      min: 0,
+      max: 1,
+    })
   }
 
   return {
@@ -318,4 +341,15 @@ export function textureGraph(id: string, maps: TextureMap[]): GraphData {
 /** Poly Haven's thumbnail of an asset, which the dev entry fetches once and keeps */
 export function thumbnailUrl(id: string): string {
   return `https://cdn.polyhaven.com/asset_img/thumbs/${id}.png?width=256&height=256`
+}
+
+/** Whether `asset` matches every word of `query` in its name, id, tags or categories */
+export function matches(asset: PolyHavenAsset, query: string): boolean {
+  const haystack = [
+    asset.name,
+    asset.id,
+    ...asset.tags,
+    ...asset.categories,
+  ].join(' ').toLowerCase()
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every(word => haystack.includes(word))
 }

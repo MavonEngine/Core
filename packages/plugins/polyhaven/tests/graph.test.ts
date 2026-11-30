@@ -1,17 +1,12 @@
 import { compileMaterialGraph } from '@mavonengine/core/Graph/Material/compileMaterialGraph'
-import { registerTslNode } from '@mavonengine/core/Graph/Material/tslNodes'
-import { registerNode } from '@mavonengine/core/Graph/NodeRegistry'
 import { registerBuiltinNodes } from '@mavonengine/core/Graph/Nodes/builtin'
 import { analyzeGraph } from '@mavonengine/core/Graph/validate'
 import { Texture } from 'three'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { normalMapNode, normalMapTsl } from '../src/nodes'
-import { importedAssets, importedResources, NORMAL_MAP_NODE, PACKAGE, textureGraph, textureResource } from '../src/shared'
+import { importedAssets, importedResources, textureGraph, textureResource } from '../src/shared'
 
 beforeAll(() => {
   registerBuiltinNodes()
-  registerNode({ ...normalMapNode, type: NORMAL_MAP_NODE, plugin: PACKAGE })
-  registerTslNode(NORMAL_MAP_NODE, normalMapTsl)
 })
 
 describe('textureGraph', () => {
@@ -29,7 +24,13 @@ describe('textureGraph', () => {
     expect(graph.nodes.find(node => node.id === 'diff_1')?.values?.texture).toBe(textureResource('rock_wall', 'diff'))
     expect(graph.parameters).toEqual([
       { name: 'tiling', type: 'float', default: 1 },
-      { name: 'displacement', type: 'float', default: 0 },
+      {
+        name: 'displacement',
+        type: 'float',
+        default: 0,
+        min: 0,
+        max: 1,
+      },
     ])
   })
 
@@ -60,7 +61,7 @@ describe('textureGraph', () => {
 })
 
 describe('imported assets', () => {
-  it('become the game\'s resources', () => {
+  it('become the game\'s resources, at the plugin\'s asset URL or, from before, in the public directory', () => {
     const imported = importedAssets({
       imported: [
         {
@@ -75,7 +76,14 @@ describe('imported assets', () => {
           kind: 'models',
           name: 'Crate',
           resolution: '2k',
-          files: { gltf: '/polyhaven/crate/crate_2k.gltf' },
+          files: { gltf: 'crate/crate_2k.gltf' },
+        },
+        {
+          id: 'sky',
+          kind: 'hdris',
+          name: 'Sky',
+          resolution: '1k',
+          files: { hdr: 'sky/sky_1k.hdr' },
         },
         {
           id: '../evil',
@@ -87,10 +95,11 @@ describe('imported assets', () => {
         'nonsense',
       ],
     })
-    expect(importedResources(imported)).toEqual([
+    expect(importedResources(imported, path => `/plugins/@mavonengine/polyhaven/${path}`)).toEqual([
       { name: 'polyhaven_rock_wall_diff', type: 'texture', path: '/polyhaven/rock_wall/d.jpg' },
       { name: 'polyhaven_rock_wall_nor', type: 'texture', path: '/polyhaven/rock_wall/n.jpg' },
-      { name: 'polyhaven_crate', type: 'gltfModel', path: '/polyhaven/crate/crate_2k.gltf' },
+      { name: 'polyhaven_crate', type: 'gltfModel', path: '/plugins/@mavonengine/polyhaven/crate/crate_2k.gltf' },
+      { name: 'polyhaven_sky', type: 'hdrTexture', path: '/plugins/@mavonengine/polyhaven/sky/sky_1k.hdr' },
     ])
   })
 })

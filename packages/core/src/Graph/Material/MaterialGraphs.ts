@@ -101,7 +101,11 @@ export class MaterialGraphLibrary {
       : undefined
   }
 
-  private compile(graph: GraphData): CompiledMaterial {
+  /**
+   * A material of `graph` of its own, with the game's textures, used by no mesh: for a preview that changes its
+   * parameters without changing the scene. Dispose its material when done with it. Throws when it doesn't compile
+   */
+  compile(graph: GraphData): CompiledMaterial {
     return compileMaterialGraph(graph, {
       textures: name => this.texture(name),
     })
