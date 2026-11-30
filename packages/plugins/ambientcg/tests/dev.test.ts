@@ -94,7 +94,7 @@ function setup({ pageSize, redirectTo }: { pageSize?: number, redirectTo?: strin
   let options: Record<string, unknown> = {}
   const ctx: AmbientCgContext = {
     projectRoot: root,
-    publicDir: join(root, 'client', 'public'),
+    filesDir: join(root, '.mavonengine', 'plugins', '@mavonengine', 'ambientcg', 'files'),
     dataDir: join(root, '.mavonengine', 'plugins', '@mavonengine', 'ambientcg'),
     get options() {
       return options
@@ -256,14 +256,14 @@ describe('importing', () => {
       graph: 'ambientcg_Concrete049',
       graphCreated: true,
       files: {
-        color: '/ambientcg/Concrete049/Concrete049_2K-JPG_Color.jpg',
-        normal: '/ambientcg/Concrete049/Concrete049_2K-JPG_NormalGL.jpg',
-        roughness: '/ambientcg/Concrete049/Concrete049_2K-JPG_Roughness.jpg',
-        ao: '/ambientcg/Concrete049/Concrete049_2K-JPG_AmbientOcclusion.jpg',
-        displacement: '/ambientcg/Concrete049/Concrete049_2K-JPG_Displacement.jpg',
+        color: 'Concrete049/Concrete049_2K-JPG_Color.jpg',
+        normal: 'Concrete049/Concrete049_2K-JPG_NormalGL.jpg',
+        roughness: 'Concrete049/Concrete049_2K-JPG_Roughness.jpg',
+        ao: 'Concrete049/Concrete049_2K-JPG_AmbientOcclusion.jpg',
+        displacement: 'Concrete049/Concrete049_2K-JPG_Displacement.jpg',
       },
     })
-    const dir = join(ctx.publicDir, 'ambientcg', 'Concrete049')
+    const dir = join(ctx.filesDir, 'Concrete049')
     expect(readFileSync(join(dir, 'Concrete049_2K-JPG_Color.jpg'), 'utf8')).toBe('color 2K-JPG')
     // Only the maps: not the DirectX normal map, the .blend or the preview
     expect(readdirSync(dir).sort()).toHaveLength(5)
@@ -283,7 +283,7 @@ describe('importing', () => {
     const { ambientCg } = setup()
     const imported = await ambientCg.import('Metal064', 'materials', '8K')
     expect(imported.resolution).toBe('1K')
-    expect(imported.files.metalness).toBe('/ambientcg/Metal064/Metal064_1K-JPG_Metalness.jpg')
+    expect(imported.files.metalness).toBe('Metal064/Metal064_1K-JPG_Metalness.jpg')
   })
 
   it('again keeps an edited graph, replaces the files and downloads nothing it has', async () => {
@@ -295,8 +295,8 @@ describe('importing', () => {
     const again = await ambientCg.import('Concrete049', 'materials', '1K')
     expect(again.graphCreated).toBe(false)
     expect(readFileSync(graphFile, 'utf8')).toBe('{"edited":true}')
-    expect(existsSync(join(ctx.publicDir, 'ambientcg/Concrete049/Concrete049_2K-JPG_Color.jpg'))).toBe(false)
-    expect(existsSync(join(ctx.publicDir, 'ambientcg/Concrete049/Concrete049_1K-JPG_Color.jpg'))).toBe(true)
+    expect(existsSync(join(ctx.filesDir, 'Concrete049/Concrete049_2K-JPG_Color.jpg'))).toBe(false)
+    expect(existsSync(join(ctx.filesDir, 'Concrete049/Concrete049_1K-JPG_Color.jpg'))).toBe(true)
     expect(calls(fetchMock, '/get?')).toBe(2)
 
     // Both resolutions are cached now: nothing is downloaded
@@ -317,7 +317,7 @@ describe('importing', () => {
   it('refuses a redirect away from ambientCG\'s hosts', async () => {
     const { ctx, ambientCg } = setup({ redirectTo: 'https://example.com/evil.zip' })
     await expect(ambientCg.import('Metal064', 'materials', '1K')).rejects.toThrow(/files only come from/)
-    expect(existsSync(join(ctx.publicDir, 'ambientcg'))).toBe(false)
+    expect(existsSync(ctx.filesDir)).toBe(false)
   })
 
   it('keeps files inside the asset\'s directory, and needs a color map', async () => {
@@ -335,11 +335,11 @@ describe('importing', () => {
       id: 'EveningSky049',
       kind: 'hdris',
       resolution: '2K',
-      files: { hdr: '/ambientcg/EveningSky049/EveningSky049_2K_HDR.exr' },
+      files: { hdr: 'EveningSky049/EveningSky049_2K_HDR.exr' },
     })
     expect(imported.graph).toBeUndefined()
-    expect(readdirSync(join(ctx.publicDir, 'ambientcg', 'EveningSky049'))).toEqual(['EveningSky049_2K_HDR.exr'])
-    expect(readFileSync(join(ctx.publicDir, 'ambientcg/EveningSky049/EveningSky049_2K_HDR.exr'), 'utf8')).toBe('exr 2K')
+    expect(readdirSync(join(ctx.filesDir, 'EveningSky049'))).toEqual(['EveningSky049_2K_HDR.exr'])
+    expect(readFileSync(join(ctx.filesDir, 'EveningSky049/EveningSky049_2K_HDR.exr'), 'utf8')).toBe('exr 2K')
     expect(existsSync(join(root, 'graphs'))).toBe(false)
     expect(options().imported).toHaveLength(1)
   })
@@ -352,5 +352,53 @@ describe('importing', () => {
     await expect(ambientCg.import('Metal064', 'models' as 'materials', '1K')).rejects.toMatchObject({ status: 400 })
     // A material asked for as an HDRI
     await expect(ambientCg.import('Metal064', 'hdris', '1K')).rejects.toMatchObject({ status: 404 })
+  })
+})
+
+describe('the release', () => {
+  it('ships the files of the imports the scenes use, fetching again those that are missing', async () => {
+    const { ctx, fetchMock, ambientCg } = setup()
+    await ambientCg.import('Concrete049', 'materials', '1K')
+    await ambientCg.import('Metal064', 'materials', '1K')
+    await ambientCg.import('EveningSky049', 'hdris', '1K')
+    // A fresh clone: the files directory and the cache aren't committed
+    rmSync(join(ctx.dataDir), { recursive: true, force: true })
+    const downloads = calls(fetchMock, '/get?')
+
+    const used = new Set(['ambientcg_Concrete049_color', 'ambientcg_EveningSky049'])
+    const shipped = await ambientCg.release(name => used.has(name))
+
+    expect(shipped.sort()).toEqual([
+      'Concrete049/Concrete049_1K-JPG_AmbientOcclusion.jpg',
+      'Concrete049/Concrete049_1K-JPG_Color.jpg',
+      'Concrete049/Concrete049_1K-JPG_Displacement.jpg',
+      'Concrete049/Concrete049_1K-JPG_NormalGL.jpg',
+      'Concrete049/Concrete049_1K-JPG_Roughness.jpg',
+      'EveningSky049/EveningSky049_1K_HDR.exr',
+    ])
+    for (const path of shipped)
+      expect(existsSync(join(ctx.filesDir, path)), path).toBe(true)
+    // Metal064, which nothing uses, isn't fetched
+    expect(existsSync(join(ctx.filesDir, 'Metal064'))).toBe(false)
+    expect(calls(fetchMock, '/get?')).toBe(downloads + 2)
+
+    await ambientCg.release(name => used.has(name))
+    expect(calls(fetchMock, '/get?')).toBe(downloads + 2)
+  })
+
+  it('leaves imports from the public directory to the build', async () => {
+    const { ctx, ambientCg } = setup()
+    ctx.updateOptions((options) => {
+      options.imported = [
+        {
+          id: 'Old001',
+          kind: 'materials',
+          name: 'Old',
+          resolution: '1K',
+          files: { color: '/ambientcg/Old001/c.jpg' },
+        },
+      ]
+    })
+    expect(await ambientCg.release(() => true)).toEqual([])
   })
 })

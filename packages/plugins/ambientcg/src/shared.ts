@@ -79,7 +79,10 @@ export interface ImportedAsset {
   kind: AssetKind
   name: string
   resolution: Resolution
-  /** URL path of each file the game loads: one per map for a material, the .exr for an HDRI */
+  /**
+   * Each file the game loads, relative to the plugin's files directory: one per map for a material, the .exr for an
+   * HDRI. Imports from before that are URL paths into the public directory, starting with /
+   */
   files: Partial<Record<MaterialMap | 'hdr', string>>
   /** The material graph made for a material */
   graph?: string
@@ -125,13 +128,14 @@ export function graphName(id: string): string {
   return `ambientcg_${id}`
 }
 
-/** Directory in the client's public directory an asset's files go to, and the URL path they are served at */
-export function publicPath(id: string): string {
-  return `ambientcg/${id}`
-}
-
-/** The resources the game loads for the imports */
-export function importedResources(imported: ImportedAsset[]): Asset[] {
+/**
+ * The resources the game loads for the imports. `url` turns a path in the files directory into the URL it is served
+ * at, `ctx.assetUrl`; paths from before, starting with /, are URLs already
+ */
+export function importedResources(imported: ImportedAsset[], url: (path: string) => string): Asset[] {
+  const at = (path: string) => path.startsWith('/')
+    ? path
+    : url(path)
   return imported.flatMap((entry): Asset[] => {
     if (entry.kind === 'hdris') {
       return entry.files.hdr
@@ -139,7 +143,7 @@ export function importedResources(imported: ImportedAsset[]): Asset[] {
             {
               name: hdriResource(entry.id),
               type: 'hdrTexture',
-              path: entry.files.hdr,
+              path: at(entry.files.hdr),
             },
           ]
         : []
@@ -149,7 +153,7 @@ export function importedResources(imported: ImportedAsset[]): Asset[] {
           {
             name: textureResource(entry.id, map),
             type: 'texture' as const,
-            path: entry.files[map]!,
+            path: at(entry.files[map]!),
           },
         ]
       : [])

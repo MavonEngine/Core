@@ -7,7 +7,6 @@ import { RepeatWrapping, SRGBColorSpace, Texture } from 'three'
 import { dropHandler } from './drop'
 import { mountPanel } from './panel'
 import { openPreview } from './preview'
-import { waitUntilServed } from './served'
 import { hdriResource, importedAssets, importedResources, MATERIAL_MAPS, PACKAGE, SRGB_MAPS, textureResource } from './shared'
 
 /** Textures already set up for tiling and color, so it happens once each */
@@ -37,7 +36,7 @@ export default defineClientPlugin({
   name: 'ambientCG',
 
   // What earlier imports put in the public directory, loaded with the game, in dev and in a release
-  assets: ctx => importedResources(importedAssets(ctx.options)),
+  assets: ctx => importedResources(importedAssets(ctx.options), path => ctx.assetUrl(path)),
 
   setup(ctx) {
     const imported = importedAssets(ctx.options)
@@ -88,8 +87,7 @@ export default defineClientPlugin({
           if (index >= 0)
             imported.splice(index, 1)
           imported.push(entry)
-          await waitUntilServed(Object.values(entry.files))
-          await ctx.game.resources.add(importedResources([entry]))
+          await ctx.game.resources.add(importedResources([entry], path => ctx.assetUrl(path)))
           prepareTextures(ctx.game, [entry])
           // The new graph, for the material graph pickers and the Graphs view
           await materialGraphs.refreshList()

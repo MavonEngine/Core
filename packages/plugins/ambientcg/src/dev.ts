@@ -18,9 +18,9 @@ import {
   graphName,
   ID_RE,
   importedAssets,
+  importedResources,
   MATERIAL_MAPS,
   materialGraph,
-  publicPath,
   RESOLUTIONS,
   thumbnailUrl,
   USER_AGENT,
@@ -30,8 +30,8 @@ import { readZipEntry, zipEntries } from './unzip'
 /*
  * The plugin's dev entry, in the client's Vite dev server. The editor's panel only ever talks to this, never to
  * ambientCG: it fetches the material list, thumbnails and downloads once and keeps them in
- * `.mavonengine/plugins/<package>/`, and on import copies the maps into the client's public directory, where they
- * become part of the game.
+ * `.mavonengine/plugins/<package>/`, and on import copies the maps into its files directory (`files/` there, not
+ * committed), which the dev server serves at `/plugins/<package>/`. The release fetches again those the scenes use.
  */
 
 /** How long the material list and download lists are used before asking ambientCG again */
@@ -72,7 +72,7 @@ export class HttpError extends Error {
 }
 
 /** The part of the dev context this uses, so tests can make one */
-export type AmbientCgContext = Pick<DevPluginContext, 'dataDir' | 'publicDir' | 'projectRoot' | 'options' | 'logger' | 'updateOptions'>
+export type AmbientCgContext = Pick<DevPluginContext, 'dataDir' | 'filesDir' | 'projectRoot' | 'options' | 'logger' | 'updateOptions'>
 
 function writeAtomic(file: string, data: string | Uint8Array) {
   mkdirSync(dirname(file), { recursive: true })
@@ -310,9 +310,9 @@ export class AmbientCg {
   }
 
   /**
-   * Import an asset: download it at `resolution` (or the closest smaller one it has), put its files in the public
-   * directory, make a material graph for a material, and record it in the options. Importing again replaces the files
-   * but keeps a graph that is already there, which may have been edited.
+   * Import an asset: download it at `resolution` (or the closest smaller one it has), put its files in the plugin's
+   * files directory, make a material graph for a material, and record it in the options. Importing again replaces the
+   * files but keeps a graph that is already there, which may have been edited.
    */
   async import(id: string, kind: AssetKind, wanted: Resolution): Promise<ImportedAsset & { graphCreated?: boolean }> {
     if (!ID_RE.test(id))
@@ -326,6 +326,55 @@ export class AmbientCg {
     if (!listed)
       throw new HttpError(404, `ambientCG has no ${kind.slice(0, -1)} ${id}`)
 
+    const entry = await this.fetchFiles(id, kind, wanted, listed.name)
+
+    let graphCreated = false
+    if (kind === 'materials') {
+      entry.graph = graphName(id)
+      const file = join(this.ctx.projectRoot, 'graphs', `${entry.graph}.graph.json`)
+      if (!existsSync(file)) {
+        writeAtomic(file, `${JSON.stringify(materialGraph(id, Object.keys(entry.files) as MaterialMap[]), null, 2)}\n`)
+        graphCreated = true
+      }
+    }
+
+    this.ctx.updateOptions((options) => {
+      options.imported = [
+        ...importedAssets(options).filter(existing => existing.id !== id),
+        entry,
+      ]
+    })
+    this.ctx.logger.info(`ambientCG: imported ${id} at ${entry.resolution}`)
+    return { ...entry, graphCreated }
+  }
+
+  /**
+   * The files the release needs: those of the imports a scene uses, fetched again when they aren't here (they aren't
+   * committed). Paths relative to the files directory
+   */
+  async release(usesResource: (name: string) => boolean): Promise<string[]> {
+    const shipped: string[] = []
+    for (const entry of importedAssets(this.ctx.options)) {
+      const paths = Object.values(entry.files)
+      // Imported before files moved out of the public directory: the build copies those anyway
+      if (paths.some(path => path.startsWith('/')))
+        continue
+      if (!importedResources([entry], path => path).some(resource => usesResource(resource.name)))
+        continue
+      const present = () => paths.every(path => existsSync(join(this.ctx.filesDir, path)))
+      if (!present()) {
+        this.ctx.logger.info(`ambientCG: fetching ${entry.kind.slice(0, -1)} ${entry.id} at ${entry.resolution} for the release`)
+        await this.fetchFiles(entry.id, entry.kind, entry.resolution, entry.name)
+        if (!present())
+          throw new Error(`${entry.id} doesn't have the files it was imported with any more: import it again`)
+      }
+      shipped.push(...paths)
+    }
+    return shipped
+  }
+
+  /** Download an asset at `wanted` or the closest smaller resolution, into `<files>/<id>/`, replacing what was there */
+  private async fetchFiles(id: string, kind: AssetKind, wanted: Resolution, name: string): Promise<ImportedAsset> {
     // A material's JPG maps, an HDRI's .exr
     const attributeOf = (resolution: Resolution) => kind === 'materials'
       ? `${resolution}-JPG`
@@ -344,38 +393,21 @@ export class AmbientCg {
     const entry: ImportedAsset = {
       id,
       kind,
-      name: listed.name,
+      name,
       resolution,
       files: {},
     }
 
     // Replace what an earlier import of it put there: this directory is the plugin's own
-    const dir = resolveInside(this.ctx.publicDir, publicPath(id))!
+    const dir = resolveInside(this.ctx.filesDir, id)!
     rmSync(dir, { recursive: true, force: true })
     mkdirSync(dir, { recursive: true })
-    for (const [key, name] of Object.entries(maps)) {
-      copyFileSync(join(cached, name), join(dir, name))
-      entry.files[key as MaterialMap | 'hdr'] = `/${publicPath(id)}/${name}`
+    for (const [key, file] of Object.entries(maps)) {
+      copyFileSync(join(cached, file), join(dir, file))
+      // Relative to the files directory, served at the plugin's asset URL
+      entry.files[key as MaterialMap | 'hdr'] = `${id}/${file}`
     }
-
-    let graphCreated = false
-    if (kind === 'materials') {
-      entry.graph = graphName(id)
-      const file = join(this.ctx.projectRoot, 'graphs', `${entry.graph}.graph.json`)
-      if (!existsSync(file)) {
-        writeAtomic(file, `${JSON.stringify(materialGraph(id, Object.keys(entry.files) as MaterialMap[]), null, 2)}\n`)
-        graphCreated = true
-      }
-    }
-
-    this.ctx.updateOptions((options) => {
-      options.imported = [
-        ...importedAssets(options).filter(existing => existing.id !== id),
-        entry,
-      ]
-    })
-    this.ctx.logger.info(`ambientCG: imported ${id} at ${resolution} into ${publicPath(id)}/`)
-    return { ...entry, graphCreated }
+    return entry
   }
 }
 
@@ -435,4 +467,5 @@ export function ambientCgMiddleware(ctx: AmbientCgContext, ambientCg = new Ambie
 export default defineDevPlugin({
   name: 'ambientCG',
   middleware: ctx => ambientCgMiddleware(ctx),
+  release: ctx => new AmbientCg(ctx).release(ctx.usesResource),
 })

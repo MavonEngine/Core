@@ -18,7 +18,7 @@ The editor gets an **ambientCG** tab in the bottom dock. Pick Materials or HDRIs
 
 ### Materials
 
-An import takes the maps the material has out of ambientCG's JPG download and puts them in `client/public/ambientcg/<id>/`:
+An import takes the maps the material has out of ambientCG's JPG download and puts them in the project's `.mavonengine/` (see [Files and the release](#files-and-the-release)):
 
 | Map | File | Resource |
 | --- | --- | --- |
@@ -50,11 +50,19 @@ To use it, pick `ambientcg_<id>` as a primitive's material graph. Change the `ti
 
 ### HDRIs
 
-An import takes the `.exr` out of ambientCG's download and puts it in `client/public/ambientcg/<id>/`. The tonemapped JPG, `.blend`, `.usdc` and `.tres` files are left out. It loads as the `hdrTexture` resource `ambientcg_<id>`. Dropping it on the viewport makes it the scene's environment, or you can pick it under **environment** in the Scene panel's Settings. The environment lights the scene and can show behind it, with intensity, rotation and blur. A 1K HDRI is enough for lighting. Use 4K or more for it to look good as the background.
+An import takes the `.exr` out of ambientCG's download and puts it in the project's `.mavonengine/`. The tonemapped JPG, `.blend`, `.usdc` and `.tres` files are left out. It loads as the `hdrTexture` resource `ambientcg_<id>`. Dropping it on the viewport makes it the scene's environment, or you can pick it under **environment** in the Scene panel's Settings. The environment lights the scene and can show behind it, with intensity, rotation and blur. A 1K HDRI is enough for lighting. Use 4K or more for it to look good as the background.
 
 ## Imports
 
-Imports load into the open editor right away, without a reload. They are recorded under `imported` in the plugin's options in `mavonengine.json`, so the game loads them on every start, in dev and in a release. Commit `client/public/ambientcg/`, `graphs/` and `mavonengine.json` together.
+Imports load into the open editor right away, without a reload. They are recorded under `imported` in the plugin's options in `mavonengine.json`, so the game loads them on every start.
+
+## Files and the release
+
+The downloaded files stay out of your git. An import writes them to `.mavonengine/plugins/@mavonengine/ambientcg/files/<id>/`, which isn't committed, and the dev server serves them from there at `/plugins/@mavonengine/ambientcg/<id>/…`. What you commit is small: the import list in `mavonengine.json`, the material graphs in `graphs/`, and the scenes that use them.
+
+When you build the client, the plugin ships only the imports your scenes use. That covers a material whose graph is on a primitive and an HDRI set as a scene's environment. Imports that are missing from `.mavonengine`, for example on a fresh clone or in CI, are downloaded again at the resolution they were imported at, so building needs internet access the first time. Imports no scene uses are left out of the release, and the game skips them. A resource you only load from your own code, by name, isn't seen as used.
+
+Imports made before this version were copied into `client/public/ambientcg/` and are shipped from there as before. Import them again to move them to `.mavonengine`, then delete `client/public/ambientcg/`.
 
 The color and emission maps are set to sRGB and every map is set to repeat. Three's texture loader leaves both off.
 
@@ -71,8 +79,9 @@ The browser never talks to ambientCG. The plugin's dev entry fetches everything 
 | Asset lists, download lists | `api/` | A day, then refreshed. Used however old when ambientCG can't be reached |
 | Thumbnails | `thumbs/<id>.png` | Until you delete them |
 | Maps and `.exr` files | `downloads/<id>/<attribute>/` | Until you delete them: importing again or at another resolution reuses them |
+| Imported files | `files/<id>/` | What the game loads. Downloaded again by the release build when missing |
 
-The ZIP is unpacked as soon as it's downloaded and then deleted. Only the maps or the `.exr` are kept. Delete the directory to start over.
+The ZIP is unpacked as soon as it's downloaded and then deleted. Only the maps or the `.exr` are kept. Delete the directory to start over. The next build downloads again what the scenes use.
 
 ## ambientCG's terms
 

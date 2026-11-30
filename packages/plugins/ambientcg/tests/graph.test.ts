@@ -97,7 +97,7 @@ describe('imported assets', () => {
           kind: 'hdris',
           name: 'Evening Sky',
           resolution: '1K',
-          files: { hdr: '/ambientcg/EveningSky049/e.exr' },
+          files: { hdr: 'EveningSky049/e.exr' },
         },
         {
           id: '../evil',
@@ -109,10 +109,10 @@ describe('imported assets', () => {
         'nonsense',
       ],
     })
-    expect(importedResources(imported)).toEqual([
+    expect(importedResources(imported, path => `/plugins/@mavonengine/ambientcg/${path}`)).toEqual([
       { name: 'ambientcg_Concrete049_color', type: 'texture', path: '/ambientcg/Concrete049/c.jpg' },
       { name: 'ambientcg_Concrete049_normal', type: 'texture', path: '/ambientcg/Concrete049/n.jpg' },
-      { name: 'ambientcg_EveningSky049', type: 'hdrTexture', path: '/ambientcg/EveningSky049/e.exr' },
+      { name: 'ambientcg_EveningSky049', type: 'hdrTexture', path: '/plugins/@mavonengine/ambientcg/EveningSky049/e.exr' },
     ])
   })
 })
