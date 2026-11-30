@@ -1,6 +1,12 @@
 .container {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
     font-family: var(--font-ui);
-    font-size: var(--font-size-md);
+    font-size: 13px;
+    color: var(--text-2);
     user-select: none;
 }
 
@@ -9,159 +15,193 @@
     color: var(--text-muted);
     font-size: var(--font-size-sm);
     padding: var(--spacing-sm) var(--spacing-md);
+    list-style: none;
 }
 
-.header {
+.filterWrap {
+    padding: 14px 14px 10px;
+}
+
+.filter {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--spacing-md);
-    padding-bottom: var(--spacing-md);
-    border-bottom: 1px solid var(--line);
-}
-
-.title {
-    display: flex;
-    align-items: baseline;
-    gap: var(--spacing-sm);
-    min-width: 0;
-    flex-wrap: wrap;
-}
-
-.sceneName {
-    color: var(--text);
-    font-weight: 600;
-}
-
-.dirty {
-    color: var(--code-num);
-    font-size: 10px;
-}
-
-.file {
+    gap: 8px;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-lg);
+    background: var(--bg);
     color: var(--text-muted);
-    font-family: var(--font-mono);
-    font-size: var(--font-size-xs);
 }
 
-.saveButton,
-.removeButton {
-    background-color: var(--bg);
+.filter:focus-within {
+    border-color: var(--line-accent);
+}
+
+.filter input {
+    flex: 1 1 0;
+    min-width: 0;
+    border: 0;
+    background: none;
+    outline: none;
     color: var(--text);
-    border: 1px solid var(--line);
-    border-radius: var(--r-sm);
-    padding: 2px var(--spacing-md);
-    font-family: var(--font-ui);
-    font-size: var(--font-size-sm);
-    cursor: pointer;
+    font-size: 12px;
 }
 
-.saveButton:hover:not(:disabled),
-.removeButton:hover {
-    border-color: var(--accent);
-    color: var(--text);
-}
-
-.saveButton:disabled {
-    opacity: 0.6;
-    cursor: default;
-}
-
-.removeButton {
-    align-self: flex-start;
-    margin-top: var(--spacing-sm);
+.filter input::placeholder {
+    color: var(--text-muted);
 }
 
 .error {
+    margin: 0 14px 8px;
+    padding: 6px 10px;
+    border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+    border-radius: var(--r-md);
     color: var(--danger);
     font-size: var(--font-size-sm);
-    padding: var(--spacing-sm) 0;
+    user-select: text;
 }
 
-.section {
-    color: var(--text-3);
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    letter-spacing: 1px;
-    text-transform: uppercase;
-    padding: var(--spacing-lg) 0 var(--spacing-sm);
+.sectionRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 14px 6px;
 }
 
-.clickable {
-    cursor: pointer;
+.list + .sectionRow {
+    margin-top: 16px;
+}
+
+.list {
+    list-style: none;
+    margin: 0;
+    padding: 0 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.rowWrap {
+    display: flex;
+    align-items: center;
+}
+
+.child {
+    padding-left: 22px;
+}
+
+.expand {
+    width: 16px;
+    height: 30px;
+    flex: 0 0 16px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.expand:hover {
+    color: var(--text);
 }
 
 .row {
+    flex: 1 1 0;
+    min-width: 0;
+    width: 100%;
     display: flex;
     align-items: center;
-    height: 24px;
-    gap: var(--spacing-sm);
-    padding: 0 var(--spacing-sm);
-    border-radius: var(--r-sm);
-    cursor: pointer;
+    gap: 8px;
+    height: 30px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: none;
+    color: var(--text-2);
+    font-size: 13px;
+    text-align: left;
 }
 
 .row:hover {
     background-color: var(--hover);
 }
 
+.row svg {
+    flex: 0 0 auto;
+}
+
 .selected,
 .selected:hover {
     background-color: var(--accent-tint);
+    box-shadow: inset 0 0 0 1px var(--line-accent);
+    color: var(--text);
 }
 
-.liveRow .name {
-    color: var(--text-3);
-}
-
-.arrow {
-    width: 12px;
-    font-size: 10px;
-    color: var(--text-3);
-    text-align: center;
-    flex-shrink: 0;
-}
-
-.liveDot {
-    width: 6px;
-    height: 6px;
-    margin: 0 3px;
-    border-radius: 50%;
-    background-color: var(--ok);
-    flex-shrink: 0;
+.selected .name {
+    font-weight: 500;
 }
 
 .name {
-    color: var(--text);
+    flex: 1 1 0;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
+.mono {
+    font-family: var(--font-mono);
+    font-size: 12px;
+}
+
 .type {
-    margin-left: auto;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 45%;
     color: var(--text-muted);
-    font-size: var(--font-size-xs);
+    font-family: var(--font-mono);
+    font-size: 10px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
 .badge {
+    flex: 0 0 auto;
     color: var(--server);
-    border: 1px solid var(--server);
+    border: 1px solid var(--server-border);
     border-radius: var(--r-sm);
+    padding: 1px 5px;
+    font-family: var(--font-mono);
     font-size: 9px;
-    padding: 0 3px;
-    text-transform: uppercase;
-    flex-shrink: 0;
+    letter-spacing: 0.08em;
 }
 
+.liveDot {
+    flex: 0 0 auto;
+    color: var(--ok);
+    font-size: 10px;
+}
+
+.spacer {
+    flex: 1 1 0;
+    min-height: 12px;
+}
+
+/* Entry details, opened from a row's arrow */
 .details {
     display: flex;
     flex-direction: column;
-    gap: var(--spacing-sm);
-    padding: var(--spacing-sm) var(--spacing-md) var(--spacing-md) 28px;
+    gap: 6px;
+    margin: 4px 0 8px 16px;
+    padding: 10px;
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-lg);
+    background: var(--panel-inset);
     user-select: text;
 }
 
@@ -169,40 +209,121 @@
     display: flex;
     align-items: center;
     gap: var(--spacing-md);
-    font-size: var(--font-size-sm);
+    min-height: 24px;
+    font-size: 12px;
 }
 
 .field > span {
-    width: 80px;
+    width: 84px;
     flex-shrink: 0;
     color: var(--text-3);
 }
 
 .field code {
     font-family: var(--font-mono);
-    font-size: var(--font-size-xs);
-    color: var(--text-3);
+    font-size: 11px;
+    color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.field input:not([type='checkbox']):not([type='color']) {
+.field input:not([type='checkbox']):not([type='color']):not([type='range']),
+.field select {
     flex: 1;
     min-width: 0;
+    height: 24px;
     background-color: var(--bg);
     color: var(--text);
-    border: 1px solid var(--line);
-    border-radius: var(--r-sm);
-    padding: 2px var(--spacing-sm);
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-md);
+    padding: 0 6px;
     font-family: var(--font-mono);
-    font-size: var(--font-size-xs);
+    font-size: 11px;
+}
+
+.field input[type='range'] {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--accent);
+}
+
+.field input[type='checkbox'] {
+    accent-color: var(--accent);
 }
 
 .field input[type='color'] {
     width: 28px;
-    height: 18px;
+    height: 20px;
     padding: 0;
-    border: none;
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-sm);
     background: none;
+}
+
+.removeButton {
+    align-self: flex-start;
+    margin-top: 4px;
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-md);
+    background: var(--surface-btn);
+    color: var(--text-2);
+    font-size: 12px;
+}
+
+.removeButton:hover {
+    border-color: var(--danger);
+    color: var(--danger);
+}
+
+/* Scene settings: an inset card at the bottom of the panel */
+.settings {
+    margin: 12px;
+    padding: 12px;
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-xl);
+    background: var(--panel-inset);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.settingsHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text-muted);
+}
+
+.settingsHeader:hover {
+    color: var(--text);
+}
+
+.settingsFields {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    user-select: text;
+}
+
+.summaryRow {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--text-3);
+}
+
+.summaryValue {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    color: var(--text);
 }

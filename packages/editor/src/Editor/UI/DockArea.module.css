@@ -1,39 +1,38 @@
 .tabs {
-    height: 28px;
-    min-height: 28px;
+    flex: 0 0 auto;
     display: flex;
-    align-items: stretch;
+    align-items: flex-end;
+    gap: 4px;
+    padding: 10px 12px 0;
+    border-bottom: 1px solid var(--line);
     background-color: var(--panel);
     overflow-x: auto;
     scrollbar-width: none;
 }
 
 .tab {
-    display: flex;
-    align-items: center;
-    padding: 0 var(--spacing-md);
+    flex: 0 0 auto;
+    padding: 6px 8px 9px;
     border: none;
-    border-top: 1px solid transparent;
+    border-bottom: 2px solid transparent;
     background: none;
-    font-family: var(--font-ui);
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    letter-spacing: 2px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
     text-transform: uppercase;
     color: var(--text-muted);
-    cursor: pointer;
     white-space: nowrap;
     user-select: none;
 }
 
 .tab:hover {
-    color: var(--text-3);
+    color: var(--text-2);
 }
 
-.active {
+.active,
+.active:hover {
     color: var(--text);
-    background-color: var(--panel);
-    border-top-color: var(--accent);
+    border-bottom-color: var(--accent);
 }
 
 .unpadded {

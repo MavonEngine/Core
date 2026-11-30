@@ -58,12 +58,22 @@ function Editor() {
             </div>
           )}
           <Group defaultLayout={defaultLayout} onLayoutChanged={onLayoutChanged} orientation="horizontal" className={styles.editor}>
-            <Panel id="left" collapsible minSize={140} defaultSize="14%" data-separator="active" className={styles.panel}>
+            <Panel id="left" collapsible minSize={140} defaultSize="268px" data-separator="active" className={styles.panel}>
               <DockArea
                 location="left"
                 builtins={[
-                  { id: 'scene', title: 'Scene', element: <ScenePanel /> },
-                  { id: 'explorer', title: 'Explorer', element: <SceneExplorer /> },
+                  {
+                    id: 'scene',
+                    title: 'Scene',
+                    element: <ScenePanel />,
+                    padded: false,
+                  },
+                  {
+                    id: 'explorer',
+                    title: 'Explorer',
+                    element: <SceneExplorer />,
+                    padded: false,
+                  },
                 ]}
               />
             </Panel>
@@ -71,7 +81,7 @@ function Editor() {
               <div className={styles.panelContent}>
                 <Group orientation="vertical" className={styles.middleGroup}>
                   <CanvasPanel />
-                  <Panel id="horizontal" className={styles.panel}>
+                  <Panel id="horizontal" defaultSize="240px" className={styles.panel}>
                     <DockArea
                       location="bottom"
                       builtins={[
@@ -87,7 +97,7 @@ function Editor() {
                 </Group>
               </div>
             </Panel>
-            <Panel collapsible={true} id="right" minSize={180} defaultSize="19%" className={styles.panel}>
+            <Panel collapsible={true} id="right" minSize={180} defaultSize="300px" className={styles.panel}>
               <DockArea
                 location="right"
                 builtins={[
