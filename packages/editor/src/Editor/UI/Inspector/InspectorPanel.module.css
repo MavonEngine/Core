@@ -34,3 +34,104 @@
 .root :global(.profiler-panel .profiler-header) {
     width: 100% !important;
 }
+
+/* Its theme, a neutral grey with a cyan accent: the editor's tokens instead */
+.root :global(.three-inspector) {
+    --profiler-background: var(--panel);
+    --profiler-header-background: var(--panel);
+    --profiler-header: var(--panel-inset);
+    --profiler-border: var(--line);
+    --text-primary: var(--text-2);
+    --text-secondary: var(--text-muted);
+    --color-accent: var(--accent);
+    --color-green: var(--ok);
+    --color-yellow: var(--warn);
+    --color-red: var(--danger);
+    --color-fps: var(--accent);
+    --color-call: var(--code-num);
+    --font-family: var(--font-ui);
+    /* It names its own --font-mono (Courier): take the editor's, from the page */
+    --font-mono: inherit;
+}
+
+.root :global(.profiler-panel) {
+    background: var(--panel);
+    color: var(--text-2);
+}
+
+/* Its tabs like the editor's: mono uppercase, an accent underline */
+.root :global(.profiler-header) {
+    border-bottom-color: var(--line);
+}
+
+.root :global(.three-inspector .tab-btn) {
+    padding: 0 12px 2px 16px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.root :global(.three-inspector .tab-btn:hover) {
+    color: var(--text-2);
+}
+
+.root :global(.three-inspector .tab-btn.active) {
+    border-bottom-color: var(--accent);
+    color: var(--text);
+}
+
+.root :global(.three-inspector .list-header) {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 400;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.root :global(.three-inspector .list-item-row) {
+    border-radius: var(--r-md);
+}
+
+.root :global(.three-inspector .list-item-cell:not(:first-child)) {
+    font-family: var(--font-mono);
+    font-weight: 400;
+    color: var(--text);
+}
+
+/* Section rows (Graph Stats…): the accent tint, in place of its cyan */
+.root :global(.three-inspector .list-item-wrapper.header-wrapper > .list-item-row),
+.root :global(.three-inspector .list-item-row.collapsible) {
+    background-color: var(--accent-tint) !important;
+    color: var(--accent-text);
+}
+
+.root :global(.three-inspector .list-item-row.collapsible:hover) {
+    background-color: color-mix(in srgb, var(--accent) 22%, transparent) !important;
+}
+
+.root :global(.three-inspector .list-item-row.collapsible.alert),
+.root :global(.three-inspector .list-item-row.alert) {
+    background-color: color-mix(in srgb, var(--danger) 12%, transparent) !important;
+}
+
+.root :global(.three-inspector .list-item-row:hover:not(.collapsible):not(.no-hover)) {
+    background-color: var(--hover) !important;
+}
+
+.root :global(.three-inspector .graph-svg),
+.root :global(.three-inspector .graph-canvas) {
+    border-color: var(--line-control);
+    border-radius: var(--r-lg);
+}
+
+.root :global(.three-inspector .param-control input),
+.root :global(.three-inspector .param-control select),
+.root :global(.three-inspector .param-control button) {
+    background-color: var(--bg);
+    border-color: var(--line-control);
+    border-radius: var(--r-md);
+}
