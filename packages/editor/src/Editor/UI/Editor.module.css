@@ -28,6 +28,8 @@
 .editor {
     flex: 1;
     height: 100%;
+    /* Keeps the viewport's floating controls under a full view covering the editor */
+    isolation: isolate;
     background-color: var(--bg);
 }
 
