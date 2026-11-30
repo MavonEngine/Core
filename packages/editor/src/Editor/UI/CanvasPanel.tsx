@@ -26,16 +26,19 @@ export default () => {
     return () => canvas.removeEventListener('pointerleave', handlePointerLeave)
   })
 
-  const handleResize = () => {
+  /**
+   * Render at the viewport's size, under the toolbar, as the panels around it are dragged. Not the window's, which is
+   * bigger and made the viewport scroll
+   */
+  useEffect(() => {
     if (!canvasRef.current)
       return
-
-    const { clientWidth, clientHeight } = canvasRef.current
-    window.Game.sizes.setSize(clientWidth, clientHeight)
-  }
+    window.Game.sizes.follow(canvasRef.current)
+    return () => window.Game.sizes.follow()
+  }, [])
 
   return (
-    <Panel id="canvas" onResize={handleResize}>
+    <Panel id="canvas">
       <div className={styles.wrapper}>
         <CanvasToolbar />
         <div ref={canvasRef} className={styles.canvas} />
