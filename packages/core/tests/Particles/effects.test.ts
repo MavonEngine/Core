@@ -3,6 +3,7 @@ import { Object3D, Vector3 } from 'three'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createParticleEffect, getParticleNames } from '../../src/Particles/System/ParticlePreviewRegistry'
 import PooledEmitter from '../../src/Particles/System/PooledEmitter'
+import '../../src/Particles/Effects/Debris'
 import '../../src/Particles/Effects/DustPuff'
 import '../../src/Particles/Effects/Explosion'
 import '../../src/Particles/Effects/Fire'
@@ -132,6 +133,7 @@ describe('pooledEmitter', () => {
 describe('the built-in effects', () => {
   it('are all registered', () => {
     expect(getParticleNames()).toEqual(expect.arrayContaining([
+      'Debris',
       'Dust Puff',
       'Explosion',
       'Fire',
@@ -143,6 +145,7 @@ describe('the built-in effects', () => {
   })
 
   it.each([
+    'Debris',
     'Dust Puff',
     'Explosion',
     'Fire',

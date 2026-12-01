@@ -81,6 +81,9 @@ export class GraphPreview {
       onFinished: finished => this.runtime?.trigger(PARTICLES_FINISHED, { effect: finished.id }),
       removeWhenFinished: once,
     })
+    // Away from the scene: its colliders aren't here
+    if (object.effect)
+      object.effect.collideWithScene = false
     this.effects.set(id, object)
     return object
   }

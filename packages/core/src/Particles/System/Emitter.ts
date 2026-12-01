@@ -49,6 +49,12 @@ export default abstract class Emitter extends GameObject {
    */
   windInfluence = 1
 
+  /**
+   * Whether its particles hit the colliders of the game's physics world, for emitters whose particles collide. Off in
+   * the editor's previews, which play effects away from the scene
+   */
+  collideWithScene = true
+
   /** Whether the wind moves it at all: a switch for whoever uses the effect, beside the effect's own `windInfluence` */
   windEnabled = true
 

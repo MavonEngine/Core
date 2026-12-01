@@ -18,6 +18,9 @@ export default class ParticleEffect extends WithEditorHelper(GameObject) impleme
   /** Whether a Wind in the scene moves its particles. Each emitter's `windInfluence` says how much */
   wind = true
 
+  /** Whether its particles hit the scene's colliders, see Emitter.collideWithScene */
+  collideWithScene = true
+
   private _playing = true
   /** The emitters the play state was handed to */
   private readonly known = new WeakSet<Emitter>()
@@ -80,6 +83,7 @@ export default class ParticleEffect extends WithEditorHelper(GameObject) impleme
 
     this.emitters.forEach((emitter) => {
       emitter.windEnabled = this.wind
+      emitter.collideWithScene = this.collideWithScene
       emitter.update(delta)
     })
     this.emitters = this.emitters.filter((emitter) => {

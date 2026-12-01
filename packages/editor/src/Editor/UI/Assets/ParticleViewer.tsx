@@ -20,6 +20,8 @@ export default ({ particleName }: { particleName: string }) => {
     const effect = createParticleEffect(particleName, new Vector3())
     if (!effect)
       return
+    // Away from the scene: its colliders aren't here, the effect's own ground is
+    effect.collideWithScene = false
     // Emitters add themselves to the game's scene: into the preview's instead, also ones the effect adds later
     const adopt = () => effect.emitters.forEach((emitter) => {
       if (emitter.mesh.parent !== previewScene)

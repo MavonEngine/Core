@@ -1,7 +1,10 @@
+import type { Ray, World } from '@dimforge/rapier3d-compat'
 import type { Blending, BufferAttribute, ColorRepresentation, Texture } from 'three'
 import type { Node } from 'three/webgpu'
+import RAPIER from '@dimforge/rapier3d-compat'
 import { instancedBufferAttribute, mix, texture, uniform, uv, vec2, vec4 } from 'three/tsl'
-import { AdditiveBlending, Color, InstancedBufferAttribute, PointsNodeMaterial, Vector3 } from 'three/webgpu'
+import { AdditiveBlending, Color, InstancedBufferAttribute, Matrix4, PointsNodeMaterial, Quaternion, Vector3 } from 'three/webgpu'
+import Game from '../../Game'
 import Emitter from './Emitter'
 import Particle from './Particle'
 import { focalScale, softDisc } from './particleShapes'
@@ -34,14 +37,22 @@ export interface PooledEmitterOptions {
   color: [ColorRepresentation, ColorRepresentation]
   /** Its opacity at its fullest */
   opacity?: number
-  /** The part of its life it takes to fade in (0 – 1). It fades out over the rest. Default 0.1 */
+  /** The part of its life it takes to fade in (0 – 1). Default 0.1 */
   fadeIn?: number
+  /** The part of its life, at the end, it fades out over (0 – 1). Default 1: all along */
+  fadeOut?: number
   /** Downward acceleration (m/s²): 9.8 falls like a stone, a negative one rises like hot air. Default 0 */
   gravity?: number
   /** How fast the air slows it (per second). Default 0 */
   drag?: number
-  /** Bounces off the ground (y = 0 of the emitter) keeping this much of its speed, unset to fall through */
+  /**
+   * Bounces off what it hits, keeping this much of its speed away from the surface; unset to pass through everything.
+   * It hits the colliders of the game's physics world (terrain, primitives, scatter, the ground), see `collideWithScene`;
+   * without one, the ground of the emitter (its y = 0)
+   */
   bounce?: number
+  /** How much of its speed along the surface it loses on each bounce, and each moment it lies on it (0 – 1). Default 0.3 */
+  friction?: number
   /** How much a Wind in the scene carries it, see Emitter.windInfluence. Default 1 */
   windInfluence?: number
   blending?: Blending
@@ -52,6 +63,31 @@ export interface PooledEmitterOptions {
 }
 
 const _wind = new Vector3()
+const _from = new Vector3()
+const _step = new Vector3()
+const _normal = new Vector3()
+const _toLocal = new Matrix4()
+const _turn = new Quaternion()
+/** Made on first use: Rapier is loaded by then, as the game has a physics world */
+let _ray: Ray | undefined
+/** How far off a surface a particle is put back (m) */
+const SKIN = 0.01
+/** Slower than this away from a surface (m/s), it stops bouncing and lies on it */
+const REST_SPEED = 0.4
+
+/**
+ * Bounce `velocity` off a surface with normal `n` (unit length, both in the same space): what goes into the surface
+ * comes back out times `bounce`, what goes along it loses `friction`. Slow enough, it stays on the surface
+ */
+export function bounceOff(velocity: Vector3, n: Vector3, bounce: number, friction: number): void {
+  const into = velocity.dot(n)
+  if (into >= 0)
+    return
+  velocity.addScaledVector(n, -into).multiplyScalar(1 - friction)
+  const away = -into * bounce
+  if (away > REST_SPEED)
+    velocity.addScaledVector(n, away)
+}
 
 /**
  * An emitter that simulates its particles on the CPU from a pool: let out at a rate, in bursts or both, each moving
@@ -89,9 +125,11 @@ export default abstract class PooledEmitter extends Emitter {
       burstScale: 1,
       opacity: 1,
       fadeIn: 0.1,
+      fadeOut: 1,
       gravity: 0,
       drag: 0,
       windInfluence: 1,
+      friction: 0.3,
       blending: AdditiveBlending,
       hardness: 0.2,
       ...options,
@@ -139,6 +177,37 @@ export default abstract class PooledEmitter extends Emitter {
     return false
   }
 
+  /** Off the emitter's own ground, y = 0 */
+  private hitGround(particle: PooledParticle, bounce: number, friction: number) {
+    particle.position.y = 0
+    bounceOff(particle.velocity, _normal.set(0, 1, 0), bounce, friction)
+  }
+
+  /**
+   * Off the first collider the step from `_from` to the particle's position crosses: put back on the surface, just
+   * off it, and its velocity bounced. A step starting inside a collider passes through, so nothing sticks
+   */
+  private hitScene(physics: World, particle: PooledParticle, bounce: number, friction: number) {
+    const matrix = this.mesh.matrixWorld
+    _from.applyMatrix4(matrix)
+    _step.copy(particle.position).applyMatrix4(matrix).sub(_from)
+    const length = _step.length()
+    if (length < 1e-6)
+      return
+    _step.divideScalar(length)
+    const ray = _ray ??= new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 })
+    ray.origin = { x: _from.x, y: _from.y, z: _from.z }
+    ray.dir = { x: _step.x, y: _step.y, z: _step.z }
+    const hit = physics.castRayAndGetNormal(ray, length, true)
+    if (!hit || hit.timeOfImpact <= 0)
+      return
+
+    const n = _normal.set(hit.normal.x, hit.normal.y, hit.normal.z)
+    // Just off the surface, so the next step starts outside it
+    particle.position.copy(_from).addScaledVector(_step, hit.timeOfImpact).addScaledVector(n, SKIN).applyMatrix4(_toLocal)
+    bounceOff(particle.velocity, n.applyQuaternion(_turn), bounce, friction)
+  }
+
   /** `count` times its `burstScale`, at least one for any count */
   burst(count: number): void {
     if (count <= 0)
@@ -151,7 +220,7 @@ export default abstract class PooledEmitter extends Emitter {
   }
 
   update(delta: number): void {
-    const { rate, repeat, gravity, drag, bounce, size, opacity, fadeIn } = this.options
+    const { rate, repeat, gravity, drag, bounce, friction, size, opacity, fadeIn, fadeOut } = this.options
 
     if (this.emitting) {
       this.owed += rate * delta
@@ -177,6 +246,14 @@ export default abstract class PooledEmitter extends Emitter {
 
     const wind = this.windVelocity(_wind)
     const slow = Math.max(0, 1 - drag * delta)
+    const physics = bounce !== undefined && this.collideWithScene
+      ? Game.instance().physicsWorld
+      : undefined
+    if (physics) {
+      this.mesh.updateMatrixWorld()
+      _toLocal.copy(this.mesh.matrixWorld).invert()
+      this.mesh.getWorldQuaternion(_turn).invert()
+    }
     for (let i = 0; i < this.maxParticles; i++) {
       const particle = this.particles[i]
       if (particle.age >= particle.decay) {
@@ -189,12 +266,13 @@ export default abstract class PooledEmitter extends Emitter {
       const velocity = particle.velocity
       velocity.y -= gravity * delta
       velocity.multiplyScalar(slow)
+      _from.copy(particle.position)
       particle.position.addScaledVector(velocity, delta).addScaledVector(wind, delta)
-      if (bounce !== undefined && particle.position.y < 0 && velocity.y < 0) {
-        particle.position.y = 0
-        velocity.y *= -bounce
-        velocity.x *= bounce
-        velocity.z *= bounce
+      if (bounce !== undefined) {
+        if (physics)
+          this.hitScene(physics, particle, bounce, friction)
+        else if (particle.position.y < 0 && velocity.y < 0)
+          this.hitGround(particle, bounce, friction)
       }
 
       this.positions[i * 3] = particle.position.x
@@ -203,7 +281,7 @@ export default abstract class PooledEmitter extends Emitter {
       this.scales[i] = size[0] + (size[1] - size[0]) * t
       this.alphas[i] = opacity * Math.min(1, fadeIn > 0
         ? t / fadeIn
-        : 1) * (1 - t)
+        : 1) * Math.min(1, (1 - t) / Math.max(fadeOut, 1e-3))
       this.lives[i] = t
     }
 
