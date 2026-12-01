@@ -200,7 +200,8 @@ function lensEffect(input: Node<'vec4'>): Node<'vec4'> {
     const distance = perspectiveDepthToViewZ(depth, u.near, u.far).negate()
     const fog = float(1).sub(exp(distance.negate().div(u.visibility)))
     // Red goes first in water, blue last
-    const absorbed = blurred.mul(exp(vec3(0.5, 0.18, 0.1).mul(distance).negate().div(u.visibility)))
+    // Less light down here than above: what's seen is dimmer, and more so the further it is
+    const absorbed = blurred.mul(exp(vec3(0.5, 0.18, 0.1).mul(distance).negate().div(u.visibility))).mul(0.6)
     const vignette = float(1).sub(smoothstep(0.35, 0.85, length(uv0.sub(0.5))).mul(0.45))
     const underwater = mix(absorbed, u.color, fog).mul(vignette)
 
@@ -282,7 +283,7 @@ function frame(delta: number) {
     const down = Math.max(depth, 0)
     u.visibility.value = Math.max(water.props.clarity * 2.5, 0.5)
     // Lit like the water above: by the day (with a Sun) and less the deeper down
-    u.color.value.copy(water.uniforms.shallowColor.value).lerp(water.uniforms.deepColor.value, Math.min(down / (water.props.clarity * 4), 1)).multiplyScalar(0.7 * daylight * Math.exp(-down / (water.props.clarity * 6)))
+    u.color.value.copy(water.uniforms.shallowColor.value).lerp(water.uniforms.deepColor.value, Math.min(0.55 + down / (water.props.clarity * 3), 1)).multiplyScalar(0.32 * daylight * Math.exp(-down / (water.props.clarity * 4)))
   }
   else {
     // Away from the water, drying: no line on the lens

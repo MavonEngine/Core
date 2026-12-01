@@ -186,12 +186,16 @@ export function createWaterMaterial(u: WaterUniforms, push: PushPoints, reversed
 
   // Where each vertex would be on a calm sea, clipped to the water's extent: the waves are sampled there
   const ring = modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz
-  const clipped = select(u.bounded.greaterThan(0.5), clamp(ring.xz, u.extentMin, u.extentMax), ring.xz)
+  // How far apart the rings are here
+  const spacing = max(u.spacing, length(ring.xz.sub(u.center.xz)).mul(RING_GROWTH))
+  // Clamped to the outline's bounds widened by a couple of cells: the triangles a clamp squashes fold over each other,
+  // and clamped to the bounds themselves they did so right at the water's edge, overlapping and flickering. Out here
+  // they're past the outline, where the surface is cut away
+  const margin = spacing.mul(2)
+  const clipped = select(u.bounded.greaterThan(0.5), clamp(ring.xz, u.extentMin.sub(margin), u.extentMax.add(margin)), ring.xz)
   const base = vec3(clipped.x, ring.y, clipped.y)
   const vBase = varying(base.xz)
   material.positionNode = Fn(() => {
-    // How far apart the rings are here
-    const spacing = max(u.spacing, length(ring.xz.sub(u.center.xz)).mul(RING_GROWTH))
     const { offset } = gerstner(u, base.xz, spacing)
     return positionLocal.add(base.sub(ring)).add(offset)
   })()

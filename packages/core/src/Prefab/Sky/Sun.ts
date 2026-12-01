@@ -2,7 +2,7 @@ import type { Camera, DirectionalLight } from 'three'
 import type { PropertyField } from '../../Editor/EditorHelper'
 import type { ClockSettings } from './skyState'
 import type { SkyPart } from './skySystem'
-import { Color, HemisphereLight, MathUtils, Vector3 } from 'three'
+import { Color, HemisphereLight, MathUtils, Matrix4, Vector3 } from 'three'
 import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
 import GameObject from '../../World/GameObject'
@@ -52,6 +52,10 @@ const _tint = new Color()
 const _overhead = new Color()
 const _centre = new Vector3()
 const _sky = new Color()
+const _axes = new Matrix4()
+const _inverse = new Matrix4()
+const _origin = new Vector3()
+const _up = new Vector3(0, 1, 0)
 
 /**
  * The sun, the moon and the time of day. The clock is game state (skyState): it runs here in single player and the
@@ -66,6 +70,8 @@ export default class Sun extends WithEditorHelper(GameObject) implements SkyPart
     color: Color
     intensity: number
     castShadow: boolean
+    bias: number
+    normalBias: number
     position: Vector3
     target: Vector3
     shadow: { left: number, right: number, top: number, bottom: number, near: number, far: number }
@@ -92,6 +98,8 @@ export default class Sun extends WithEditorHelper(GameObject) implements SkyPart
         color: light.color.clone(),
         intensity: light.intensity,
         castShadow: light.castShadow,
+        bias: light.shadow.bias,
+        normalBias: light.shadow.normalBias,
         position: light.position.clone(),
         target: light.target.position.clone(),
         shadow: {
@@ -191,13 +199,18 @@ export default class Sun extends WithEditorHelper(GameObject) implements SkyPart
       light.color.copy(skySystem.lightColor).multiplyScalar(1 / intensity)
     light.castShadow = p.castShadow
 
-    // The shadow's square around the camera, moved in whole texels so its edges don't crawl as the camera moves
+    // The shadow's square around the camera, moved in whole texels of the shadow map (in the light's own axes, as the
+    // map lies) so the shadows don't crawl and shimmer as the camera moves
     const shadow = light.shadow
     const area = Math.max(p.shadowArea, 1)
     const reach = area * 4
     camera.getWorldPosition(_centre)
     const texel = (2 * area) / shadow.mapSize.x
-    _centre.set(Math.round(_centre.x / texel) * texel, Math.round(_centre.y / texel) * texel, Math.round(_centre.z / texel) * texel)
+    _axes.lookAt(skySystem.lightDirection, _origin, _up)
+    _inverse.copy(_axes).invert()
+    _centre.applyMatrix4(_inverse)
+    _centre.set(Math.round(_centre.x / texel) * texel, Math.round(_centre.y / texel) * texel, _centre.z)
+    _centre.applyMatrix4(_axes)
     light.target.position.copy(_centre)
     light.position.copy(_centre).addScaledVector(skySystem.lightDirection, reach)
     light.target.updateMatrixWorld()
@@ -212,6 +225,9 @@ export default class Sun extends WithEditorHelper(GameObject) implements SkyPart
       cam.far = reach * 2
       cam.updateProjectionMatrix()
     }
+    // Off the surface by about a texel, so a surface doesn't shadow itself (acne: stripes that crawl as the map moves)
+    shadow.normalBias = texel * 1.5
+    shadow.bias = -texel * 0.5 / (cam.far - cam.near)
   }
 
   /** The sky's light: blue by day, warm at dusk, dark blue under the moon. By day not while the Sky lights the scene itself */
@@ -268,6 +284,8 @@ export default class Sun extends WithEditorHelper(GameObject) implements SkyPart
       light.color.copy(before.color)
       light.intensity = before.intensity
       light.castShadow = before.castShadow
+      light.shadow.bias = before.bias
+      light.shadow.normalBias = before.normalBias
       light.position.copy(before.position)
       light.target.position.copy(before.target)
       Object.assign(light.shadow.camera, before.shadow)
