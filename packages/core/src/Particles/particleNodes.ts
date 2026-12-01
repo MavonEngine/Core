@@ -61,7 +61,7 @@ export const PARTICLE_NODES: NodeDefinition[] = [
     type: 'particles.spawn',
     label: 'Spawn Effect',
     category: PARTICLES,
-    description: 'Start a particle effect at a position, not part of the scene. Burst 0 plays it until Stop Effect or Remove Effect; more lets out that many particles once and removes it when they are gone. Client only',
+    description: 'Start a particle effect at a position, not part of the scene. Burst 0 plays it until Stop Effect or Remove Effect; more lets out that many particles once and removes it when they are gone. Collider lets its bouncing particles hit the scene\'s colliders. Client only',
     kinds: LOGIC,
     settings: {
       kind: { type: 'string', label: 'Effect', default: 'Smoke' },
@@ -74,6 +74,7 @@ export const PARTICLE_NODES: NodeDefinition[] = [
         default: [0, 0, 0],
       },
       burst: { type: 'int', label: 'Burst', default: 0 },
+      collider: { type: 'bool', label: 'Collider', default: false },
     },
     outputs: {
       ...then,
@@ -81,7 +82,7 @@ export const PARTICLE_NODES: NodeDefinition[] = [
     },
     run: (inputs, context) => {
       const kind = String(context.values.kind ?? 'Smoke')
-      const object = host(context).spawn(kind, asVector(inputs.position, 3), Math.max(0, Math.floor(asFloat(inputs.burst))))
+      const object = host(context).spawn(kind, asVector(inputs.position, 3), Math.max(0, Math.floor(asFloat(inputs.burst))), { collider: !!inputs.collider })
       if (!object)
         context.log(`Spawn Effect: there is no particle effect named "${kind}"`)
       return {

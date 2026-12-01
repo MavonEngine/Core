@@ -1,94 +1,99 @@
-import type { Node } from 'three/webgpu'
-import { float, mod, sin, uniform, vec3, vec4 } from 'three/tsl'
-import { PointsNodeMaterial, Vector3 } from 'three/webgpu'
-import Emitter from '../System/Emitter'
+import type { Vector3 } from 'three/webgpu'
+import type { PooledParticle } from '../System/PooledEmitter'
+import { NormalBlending } from 'three/webgpu'
 import ParticleEffect from '../System/ParticleEffect'
 import { registerParticle } from '../System/ParticlePreviewRegistry'
-import { focalScale, softDisc } from '../System/particleShapes'
+import PooledEmitter from '../System/PooledEmitter'
 
-/** The box the flakes fall through around the emitter (m): this wide and deep, and this high */
+/** The area the flakes come down over around the emitter (m across), and how high above it they start */
 const AREA = 24
 const HEIGHT = 14
-/** How fast they fall (m/s) */
+/** How fast they fall (m/s): the drag holds them to it */
 const FALL_SPEED = 1.1
-/** How far they sway from side to side (m) */
-const SWAY = 0.35
+const GRAVITY = 2
+/** How hard they sway from side to side */
+const SWAY = 0.7
+/** New flakes a second */
+const RATE = 70
 
 /**
- * Snowflakes falling through a box around the emitter, swaying as they go and blown by the wind. Worked out on the
- * GPU from the time, like Rain: each flake starts somewhere in the box and wraps back to the top once below it
+ * Snowflakes falling over an area around the emitter, swaying and blown by the wind, that settle where they land and
+ * melt away after a while. They land on the effect's own ground, or with its collider on on whatever is in the scene
+ * (terrain, primitives, scatter)
  */
-export class SnowEmitter extends Emitter {
-  readonly uniforms = {
-    uTime: uniform(0),
-    /** 1 snowing, 0 gone: the flakes don't decay, so stopping fades them out */
-    uFade: uniform(1),
-    /** The wind (m/s) in the emitter's space, see windVelocity() */
-    uWind: uniform(new Vector3()),
-  }
+export class SnowEmitter extends PooledEmitter {
+  /** The sky starts full rather than empty: the first update lets out a whole fall's worth at every height */
+  private filled = false
+  private filling = false
 
   constructor(position: Vector3) {
-    super(position, new PointsNodeMaterial({
-      transparent: true,
-      depthWrite: false,
-      sizeAttenuation: true,
-    }), 1500, 20)
-
-    for (let i = 0; i < this.maxParticles; i++) {
-      const i3 = i * 3
-      this.positions[i3] = (Math.random() - 0.5) * AREA
-      this.positions[i3 + 1] = Math.random() * HEIGHT
-      this.positions[i3 + 2] = (Math.random() - 0.5) * AREA
-      // The flakes' sizes (m across), some bigger than others
-      this.scales[i] = 0.04 + Math.random() * 0.05
-    }
-
-    const start = this.positionNode
-    const time = this.uniforms.uTime
-    const y = mod(start.y.sub(time.mul(FALL_SPEED)), HEIGHT)
-    // How long it has been falling since it was last at the top: how far the wind has taken it
-    const falling = float(HEIGHT).sub(y).div(FALL_SPEED)
-    const blown = this.uniforms.uWind.mul(falling) as unknown as Node<'vec3'>
-    // Each flake sways at its own pace, from where it started
-    const phase = start.x.mul(1.7).add(start.z.mul(2.3))
-    const swayX = sin(time.mul(0.9).add(phase)).mul(SWAY)
-    const swayZ = sin(time.mul(0.7).add(phase.mul(1.3))).mul(SWAY)
-    this.material.positionNode = vec3(start.x.add(blown.x).add(swayX), y, start.z.add(blown.z).add(swayZ))
-    this.material.sizeNode = this.scaleNode.mul(focalScale)
-    this.material.colorNode = vec4(1, 1, 1, softDisc(0.3).mul(this.uniforms.uFade).mul(0.9))
+    super(position, {
+      // Falling (RATE × ~13 s) and lying (RATE × ~11 s)
+      maxParticles: 2000,
+      rate: RATE,
+      // Long enough to come down from the top: it lies a while (`restFor`) once it has
+      lifetime: [40, 40],
+      size: [0.08, 0.08],
+      sizeVariation: 0.5,
+      color: [0xFFFFFF, 0xF4F8FF],
+      opacity: 0.9,
+      fadeIn: 0.02,
+      fadeOut: 0.15,
+      gravity: GRAVITY,
+      drag: GRAVITY / FALL_SPEED,
+      stick: true,
+      restFor: [8, 15],
+      windInfluence: 1,
+      blending: NormalBlending,
+      hardness: 0.3,
+    })
   }
 
-  get alive(): boolean {
-    return this.uniforms.uFade.value > 0
+  protected spawn(particle: PooledParticle): void {
+    const height = this.filling
+      ? Math.random() * HEIGHT
+      : HEIGHT
+    // Upwind by as far as the wind takes it on the way down, so it comes down over the area
+    const falling = height / FALL_SPEED
+    particle.position.set(
+      (Math.random() - 0.5) * AREA - this.wind.x * falling,
+      height,
+      (Math.random() - 0.5) * AREA - this.wind.z * falling,
+    )
+    particle.velocity.set(0, -FALL_SPEED, 0)
   }
 
-  clear(): void {
-    this.uniforms.uFade.value = 0
+  /** Each flake sways at its own pace */
+  protected steer(particle: PooledParticle, delta: number): void {
+    const phase = particle.seed * Math.PI * 2
+    particle.velocity.x += Math.sin(particle.age * 1.1 + phase) * SWAY * delta
+    particle.velocity.z += Math.cos(particle.age * 0.8 + phase * 1.7) * SWAY * delta
   }
 
   update(delta: number): void {
-    this.uniforms.uTime.value += delta
-    this.windVelocity(this.uniforms.uWind.value)
-    // In or out over two seconds
-    const fade = this.uniforms.uFade.value + (this.emitting
-      ? delta
-      : -delta) / 2
-    this.uniforms.uFade.value = Math.min(1, Math.max(0, fade))
+    if (!this.filled && this.emitting) {
+      this.filled = true
+      this.filling = true
+      for (let n = 0; n < RATE * HEIGHT / FALL_SPEED; n++)
+        this.emitOne()
+      this.filling = false
+    }
+    super.update(delta)
   }
 }
 
 const preview = {
   cameraPosition: [0, 4, 12] as [number, number, number],
-  cameraTarget: [0, 4, 0] as [number, number, number],
+  cameraTarget: [0, 3, 0] as [number, number, number],
 }
 
 registerParticle('Snow', {
   preview,
   spawn: position => new Snow(position),
-  icon: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><g stroke="#dbe9ff" stroke-width="3" stroke-linecap="round"><path d="M32 10 V54"/><path d="M13 21 L51 43"/><path d="M13 43 L51 21"/><path d="M26 13 L32 19 L38 13"/><path d="M26 51 L32 45 L38 51"/></g><circle cx="32" cy="32" r="4" fill="#ffffff"/></svg>`,
+  icon: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><g stroke="#dbe9ff" stroke-width="3" stroke-linecap="round"><path d="M32 8 V44"/><path d="M16 17 L48 35"/><path d="M16 35 L48 17"/><path d="M26 11 L32 17 L38 11"/></g><circle cx="32" cy="26" r="4" fill="#ffffff"/><path d="M8 54 Q20 48 32 52 T56 52" stroke="#f4f8ff" stroke-width="4" stroke-linecap="round" fill="none"/></svg>`,
 })
 
-/** Snow falling around where it is placed, swaying and blown by the wind */
+/** Snow falling around where it is placed, swaying, blown by the wind and settling a while where it lands */
 export default class Snow extends ParticleEffect {
   constructor(position: Vector3) {
     super()

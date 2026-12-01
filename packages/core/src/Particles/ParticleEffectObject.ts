@@ -25,6 +25,11 @@ export interface ParticleEffectProps {
   playing?: boolean
   /** Whether a Wind in the scene moves its particles. Default true */
   wind?: boolean
+  /**
+   * Whether its particles that bounce or settle (Sparks, Debris) hit the scene's colliders: terrain, primitives,
+   * scatter. Default false: no physics checks, they use the effect's own flat ground
+   */
+  collider?: boolean
 }
 
 export interface ParticleEffectObjectOptions {
@@ -71,8 +76,10 @@ export class ParticleEffectObject extends WithEditorHelper(GameObject) {
     this.effect = createParticleEffect(name, new Vector3())
     if (this.effect && this.props.playing === false)
       this.effect.stop(true)
-    if (this.effect)
+    if (this.effect) {
       this.effect.wind = this.props.wind !== false
+      this.effect.collideWithScene = this.props.collider === true
+    }
     this.adopt()
   }
 
@@ -87,6 +94,17 @@ export class ParticleEffectObject extends WithEditorHelper(GameObject) {
       : false
     if (this.effect)
       this.effect.wind = value
+  }
+
+  /** Whether its particles hit the scene's colliders, see `collider` */
+  get collider(): boolean {
+    return this.props.collider === true
+  }
+
+  set collider(value: boolean) {
+    this.props.collider = value || undefined
+    if (this.effect)
+      this.effect.collideWithScene = value
   }
 
   get playing(): boolean {
@@ -161,7 +179,7 @@ export interface ParticleHost {
    * Start a registered effect at `position`, not part of the scene. With `burst` above 0 it lets out that many
    * particles once and removes itself when they are gone, otherwise it plays until stopped or removed
    */
-  spawn(effect: string, position: number[], burst: number): ParticleEffectObject | undefined
+  spawn(effect: string, position: number[], burst: number, options?: { collider?: boolean }): ParticleEffectObject | undefined
 }
 
 let spawnedCount = 0
@@ -183,12 +201,12 @@ export const sceneParticles: ParticleHost = {
       ? object
       : undefined
   },
-  spawn(effect, [x = 0, y = 0, z = 0], burst) {
+  spawn(effect, [x = 0, y = 0, z = 0], burst, options = {}) {
     if (!getParticleNames().includes(effect))
       return undefined
     const items = Game.instance().world.entities.items
     const id = spawnedEffectId(effect, id => items.has(id))
-    const object = new ParticleEffectObject(id, { effect, playing: burst <= 0 }, new Vector3(x, y, z), { removeWhenFinished: burst > 0 })
+    const object = new ParticleEffectObject(id, { effect, playing: burst <= 0, collider: options.collider || undefined }, new Vector3(x, y, z), { removeWhenFinished: burst > 0 })
     object.spawned = true
     if (burst > 0)
       object.burst(burst)

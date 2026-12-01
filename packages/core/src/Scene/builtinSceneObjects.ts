@@ -52,7 +52,9 @@ import '../Particles/Effects/Sparks'
  * - `prefab:<key>` any prefab of the prefab registry, by its key. The sky's (`prefab:Sun`, `prefab:Sky`, `prefab:Atmosphere`,
  *   `prefab:Wind`, `prefab:Clouds`) save their settings as props, see Prefab/Sky/skySystem
  * - `ParticleEffect` props: effect (a registered particle effect's name, e.g. `Smoke`), playing (false waits for a
- *   graph or code to play it), wind (false: a Wind in the scene doesn't move it). See Particles/ParticleEffectObject; logic graphs drive it with the Particles nodes
+ *   graph or code to play it), wind (false: a Wind in the scene doesn't move it), collider (true: its bouncing
+ *   particles hit the scene's colliders, otherwise its own flat ground). See Particles/ParticleEffectObject; logic
+ *   graphs drive it with the Particles nodes
  * - `LogicGraph` props: graph, side ('client' | 'server' | 'both'), target, parameters. Runs a logic graph, see
  *   Graph/Logic/logicGraphObject (which the server registers too)
  * - `Terrain` props: see TerrainProps. A heightmap with painted material layers; the server builds its heightfield
@@ -354,6 +356,12 @@ class ClientParticleEffect extends ParticleEffectObject {
               ? undefined
               : false,
           }),
+        },
+        {
+          type: 'checkbox',
+          label: 'collider',
+          getValue: () => this.collider,
+          setValue: v => setProp({ collider: v || undefined }),
         },
         {
           type: 'buttons',

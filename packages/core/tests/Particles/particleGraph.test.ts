@@ -157,6 +157,18 @@ describe('particleEffect', () => {
     expect(object.props.wind).toBeUndefined()
   })
 
+  it('checks the scene\'s colliders only with its collider on', () => {
+    const off = new ParticleEffectObject('a', { effect: 'Fake' }, new Vector3())
+    expect(off.collider).toBe(false)
+    expect(off.effect!.collideWithScene).toBe(false)
+
+    const on = new ParticleEffectObject('b', { effect: 'Fake', collider: true }, new Vector3())
+    expect(on.effect!.collideWithScene).toBe(true)
+    on.collider = false
+    expect(on.effect!.collideWithScene).toBe(false)
+    expect(on.props.collider).toBeUndefined()
+  })
+
   it('plays no effect for a name that is not registered', () => {
     const object = new ParticleEffectObject('fx', { effect: 'Nope' }, new Vector3())
     expect(object.effect).toBeNull()
@@ -165,6 +177,11 @@ describe('particleEffect', () => {
 })
 
 describe('particle nodes in the scene', () => {
+  it('spawns with the collider when asked', () => {
+    expect(sceneParticles.spawn('Fake', [0, 0, 0], 0)!.collider).toBe(false)
+    expect(sceneParticles.spawn('Fake', [0, 0, 0], 0, { collider: true })!.effect!.collideWithScene).toBe(true)
+  })
+
   it('spawns a burst into the world, which removes itself when done', () => {
     const object = sceneParticles.spawn('Fake', [0, 1, 0], 2)!
     expect(game.world.entities.items.get(object.id)).toBe(object)

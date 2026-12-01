@@ -3,11 +3,13 @@ import type { PooledEmitterOptions, PooledParticle } from '../../src/Particles/S
 import RAPIER from '@dimforge/rapier3d-compat'
 import { Object3D, Vector3 } from 'three'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { _clearParticleContacts, particleContactLines } from '../../src/Particles/System/particleContacts'
 import PooledEmitter, { bounceOff } from '../../src/Particles/System/PooledEmitter'
 
 const game = vi.hoisted(() => ({
   scene: undefined as unknown as Object3D,
   physicsWorld: undefined as World | undefined,
+  physicsDebugRender: undefined as { enabled: boolean } | undefined,
 }))
 vi.mock('../../src/Game', () => ({
   default: {
@@ -28,6 +30,7 @@ class DropEmitter extends PooledEmitter {
       friction: 0,
       ...options,
     })
+    this.collideWithScene = true
   }
 
   protected spawn(particle: PooledParticle): void {
@@ -109,6 +112,26 @@ describe('colliding particles', () => {
     expect(run(emitter, 2).lowest).toBeLessThan(-5)
   })
 
+  it('record where they hit for the physics debug view, only while it shows', () => {
+    _clearParticleContacts()
+    const emitter = new DropEmitter(new Vector3(), new Vector3(0, 3, 0))
+    emitter.burst(1)
+    run(emitter, 1)
+    expect(particleContactLines().vertices).toHaveLength(0)
+
+    game.physicsDebugRender = { enabled: true }
+    emitter.burst(1)
+    emitter.particles[0].position.set(0, 3, 0)
+    emitter.particles[0].velocity.set(0, 0, 0)
+    run(emitter, 1)
+    game.physicsDebugRender = undefined
+    const { vertices } = particleContactLines()
+    expect(vertices.length).toBeGreaterThanOrEqual(6)
+    // On the table's top, pointing up
+    expect(vertices[1]).toBeCloseTo(1, 2)
+    expect(vertices[4]).toBeGreaterThan(vertices[1])
+  })
+
   it('use the emitter\'s own ground when not colliding with the scene', () => {
     const emitter = new DropEmitter(new Vector3(), new Vector3(0, 3, 0))
     emitter.collideWithScene = false
@@ -129,6 +152,38 @@ describe('colliding particles', () => {
     const emitter = new DropEmitter(new Vector3(), new Vector3(0, 0.5, 0))
     emitter.burst(1)
     expect(run(emitter, 1).lowest).toBeLessThan(-1)
+  })
+
+  it('stick where they land and stay there for their rest, wind or not', () => {
+    const emitter = new DropEmitter(new Vector3(), new Vector3(0, 3, 0), {
+      bounce: undefined,
+      stick: true,
+      restFor: [5, 5],
+    })
+    emitter.burst(1)
+    run(emitter, 2)
+    const particle = emitter.particles[0]
+    expect(particle.landed).toBe(true)
+    expect(particle.position.y).toBeCloseTo(1, 1)
+    const landedAt = particle.position.clone()
+    // Lying there it doesn't move, nor cast rays
+    const cast = vi.spyOn(game.physicsWorld!, 'castRayAndGetNormal')
+    run(emitter, 2)
+    expect(particle.position.equals(landedAt)).toBe(true)
+    expect(cast).not.toHaveBeenCalled()
+    // It decays its rest after it landed, not at its 100 s lifetime
+    expect(particle.decay).toBeLessThan(10)
+    run(emitter, 4)
+    expect(emitter.alive).toBe(false)
+  })
+
+  it('stick to the emitter\'s own ground without the collider', () => {
+    const emitter = new DropEmitter(new Vector3(), new Vector3(0, 3, 0), { bounce: undefined, stick: true })
+    emitter.collideWithScene = false
+    emitter.burst(1)
+    run(emitter, 2)
+    expect(emitter.particles[0].landed).toBe(true)
+    expect(emitter.particles[0].position.y).toBe(0)
   })
 
   it('pass through everything without a bounce', () => {

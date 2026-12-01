@@ -7,6 +7,7 @@ import { AdditiveBlending, Color, InstancedBufferAttribute, Matrix4, PointsNodeM
 import Game from '../../Game'
 import Emitter from './Emitter'
 import Particle from './Particle'
+import { recordParticleContact } from './particleContacts'
 import { focalScale, softDisc } from './particleShapes'
 
 /** A particle of a PooledEmitter: dead (age past its decay) until the emitter lets it out */
@@ -14,6 +15,8 @@ export class PooledParticle extends Particle {
   readonly velocity = new Vector3()
   /** 0 – 1, picked when it is let out: for sizes and colors that differ from particle to particle */
   seed = 0
+  /** It stuck where it hit (see `stick`): it stays put until it decays */
+  landed = false
 
   constructor() {
     super(0, new Vector3())
@@ -53,6 +56,15 @@ export interface PooledEmitterOptions {
   bounce?: number
   /** How much of its speed along the surface it loses on each bounce, and each moment it lies on it (0 – 1). Default 0.3 */
   friction?: number
+  /**
+   * Stays where it first hits something, as `bounce` would find it, instead of bouncing: snow settling, drops on a
+   * window. Lying there it no longer moves or casts rays, so it costs next to nothing
+   */
+  stick?: boolean
+  /** How long a particle that stuck stays (s), picked between the two, before it decays. Default: the rest of its life */
+  restFor?: [number, number]
+  /** How much particles' sizes differ (0 – 1): 0.4 makes some up to 40% smaller. Default 0 */
+  sizeVariation?: number
   /** How much a Wind in the scene carries it, see Emitter.windInfluence. Default 1 */
   windInfluence?: number
   blending?: Blending
@@ -62,10 +74,10 @@ export interface PooledEmitterOptions {
   hardness?: number
 }
 
-const _wind = new Vector3()
 const _from = new Vector3()
 const _step = new Vector3()
 const _normal = new Vector3()
+const _hitAt = new Vector3()
 const _toLocal = new Matrix4()
 const _turn = new Quaternion()
 /** Made on first use: Rapier is loaded by then, as the game has a physics world */
@@ -96,7 +108,9 @@ export function bounceOff(velocity: Vector3, n: Vector3, bounce: number, frictio
  */
 export default abstract class PooledEmitter extends Emitter {
   declare particles: PooledParticle[]
-  readonly options: Required<Omit<PooledEmitterOptions, 'repeat' | 'bounce' | 'texture'>> & Pick<PooledEmitterOptions, 'repeat' | 'bounce' | 'texture'>
+  readonly options: Required<Omit<PooledEmitterOptions, 'repeat' | 'bounce' | 'texture' | 'restFor'>> & Pick<PooledEmitterOptions, 'repeat' | 'bounce' | 'texture' | 'restFor'>
+  /** The wind its particles move with this update (m/s, in its own space), for `spawn()` and `steer()` */
+  protected readonly wind = new Vector3()
   /** Each particle's age against its life, 0 – 1, for the color */
   readonly lives: Float32Array<ArrayBuffer>
   readonly lifeNode: Node<'float'>
@@ -130,6 +144,8 @@ export default abstract class PooledEmitter extends Emitter {
       drag: 0,
       windInfluence: 1,
       friction: 0.3,
+      stick: false,
+      sizeVariation: 0,
       blending: AdditiveBlending,
       hardness: 0.2,
       ...options,
@@ -169,6 +185,7 @@ export default abstract class PooledEmitter extends Emitter {
       particle.age = 0
       particle.decay = shortest + Math.random() * (longest - shortest)
       particle.seed = Math.random()
+      particle.landed = false
       particle.position.set(0, 0, 0)
       particle.velocity.set(0, 0, 0)
       this.spawn(particle)
@@ -177,10 +194,25 @@ export default abstract class PooledEmitter extends Emitter {
     return false
   }
 
+  /** Extra forces on a particle in flight, each update before it moves: a sway, a pull. Change its velocity */
+  protected steer(_particle: PooledParticle, _delta: number): void {}
+
   /** Off the emitter's own ground, y = 0 */
   private hitGround(particle: PooledParticle, bounce: number, friction: number) {
     particle.position.y = 0
-    bounceOff(particle.velocity, _normal.set(0, 1, 0), bounce, friction)
+    this.bounceOrStick(particle, _normal.set(0, 1, 0), bounce, friction)
+  }
+
+  private bounceOrStick(particle: PooledParticle, n: Vector3, bounce: number, friction: number) {
+    if (!this.options.stick) {
+      bounceOff(particle.velocity, n, bounce, friction)
+      return
+    }
+    particle.landed = true
+    particle.velocity.set(0, 0, 0)
+    const restFor = this.options.restFor
+    if (restFor)
+      particle.decay = particle.age + restFor[0] + Math.random() * (restFor[1] - restFor[0])
   }
 
   /**
@@ -203,9 +235,12 @@ export default abstract class PooledEmitter extends Emitter {
       return
 
     const n = _normal.set(hit.normal.x, hit.normal.y, hit.normal.z)
+    // For the physics debug view, which can't see particles otherwise
+    if (Game.instance().physicsDebugRender?.enabled)
+      recordParticleContact(_hitAt.copy(_from).addScaledVector(_step, hit.timeOfImpact), n)
     // Just off the surface, so the next step starts outside it
     particle.position.copy(_from).addScaledVector(_step, hit.timeOfImpact).addScaledVector(n, SKIN).applyMatrix4(_toLocal)
-    bounceOff(particle.velocity, n.applyQuaternion(_turn), bounce, friction)
+    this.bounceOrStick(particle, n.applyQuaternion(_turn), bounce, friction)
   }
 
   /** `count` times its `burstScale`, at least one for any count */
@@ -220,7 +255,11 @@ export default abstract class PooledEmitter extends Emitter {
   }
 
   update(delta: number): void {
-    const { rate, repeat, gravity, drag, bounce, friction, size, opacity, fadeIn, fadeOut } = this.options
+    const { rate, repeat, gravity, drag, friction, stick, size, sizeVariation, opacity, fadeIn, fadeOut } = this.options
+    // Sticking particles hit things as bouncing ones do, and stay
+    const bounce = this.options.bounce ?? (stick
+      ? 0
+      : undefined)
 
     if (this.emitting) {
       this.owed += rate * delta
@@ -244,7 +283,7 @@ export default abstract class PooledEmitter extends Emitter {
       this.nextRepeat = 0
     }
 
-    const wind = this.windVelocity(_wind)
+    const wind = this.windVelocity(this.wind)
     const slow = Math.max(0, 1 - drag * delta)
     const physics = bounce !== undefined && this.collideWithScene
       ? Game.instance().physicsWorld
@@ -263,22 +302,25 @@ export default abstract class PooledEmitter extends Emitter {
       particle.age += delta
       const t = Math.min(1, particle.age / particle.decay)
 
-      const velocity = particle.velocity
-      velocity.y -= gravity * delta
-      velocity.multiplyScalar(slow)
-      _from.copy(particle.position)
-      particle.position.addScaledVector(velocity, delta).addScaledVector(wind, delta)
-      if (bounce !== undefined) {
-        if (physics)
-          this.hitScene(physics, particle, bounce, friction)
-        else if (particle.position.y < 0 && velocity.y < 0)
-          this.hitGround(particle, bounce, friction)
+      if (!particle.landed) {
+        const velocity = particle.velocity
+        this.steer(particle, delta)
+        velocity.y -= gravity * delta
+        velocity.multiplyScalar(slow)
+        _from.copy(particle.position)
+        particle.position.addScaledVector(velocity, delta).addScaledVector(wind, delta)
+        if (bounce !== undefined) {
+          if (physics)
+            this.hitScene(physics, particle, bounce, friction)
+          else if (particle.position.y < 0 && velocity.y < 0)
+            this.hitGround(particle, bounce, friction)
+        }
       }
 
       this.positions[i * 3] = particle.position.x
       this.positions[i * 3 + 1] = particle.position.y
       this.positions[i * 3 + 2] = particle.position.z
-      this.scales[i] = size[0] + (size[1] - size[0]) * t
+      this.scales[i] = (size[0] + (size[1] - size[0]) * t) * (1 - sizeVariation * particle.seed)
       this.alphas[i] = opacity * Math.min(1, fadeIn > 0
         ? t / fadeIn
         : 1) * Math.min(1, (1 - t) / Math.max(fadeOut, 1e-3))
