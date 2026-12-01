@@ -1,5 +1,5 @@
 import type { BufferGeometry } from 'three'
-import type { Camera, MeshStandardNodeMaterial, WebGPURenderer } from 'three/webgpu'
+import type { Camera, MeshStandardNodeMaterial, Scene, WebGPURenderer } from 'three/webgpu'
 import type { PropertyField } from '../../Editor/EditorHelper'
 import type { SceneObjectData } from '../../Scene/types'
 import type { ShapePoint } from './waterShape'
@@ -23,7 +23,7 @@ export const WATER_TYPE = 'prefab:Water'
 /** What of three's ReflectorBaseNode the terrain reflection wraps */
 interface ReflectorInternals {
   getVirtualCamera(camera: Camera): Camera
-  updateBefore(frame: { renderer: WebGPURenderer }): unknown
+  updateBefore(frame: { renderer: WebGPURenderer, scene: Scene }): unknown
 }
 
 export interface WaterProps {
@@ -237,7 +237,7 @@ export default class Water extends WithEditorHelper(GameObject) {
     if (this.props.reflectTerrain) {
       terrain = reflector({ resolutionScale: 0.5, bounces: false })
       const base = (terrain as unknown as { reflector: ReflectorInternals }).reflector
-      // It sees the terrains alone, over nothing (alpha 0), so the sky's reflection stays where there's no terrain
+      // It sees the terrains alone, so the sky's reflection stays where there's no terrain
       const camera = base.getVirtualCamera.bind(base)
       base.getVirtualCamera = (c: Camera) => {
         const virtual = camera(c)
@@ -245,16 +245,25 @@ export default class Water extends WithEditorHelper(GameObject) {
         return virtual
       }
       const update = base.updateBefore.bind(base)
-      base.updateBefore = (frame: { renderer: WebGPURenderer }) => {
+      base.updateBefore = (frame: { renderer: WebGPURenderer, scene: Scene }) => {
         const r = frame.renderer
+        const scene = frame.scene as Scene & { backgroundNode?: unknown }
         const color = r.getClearColor(new Color())
         const alpha = r.getClearAlpha()
+        const background = scene.background
+        const backgroundNode = scene.backgroundNode
+        // Over nothing: a scene's background (a colour, an environment map) would fill the whole mirror and cover the
+        // sky, the clouds and the haze the water mirrors where there's no terrain
         r.setClearColor(color, 0)
+        scene.background = null
+        scene.backgroundNode = null
         try {
           return update(frame)
         }
         finally {
           r.setClearColor(color, alpha)
+          scene.background = background
+          scene.backgroundNode = backgroundNode
         }
       }
       // The mirror's plane: the water's, facing up
