@@ -15,6 +15,7 @@ import { materialGraphs } from '../Graph/Material/MaterialGraphs'
 import { LIGHT_REGISTRY } from '../Prefab/Lights/index'
 import { getPrefab, spawnPrefab } from '../Prefab/PrefabRegistry'
 import { PRIMITIVE_REGISTRY } from '../Prefab/Primitives/index'
+import { registerSkyPrefabs } from '../Prefab/Sky/registerSkyPrefabs'
 import { SCATTER_TYPE } from '../Scatter/scatterData'
 import ScatterLayer from '../Scatter/ScatterLayer'
 import Terrain from '../Terrain/Terrain'
@@ -34,7 +35,8 @@ import { registerSceneObject, registerSceneObjectResolver } from './SceneObjectR
  *   The server builds their colliders, see primitiveSceneObjects
  * - `Light:<AmbientLight|DirectionalLight|…>` props: color, intensity, castShadow, shadowMapSize (+ shadowArea, shadowFar for directional lights)
  * - `Model` props: resource (name of a loaded gltfModel), castShadow, receiveShadow
- * - `prefab:<key>` any prefab of the prefab registry, by its key
+ * - `prefab:<key>` any prefab of the prefab registry, by its key. The sky's (`prefab:Sun`, `prefab:Sky`, `prefab:Atmosphere`,
+ *   `prefab:Wind`, `prefab:Clouds`) save their settings as props, see Prefab/Sky/skySystem
  * - `LogicGraph` props: graph, side ('client' | 'server' | 'both'), target, parameters. Runs a logic graph, see
  *   Graph/Logic/logicGraphObject (which the server registers too)
  * - `Terrain` props: see TerrainProps. A heightmap with painted material layers; the server builds its heightfield
@@ -351,6 +353,8 @@ export function registerBuiltinSceneObjects() {
     client: data => new ScatterLayer(data),
     serialize: layer => layer.sceneProps(),
   })
+
+  registerSkyPrefabs()
 
   registerSceneObjectResolver((type) => {
     if (!type.startsWith('prefab:'))
