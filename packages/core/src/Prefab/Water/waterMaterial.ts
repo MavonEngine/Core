@@ -1,12 +1,16 @@
 import type { PushPoints } from '../../Shaders/Nodes/pushPoints'
 import * as tsl from 'three/tsl'
-import { Color, MeshStandardNodeMaterial, Vector2, Vector3, Vector4 } from 'three/webgpu'
+import { Color, DoubleSide, MeshStandardNodeMaterial, Vector2, Vector3, Vector4 } from 'three/webgpu'
 import { valueNoise2D } from '../../Shaders/Nodes/noise'
 import { RING_GROWTH } from './waterGeometry'
 
 // TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
 const {
+  abs,
   cameraFar,
+  cameraPosition,
+  faceDirection,
+  frontFacing,
   cameraNear,
   clamp,
   cos,
@@ -121,7 +125,13 @@ function gerstner(u: WaterUniforms, xz: N, spacing?: N) {
  * depth), fading to the deep colour; where it meets the ground or anything standing in it, foam
  */
 export function createWaterMaterial(u: WaterUniforms, push: PushPoints, reversedDepth: boolean): MeshStandardNodeMaterial {
-  const material = new MeshStandardNodeMaterial({ transparent: true, metalness: 0, roughness: 0.04 })
+  // Both sides: from under the water its surface shows too
+  const material = new MeshStandardNodeMaterial({
+    transparent: true,
+    metalness: 0,
+    roughness: 0.04,
+    side: DoubleSide,
+  })
 
   // Where each vertex would be on a calm sea, clipped to the water's extent: the waves are sampled there
   const ring = modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz
@@ -154,7 +164,8 @@ export function createWaterMaterial(u: WaterUniforms, push: PushPoints, reversed
     return normalize(vec3(normal.x.sub(slope.x), normal.y, normal.z.sub(slope.y)))
   })().toVar()
 
-  material.normalNode = transformNormalToView(surfaceNormal)
+  // Seen from below, the surface faces down
+  material.normalNode = transformNormalToView(surfaceNormal.mul(faceDirection))
 
   /** How much water lies between the surface and the scene behind it, along the view, at screen point `at` */
   const thicknessAt = (at: N) => {
@@ -176,11 +187,18 @@ export function createWaterMaterial(u: WaterUniforms, push: PushPoints, reversed
   const foamNoise = valueNoise2D(positionWorld.xz.mul(1.7).add(u.time.mul(0.3)))
   const foam = float(1).sub(smoothstep(0, max(u.foamWidth, 0.01), thickness.add(foamNoise.mul(u.foamWidth).mul(0.6)))).mul(u.foam).toVar()
 
+  // From below: what's above shows only through a window overhead (Snell's: light from above the water comes down within
+  // about 48.6° of straight up), all the light from above gathered there, so brighter; further out the surface mirrors
+  // the water below it
+  const view = normalize(cameraPosition.sub(positionWorld))
+  const snell = smoothstep(0.64, 0.72, abs(dot(view, surfaceNormal))).toVar()
+  const fromBelow = screenUV.sub(surfaceNormal.xz.mul(u.refraction).mul(2))
+
   // The body of the water, lit as a surface: deep colour, white foam
-  material.colorNode = vec4(mix(u.deepColor, vec3(0.9), foam), 1)
+  material.colorNode = vec4(select(frontFacing, mix(u.deepColor, vec3(0.9), foam), u.deepColor.mul(0.6)), 1)
   // What shows through it: the scene behind, tinted the more water there is
-  material.backdropNode = viewportSharedTexture(seen).rgb.mul(mix(u.shallowColor, vec3(1), pow(through, 0.5)))
-  material.backdropAlphaNode = through.mul(float(1).sub(foam))
+  material.backdropNode = select(frontFacing, viewportSharedTexture(seen).rgb.mul(mix(u.shallowColor, vec3(1), pow(through, 0.5))), viewportSharedTexture(fromBelow).rgb.mul(mix(u.shallowColor, vec3(1), 0.7)).mul(1.8))
+  material.backdropAlphaNode = select(frontFacing, through.mul(float(1).sub(foam)), snell)
 
   return material
 }

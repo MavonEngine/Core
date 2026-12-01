@@ -9,6 +9,7 @@ import { collectPushPoints, PushPoints } from '../../Shaders/Nodes/pushPoints'
 import GameObject from '../../World/GameObject'
 import { readProps } from '../Sky/props'
 import { skyState } from '../Sky/skyState'
+import { watchUnderwater } from './underwater'
 import { waterRingGeometry } from './waterGeometry'
 import { createWaterMaterial, createWaterUniforms, GRAVITY } from './waterMaterial'
 
@@ -94,6 +95,8 @@ const SEA_EASE = 3
  *     physical material does; the Atmosphere hazes it in the distance
  *   - anything in the world with `getPushPoints()` (PushSource), and `setPushPoints()`: rings spread around them
  *   - a Terrain or any other mesh: the shore shows where they meet the water, from the scene's depth
+ * Under it, the picture blurs and fades into the water's colour (underwater.ts), and the surface above shows the sky
+ * through a bright window overhead, the water's own colour further out
  */
 export default class Water extends WithEditorHelper(GameObject) {
   readonly props: WaterProps
@@ -101,6 +104,7 @@ export default class Water extends WithEditorHelper(GameObject) {
   readonly uniforms = createWaterUniforms()
   readonly pushPoints = new PushPoints(MAX_PUSH_POINTS)
   private extraPushPoints: { position: Vector3, radius: number }[] = []
+  private stopUnderwater: () => void
   /** The waves as they are, easing towards what the props or the Wind ask for */
   private sea = {
     started: false,
@@ -126,6 +130,7 @@ export default class Water extends WithEditorHelper(GameObject) {
     this.applyLook()
     Game.instance().scene.add(this.mesh)
     Game.instance().on('beforeRender', this.onFrame)
+    this.stopUnderwater = watchUnderwater(this)
 
     this.registerEditorHelper(position, 'Water', {
       onMove: delta => this.position.add(delta),
@@ -149,9 +154,25 @@ export default class Water extends WithEditorHelper(GameObject) {
     this.extraPushPoints = points
   }
 
-  /** The surface's height at world (x, z) on a calm sea (m): its position's. For floating things, add the waves' */
+  /** The surface's height on a calm sea (m): its position's */
   get level(): number {
     return this.position.y
+  }
+
+  /**
+   * The surface's height at world (x, z) with the waves as they are now, undefined outside the water: for floating
+   * things, or whether something is under water. The waves' sideways push is left out
+   */
+  heightAt(x: number, z: number): number | undefined {
+    const level = this.surfaceAt(x, z)
+    if (level === undefined)
+      return undefined
+    let y = level
+    this.uniforms.waves.forEach((wave, i) => {
+      const { x: dx, y: dz, z: amplitude, w: k } = wave.value
+      y += amplitude * Math.sin(k * (dx * x + dz * z) - this.uniforms.phases[i]!.value)
+    })
+    return y
   }
 
   /**
@@ -328,6 +349,7 @@ export default class Water extends WithEditorHelper(GameObject) {
 
   destroy(): void {
     Game.instance().off('beforeRender', this.onFrame)
+    this.stopUnderwater()
     this.mesh.removeFromParent()
     this.mesh.geometry.dispose()
     this.mesh.material.dispose()
