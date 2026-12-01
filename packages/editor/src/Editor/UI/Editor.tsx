@@ -6,6 +6,7 @@ import Assets from './Assets/Assets'
 import BrushesPanel from './Brushes/BrushesPanel'
 import CanvasPanel from './CanvasPanel'
 import DockArea from './DockArea'
+import DockToggles, { useDock } from './DockToggles'
 import styles from './Editor.module.css'
 import GraphsView from './Graphs/GraphsView'
 import PanelHeader from './PanelHeader'
@@ -24,6 +25,9 @@ function Editor() {
     storage: localStorage,
   })
   const [activity, setActivity] = useState<Activity>('scene')
+  const left = useDock()
+  const bottom = useDock()
+  const right = useDock()
   // The scene's labels hang off <body>, above the editor: hidden while a view covers the scene
   useEffect(() => {
     document.body.classList.toggle('editor-full-view', activity !== 'scene')
@@ -32,7 +36,9 @@ function Editor() {
 
   return (
     <div className={styles.root}>
-      <TopBar />
+      <TopBar>
+        <DockToggles left={left} bottom={bottom} right={right} disabled={activity !== 'scene'} />
+      </TopBar>
       <div className={styles.main}>
         <ActivityBar active={activity} onSelect={setActivity} />
         <div className={styles.workspace}>
@@ -58,7 +64,7 @@ function Editor() {
             </div>
           )}
           <Group defaultLayout={defaultLayout} onLayoutChanged={onLayoutChanged} orientation="horizontal" className={styles.editor}>
-            <Panel id="left" collapsible minSize={140} defaultSize="268px" data-separator="active" className={styles.panel}>
+            <Panel id="left" panelRef={left.ref} onResize={left.onResize} collapsible minSize={140} defaultSize="268px" data-separator="active" className={styles.panel}>
               <DockArea
                 location="left"
                 builtins={[
@@ -81,7 +87,7 @@ function Editor() {
               <div className={styles.panelContent}>
                 <Group orientation="vertical" className={styles.middleGroup}>
                   <CanvasPanel />
-                  <Panel id="horizontal" defaultSize="240px" className={styles.panel}>
+                  <Panel id="horizontal" panelRef={bottom.ref} onResize={bottom.onResize} collapsible minSize={100} defaultSize="240px" className={styles.panel}>
                     <DockArea
                       location="bottom"
                       builtins={[
@@ -97,7 +103,7 @@ function Editor() {
                 </Group>
               </div>
             </Panel>
-            <Panel collapsible={true} id="right" minSize={180} defaultSize="300px" className={styles.panel}>
+            <Panel id="right" panelRef={right.ref} onResize={right.onResize} collapsible minSize={180} defaultSize="300px" className={styles.panel}>
               <DockArea
                 location="right"
                 builtins={[

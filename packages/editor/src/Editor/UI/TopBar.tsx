@@ -1,10 +1,11 @@
+import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 import Icon from './Icon'
 import styles from './TopBar.module.css'
 import { useActiveScene } from './useActiveScene'
 
-/** The editor's title bar: the scene being edited, whether it is saved, the server connection and Save */
-export default function TopBar() {
+/** The editor's title bar: the scene being edited, whether it is saved, the server connection and Save. `children` go before the server pill */
+export default function TopBar({ children }: { children?: ReactNode }) {
   const scene = useActiveScene()
   const saveState = useSaveState()
 
@@ -25,6 +26,8 @@ export default function TopBar() {
       </div>
 
       <div className={styles.spacer} />
+
+      {children}
 
       <ServerPill />
 

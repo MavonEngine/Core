@@ -146,6 +146,18 @@ const icons = {
     path('M4 9v6h4l5 4V5L8 9z'),
     path('M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12'),
   ],
+  dockLeft: [
+    rect(3, 4, 18, 16, 2),
+    path('M9 4v16'),
+  ],
+  dockBottom: [
+    rect(3, 4, 18, 16, 2),
+    path('M3 14h18'),
+  ],
+  dockRight: [
+    rect(3, 4, 18, 16, 2),
+    path('M15 4v16'),
+  ],
 } satisfies Record<string, Shape[]>
 
 export type IconName = keyof typeof icons
