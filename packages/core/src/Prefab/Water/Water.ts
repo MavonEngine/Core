@@ -110,6 +110,8 @@ export const WATER_REFLECTION_LAYER = 29
 const TERRAIN_SCAN = 0.5
 /** Seconds the sea takes to settle (about two thirds of the way) into a new wind or setting */
 const SEA_EASE = 3
+/** Seconds the wet shore takes to dry down (about two thirds of the way) once the waves calm */
+const SHORE_DRYING = 60
 
 /**
  * Water: a surface of waves, see-through where it's shallow and deep-coloured where it's deep, with foam where it meets
@@ -138,6 +140,8 @@ export default class Water extends WithEditorHelper(GameObject) {
   /** The terrain mirror pass, while `reflectTerrain` */
   private reflection?: ReturnType<typeof reflector>
   private terrainScan = 0
+  /** How high above the calm level the shore is wet (m) */
+  private wetLine = 0
   private stopUnderwater: () => void
   private stopShore: () => void
   /** The waves as they are, easing towards what the props or the Wind ask for */
@@ -362,6 +366,11 @@ export default class Water extends WithEditorHelper(GameObject) {
       sea.height += (height - sea.height) * ease
       sea.length += (length - sea.length) * ease
     }
+
+    // The shore is wet as high as the waves reach: up at once when they grow, drying down slowly when they calm
+    const reach = sea.height * SPECTRUM.reduce((sum, [, , share]) => sum + share, 0) / 2
+    this.wetLine = Math.max(reach, this.wetLine - delta * Math.max(this.wetLine, 0.05) / SHORE_DRYING)
+    this.uniforms.wetLine.value = this.wetLine
 
     SPECTRUM.forEach(([lengthShare, turn, heightShare], i) => {
       // Travelling away from the bearing they come from

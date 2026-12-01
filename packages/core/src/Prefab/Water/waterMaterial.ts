@@ -71,6 +71,8 @@ export function createWaterUniforms() {
     speeds: Array.from({ length: WAVE_COUNT }, () => uniform(0)),
     /** The calm surface's height (m) */
     level: uniform(0),
+    /** How high above the calm level the shore is wet (m): see Water's wetLine */
+    wetLine: uniform(0),
     /** How sharp the crests are, 0 – 1 */
     choppiness: uniform(0.6),
     /** Small ripples on top, 0 – 1 */
