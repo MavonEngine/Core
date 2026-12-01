@@ -3,7 +3,7 @@ import type { Node, Object3D, WebGPURendererParameters } from 'three/webgpu'
 import { Inspector } from 'three/examples/jsm/inspector/Inspector.js'
 import { pass } from 'three/tsl'
 import { InspectorBase, Mesh, PCFShadowMap, RenderPipeline, SkeletonHelper, SkinnedMesh, WebGPURenderer } from 'three/webgpu'
-import { autoLodDebug, autoLodStats, updateAutoLod } from './AutoLod/AutoLodMesh'
+import { autoLodDebug, autoLodStats, setAutoLodView, updateAutoLod } from './AutoLod/AutoLodMesh'
 import Game from './Game'
 import FrameLimiter from './Utils/FrameLimiter'
 import SkeletonAxesHelper from './Utils/SkeletonAxesHelper'
@@ -100,7 +100,7 @@ export default class Renderer {
       })
 
       const autoLod = renderDebug.addFolder({ title: 'Auto LOD', expanded: false })
-      autoLod.addBinding(autoLodDebug, 'showClusters', { label: 'show clusters' })
+      autoLod.addBinding(autoLodDebug, 'showClusters', { label: 'show levels' }).on('change', ({ value }) => setAutoLodView(value))
       autoLod.addBinding(this.autoLodInfo, 'triangles', { readonly: true, interval: 500 })
 
       renderDebug.addBinding(this.options, 'armature').on('change', () => {

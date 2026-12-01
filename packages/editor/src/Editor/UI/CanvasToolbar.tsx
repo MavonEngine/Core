@@ -38,6 +38,17 @@ export const SHADE_MODES: { mode: ShadeMode, label: string, paths: string[] }[] 
       'M3 15h18',
     ],
   },
+  {
+    mode: 'lod',
+    label: 'LOD levels',
+    paths: [
+      'M12 3L3 20h18Z',
+      'M7.5 11.5h9',
+      'M12 11.5L9.75 16',
+      'M12 11.5l2.25 4.5',
+      'M5.25 16h13.5',
+    ],
+  },
 ]
 
 /** Closes a popup on a pointer press outside it */

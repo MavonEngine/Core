@@ -40,6 +40,8 @@ export interface VegetationEntry {
   maxDistance: number
   castShadow: boolean
   receiveShadow: boolean
+  /** Fewer triangles further away, from the model's Auto LOD clusters (see `LodCuts`) */
+  autoLod?: boolean
 }
 
 export interface VegetationGroup {
@@ -108,6 +110,10 @@ export function vegetationEntryFrom(value: unknown): VegetationEntry | undefined
     maxDistance,
     castShadow: raw.castShadow !== false,
     receiveShadow: raw.receiveShadow !== false,
+    // Left out when off, so entries without it stay as they were
+    ...(raw.autoLod === true
+      ? { autoLod: true }
+      : {}),
   }
 }
 

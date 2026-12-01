@@ -19,7 +19,7 @@ export function modelMeshes(root: Object3D): Mesh[] {
 }
 
 /**
- * Why Auto LOD leaves a mesh as it is, or undefined when it takes it. Like Nanite at first, it takes rigid triangle
+ * Why Auto LOD leaves a mesh as it is, or undefined when it takes it. It takes rigid triangle
  * meshes with one material only
  */
 export function autoLodUnsupported(mesh: Mesh): string | undefined {

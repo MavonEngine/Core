@@ -1,5 +1,5 @@
 import type { CompiledMaterial } from '@mavonengine/core/Graph/Material/compileMaterialGraph'
-import type { Object3D, Texture } from 'three'
+import type { BufferGeometry, Object3D, Texture } from 'three'
 import type { ImportedAsset } from './shared'
 import {
   Box3,
@@ -32,6 +32,34 @@ export interface PreviewSources {
   material(entry: ImportedAsset): Promise<CompiledMaterial>
   /** The loaded map of an HDRI, the game's own: the preview shows it but leaves it be */
   environment(entry: ImportedAsset): Texture | undefined
+  /**
+   * A model's Auto LOD cap: the most triangles it draws however close, wherever it's used in the game. The preview
+   * sets it, and shows the model at it
+   */
+  lod?: ModelLodSource
+}
+
+/** What the preview needs of the engine's Auto LOD (see @mavonengine/core's `loadModelLod()` and model settings) */
+export interface ModelLodSource {
+  /** The model's levels of detail, loaded or built (slow for a large model the first time) */
+  load(entry: ImportedAsset): Promise<{
+    /** The triangles of the meshes Auto LOD takes */
+    triangles: number
+    cuts(geometry: BufferGeometry, maxTriangles: number): { pick(maxError: number): BufferGeometry } | undefined
+  }> | undefined
+  /** The cap now, 0 for none */
+  get(entry: ImportedAsset): number
+  set(entry: ImportedAsset, maxTriangles: number): void
+  /** Calls `listener` when the cap changes, anywhere. Returns a function that stops it */
+  subscribe(entry: ImportedAsset, listener: () => void): () => void
+}
+
+function count(n: number): string {
+  return n >= 1000
+    ? `${(n / 1000).toFixed(n >= 100_000
+      ? 0
+      : 1)}k`
+    : String(n)
 }
 
 /** Furthest the Displacement slider goes, in the shape's units (the sphere's radius is 1) */
@@ -120,10 +148,21 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
   const displacementValue = element('output')
   const displacement = element('label', { title: 'How far the height map moves the surface. Only this preview' }, ['Displacement', displacementSlider, displacementValue])
   displacement.hidden = true
+  // Models: their Auto LOD cap, set up on demand (building a large model's levels takes a while)
+  const lodSetup = element('button', { type: 'button', textContent: 'LOD', title: 'Set up Auto LOD: load or build this model\'s levels of detail, to cap its triangles' })
+  lodSetup.style.width = 'auto'
+  lodSetup.style.padding = '0 8px'
+  const lodSlider = element('input', { type: 'range', min: '0', step: '1' })
+  const lodValue = element('output')
+  const lod = element('label', { title: 'Auto LOD: the most triangles this model draws however close, wherever it\'s used (Models and vegetation with Auto LOD on). It gets coarser from here with distance' }, ['Max tris', lodSlider, lodValue])
+  lod.hidden = true
   const header = element('div', { className: 'ph-preview-header' }, [
     element('span', { className: 'ph-preview-title', textContent: `${entry.name} (${entry.resolution})` }),
     ...(entry.kind === 'textures'
       ? [displacement, shapeSelect]
+      : []),
+    ...(entry.kind === 'models' && sources.lod
+      ? [lodSetup, lod]
       : []),
     close,
   ])
@@ -172,6 +211,7 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
   /** What the preview made and disposes when it closes */
   const owned: { dispose(): void }[] = []
   let closed = false
+  let stopLod: (() => void) | undefined
 
   if (entry.kind === 'hdris') {
     hdri = sources.environment(entry)
@@ -207,6 +247,67 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
       shown = model.clone(true)
       scene.add(shown)
       frame(shown, camera, controls)
+      const copy = shown
+      lodSetup.addEventListener('click', () => {
+        const source = sources.lod!
+        const loading = source.load(entry)
+        if (!loading)
+          return
+        lodSetup.disabled = true
+        lodSetup.textContent = 'LOD…'
+        hint.textContent = 'Building the levels of detail…'
+        loading.then((levels) => {
+          if (closed)
+            return
+          lodSetup.hidden = true
+          hint.textContent = 'Drag to orbit · scroll to zoom · right-drag to pan'
+          if (!levels.triangles) {
+            hint.textContent = 'Too few triangles for Auto LOD: drawn as it is'
+            return
+          }
+          // The copy's meshes share the model's geometries: the levels are made for those
+          const meshes: { mesh: Mesh, geometry: BufferGeometry }[] = []
+          copy.traverse((o) => {
+            if (o instanceof Mesh)
+              meshes.push({ mesh: o, geometry: o.geometry })
+          })
+          const full = levels.triangles
+          lodSlider.max = String(full)
+          lodSlider.step = String(Math.max(1, Math.round(full / 200)))
+          const show = () => {
+            const cap = source.get(entry)
+            lodSlider.value = String(cap || full)
+            lodValue.textContent = cap
+              ? count(cap)
+              : 'full'
+            // The finest level under the cap, as the game draws it up close
+            let drawn = 0
+            let total = 0
+            for (const { mesh, geometry } of meshes) {
+              mesh.geometry = (cap
+                ? levels.cuts(geometry, cap)?.pick(0)
+                : undefined) ?? geometry
+              drawn += (mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position').count) / 3
+              total += (geometry.index?.count ?? geometry.getAttribute('position').count) / 3
+            }
+            // Dense scans look the same at a tenth of their triangles: the count shows it's working
+            hint.textContent = `Drawing ${Math.round(drawn).toLocaleString()} of ${Math.round(total).toLocaleString()} triangles · up close, it gets coarser with distance`
+          }
+          show()
+          lodSlider.addEventListener('input', () => {
+            const v = Number(lodSlider.value)
+            source.set(entry, v >= full
+              ? 0
+              : Math.max(1, Math.round(v)))
+          })
+          stopLod = source.subscribe(entry, show)
+          lod.hidden = false
+        }, (err: Error) => {
+          lodSetup.disabled = false
+          lodSetup.textContent = 'LOD'
+          hint.textContent = `Could not set up Auto LOD: ${err.message}`
+        })
+      })
     }
     else {
       hint.textContent = `${entry.name} isn't loaded yet`
@@ -277,6 +378,7 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
     if (closed)
       return
     closed = true
+    stopLod?.()
     observer.disconnect()
     controls.dispose()
     void renderer.setAnimationLoop(null)

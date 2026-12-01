@@ -2,6 +2,7 @@ import type { Camera, Material, Mesh } from 'three'
 import type { ClusterDag } from './clusterDag'
 import type { LodView } from './selectClusters'
 import { BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Frustum, Matrix4, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three'
+import { errorForTriangles } from './lodCuts'
 import { selectClusters } from './selectClusters'
 
 const active = new Set<AutoLodMesh>()
@@ -10,9 +11,32 @@ const matrix = new Matrix4()
 const cameraPosition = new Vector3()
 const color = new Color()
 
-/** Shows every Auto LOD mesh's drawn clusters in a colour each, instead of its material */
+/**
+ * Shows every Auto LOD mesh's drawn triangles coloured by their detail level instead of its material: green at full
+ * detail through yellow to red at the coarsest, each triangle a little lighter or darker so they show. Set it with
+ * `setAutoLodView()` to switch at once
+ */
 export const autoLodDebug = {
   showClusters: false,
+}
+
+/** The hue of a detail level: green (full detail) through yellow and orange to red from level 6 on */
+const LEVEL_HUES = [0.33, 0.25, 0.17, 0.12, 0.07, 0.03, 0]
+
+/** Switches every Auto LOD mesh to the level view or back to its material now, rather than on its next update */
+export function setAutoLodView(show: boolean) {
+  autoLodDebug.showClusters = show
+  for (const lod of active)
+    lod.refreshView()
+}
+
+/** Whether `mesh` is drawn with Auto LOD */
+export function isAutoLodMesh(mesh: Mesh): boolean {
+  for (const lod of active) {
+    if (lod.mesh === mesh)
+      return true
+  }
+  return false
 }
 
 /**
@@ -25,6 +49,11 @@ export class AutoLodMesh {
   readonly dag: ClusterDag
   /** The most pixels a cluster's simplification may move its surface on screen */
   errorPixels = 1
+  /**
+   * How far away detail holds: 1 as `errorPixels` says, 0.5 drops each level at half the distance, 2 at twice it
+   */
+  distanceScale = 1
+  private _maxTriangles = 0
   /** Triangles drawn the last frame */
   triangles = 0
 
@@ -72,6 +101,21 @@ export class AutoLodMesh {
     active.add(this)
   }
 
+  /** The most triangles it draws, however close: its finest detail. 0 for the full mesh */
+  get maxTriangles(): number {
+    return this._maxTriangles
+  }
+
+  set maxTriangles(value: number) {
+    value = Math.max(0, Math.round(value))
+    if (value === this._maxTriangles)
+      return
+    this._maxTriangles = value
+    this.view.minError = value > 0 && value < this.sourceTriangles
+      ? errorForTriangles(this.dag, value)
+      : 0
+  }
+
   /** The triangles the mesh has at full detail */
   get sourceTriangles(): number {
     return this.dag.sourceIndexCount / 3
@@ -86,7 +130,8 @@ export class AutoLodMesh {
     view.x = cameraPosition.x
     view.y = cameraPosition.y
     view.z = cameraPosition.z
-    view.threshold = this.errorPixels
+    // A level's projected error falls with distance, so scaling the threshold scales where each level switches
+    view.threshold = this.errorPixels / Math.max(this.distanceScale, 1e-3)
 
     if (camera instanceof OrthographicCamera) {
       view.orthographic = true
@@ -156,16 +201,30 @@ export class AutoLodMesh {
   }
 
   /** Draws the chosen clusters in a colour each, so the levels and their borders show */
+  /** Shows or hides the level view as `autoLodDebug` says */
+  refreshView() {
+    if (autoLodDebug.showClusters)
+      this.showClusters(this.previousCount)
+    else
+      this.hideClusters()
+  }
+
   private showClusters(count: number) {
+    if (count < 0)
+      return
     const position = this.source.getAttribute('position')
     const positions = new Float32Array(this.triangles * 9)
     const colors = new Float32Array(this.triangles * 9)
     let at = 0
     for (let s = 0; s < count; s++) {
-      const c = this.selected[s]!
-      color.setHSL((c * 0.618034) % 1, 0.65, 0.35 + (this.dag.level[c]! % 4) * 0.1)
+      // What's drawn, which `selected` may have moved on from
+      const c = this.previous[s]!
+      const hue = LEVEL_HUES[Math.min(this.dag.level[c]!, LEVEL_HUES.length - 1)]!
       const start = this.dag.indexStart[c]!
       for (let k = start; k < start + this.dag.indexCount[c]!; k++) {
+        // Each triangle a little lighter or darker than its neighbours, so they stand apart
+        if ((k - start) % 3 === 0)
+          color.setHSL(hue, 0.75, 0.38 + ((k / 3 * 0.618034) % 1) * 0.2)
         const v = this.dag.indices[k]!
         positions[at] = position.getX(v)
         positions[at + 1] = position.getY(v)

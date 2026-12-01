@@ -12,6 +12,7 @@ import { Mesh, MeshStandardMaterial, OrthographicCamera, Vector3 } from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { AutoLodMesh } from '../AutoLod/AutoLodMesh'
 import { autoLodUnsupported, loadAutoLod, modelMeshes } from '../AutoLod/autoLodModel'
+import { loadModelLodSettings, modelLodSettings, onModelLodSettings, setModelLodSettings } from '../AutoLod/modelLodSettings'
 import { WithEditorHelper } from '../Editor/WithEditorHelper'
 import Game from '../Game'
 import { LOGIC_GRAPH_TYPE, LogicGraphObject, runsOn } from '../Graph/Logic/logicGraphObject'
@@ -51,7 +52,7 @@ import '../Particles/Effects/Sparks'
  *   Missing params use their defaults, a missing pivot is 'center', collision is on unless false.
  *   The server builds their colliders, see primitiveSceneObjects
  * - `Light:<AmbientLight|DirectionalLight|…>` props: color, intensity, castShadow, shadowMapSize (+ shadowArea, shadowFar for directional lights)
- * - `Model` props: resource (name of a loaded gltfModel), castShadow, receiveShadow, autoLod, lodErrorPixels
+ * - `Model` props: resource (name of a loaded gltfModel), castShadow, receiveShadow, autoLod, lodErrorPixels, lodDistance
  * - `prefab:<key>` any prefab of the prefab registry, by its key. The sky's (`prefab:Sun`, `prefab:Sky`, `prefab:Atmosphere`,
  *   `prefab:Wind`, `prefab:Clouds`) save their settings as props, see Prefab/Sky/skySystem
  * - `ParticleEffect` props: effect (a registered particle effect's name, e.g. `Smoke`), playing (false waits for a
@@ -214,6 +215,8 @@ export class ModelObject extends GameObject implements EditorHelperAttachment {
   private lods: AutoLodMesh[] = []
   private _autoLod = false
   private _lodErrorPixels = 1
+  private _lodDistance = 1
+  private offLodSettings: () => void
   /** Bumped on every Auto LOD change, so a load that finishes after a newer one is dropped */
   private lodRequest = 0
   autoLodStatus: AutoLodStatus = 'off'
@@ -226,6 +229,11 @@ export class ModelObject extends GameObject implements EditorHelperAttachment {
     this.gltf = gltf
     this.instance = clone(gltf.scene) as Group
     Game.instance().scene.add(this.instance)
+    // The model's Auto LOD settings, changed on any instance of it, apply to all
+    this.offLodSettings = onModelLodSettings((changed) => {
+      if (changed === resource)
+        this.applyLodSettings()
+    })
   }
 
   setShadows(cast: boolean, receive: boolean) {
@@ -249,7 +257,7 @@ export class ModelObject extends GameObject implements EditorHelperAttachment {
     return receive
   }
 
-  /** Whether the meshes draw only as much detail as the camera can see, Nanite-style */
+  /** Whether the meshes draw only as much detail as the camera can see */
   get autoLod(): boolean {
     return this._autoLod
   }
@@ -275,6 +283,17 @@ export class ModelObject extends GameObject implements EditorHelperAttachment {
       lod.errorPixels = value
   }
 
+  /** How far away Auto LOD keeps detail: 1 by default, lower drops it sooner (0.5 at half the distance) */
+  get lodDistance(): number {
+    return this._lodDistance
+  }
+
+  set lodDistance(value: number) {
+    this._lodDistance = value
+    for (const lod of this.lods)
+      lod.distanceScale = value
+  }
+
   /** The Auto LOD triangles drawn the last frame, and how many the meshes have */
   get autoLodTriangles(): { drawn: number, total: number } {
     let drawn = 0
@@ -293,10 +312,13 @@ export class ModelObject extends GameObject implements EditorHelperAttachment {
     const source = Game.instance().resources.sources.find(s => s.name === this.resource)
     const path = source && [source.path].flat()[0]
     try {
-      const data = await loadAutoLod(path, this.gltf.scene, (done, total) => {
-        if (request === this.lodRequest)
-          this.autoLodMessage = `building ${done}/${total} meshes`
-      })
+      const [data] = await Promise.all([
+        loadAutoLod(path, this.gltf.scene, (done, total) => {
+          if (request === this.lodRequest)
+            this.autoLodMessage = `building ${done}/${total} meshes`
+        }),
+        loadModelLodSettings(this.resource),
+      ])
       // Turned off, again, or destroyed meanwhile
       if (request !== this.lodRequest)
         return
@@ -307,8 +329,10 @@ export class ModelObject extends GameObject implements EditorHelperAttachment {
           return []
         const lod = new AutoLodMesh(mesh, dag)
         lod.errorPixels = this._lodErrorPixels
+        lod.distanceScale = this._lodDistance
         return [lod]
       })
+      this.applyLodSettings()
       this.autoLodStatus = 'on'
       this.autoLodMessage = this.lods.length
         ? ''
@@ -320,6 +344,22 @@ export class ModelObject extends GameObject implements EditorHelperAttachment {
       this.autoLodStatus = 'failed'
       this.autoLodMessage = (err as Error).message
       console.error(`Auto LOD of ${this.resource} failed:`, err)
+    }
+  }
+
+  /** The model's triangles Auto LOD draws, at full detail */
+  private get lodSourceTriangles(): number {
+    return this.lods.reduce((sum, lod) => sum + lod.sourceTriangles, 0)
+  }
+
+  /** The model's cap on its detail, shared out over its meshes by their size */
+  private applyLodSettings() {
+    const { maxTriangles } = modelLodSettings(this.resource)
+    const total = this.lodSourceTriangles
+    for (const lod of this.lods) {
+      lod.maxTriangles = maxTriangles > 0 && maxTriangles < total
+        ? Math.max(1, Math.round(maxTriangles * lod.sourceTriangles / total))
+        : 0
     }
   }
 
@@ -344,6 +384,15 @@ export class ModelObject extends GameObject implements EditorHelperAttachment {
       ? [
         {
           type: 'slider',
+          label: 'LOD distance',
+          min: 0.05,
+          max: 2,
+          step: 0.05,
+          getValue: () => this.lodDistance,
+          setValue: (v: number) => { this.lodDistance = v },
+        },
+        {
+          type: 'slider',
           label: 'LOD error (px)',
           min: 0.25,
           max: 8,
@@ -351,6 +400,24 @@ export class ModelObject extends GameObject implements EditorHelperAttachment {
           getValue: () => this.lodErrorPixels,
           setValue: (v: number) => { this.lodErrorPixels = v },
         },
+        ...(this.lods.length
+          ? [
+              {
+                type: 'slider',
+                // The model's own setting: every instance of it follows
+                label: 'Max triangles (all of this model)',
+                min: 0,
+                max: this.lodSourceTriangles,
+                step: Math.max(1, Math.round(this.lodSourceTriangles / 200)),
+                getValue: () => modelLodSettings(this.resource).maxTriangles || this.lodSourceTriangles,
+                setValue: (v: number) => setModelLodSettings(this.resource, {
+                  maxTriangles: v >= this.lodSourceTriangles
+                    ? 0
+                    : Math.max(1, Math.round(v)),
+                }),
+              } satisfies PropertyField,
+            ]
+          : []),
         {
           type: 'info',
           label: 'LOD status',
@@ -373,6 +440,7 @@ export class ModelObject extends GameObject implements EditorHelperAttachment {
 
   destroy(): void {
     this.disableAutoLod()
+    this.offLodSettings()
     Game.instance().scene.remove(this.instance)
     super.destroy()
   }
@@ -590,6 +658,7 @@ export function registerBuiltinSceneObjects() {
       const model = new ModelObject(resource, gltf as GLTF)
       model.setShadows(bool(data.props?.castShadow) ?? true, bool(data.props?.receiveShadow) ?? true)
       model.lodErrorPixels = num(data.props?.lodErrorPixels) ?? 1
+      model.lodDistance = num(data.props?.lodDistance) ?? 1
       model.autoLod = bool(data.props?.autoLod) ?? false
       return model
     },
@@ -599,7 +668,7 @@ export function registerBuiltinSceneObjects() {
       receiveShadow: model.receiveShadow,
       // Left out when off, so scenes without it stay as they were
       ...(model.autoLod
-        ? { autoLod: true, lodErrorPixels: model.lodErrorPixels }
+        ? { autoLod: true, lodErrorPixels: model.lodErrorPixels, lodDistance: model.lodDistance }
         : {}),
     }),
   })

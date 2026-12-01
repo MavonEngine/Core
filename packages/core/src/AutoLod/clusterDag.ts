@@ -1,5 +1,5 @@
 /**
- * A mesh's cluster LOD hierarchy (Nanite-style): its triangles split into clusters of about 128, then groups of
+ * A mesh's cluster LOD hierarchy: its triangles split into clusters of about 128, then groups of
  * neighbouring clusters simplified to half and split again, level by level until one root is left. The finer clusters
  * and the coarser ones of a group cover the same surface with the same border, so any mix of levels that `selectClusters`
  * picks meets without cracks.

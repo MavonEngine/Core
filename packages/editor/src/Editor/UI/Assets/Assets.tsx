@@ -85,7 +85,7 @@ export default () => {
     }
   })
 
-  interface OpenAsset { id: number, title: string, item: GLTF | Texture | CubeTexture | AudioBuffer | SVGResult | Font | { particleName: string } }
+  interface OpenAsset { id: number, title: string, name: string, item: GLTF | Texture | CubeTexture | AudioBuffer | SVGResult | Font | { particleName: string } }
 
   const [activeCategory, setActiveCategory] = useState<typeof editor.activeAssetCategory | 'Prefabs' | 'Particles' | 'Primitives' | 'Lights'>(editor.activeAssetCategory)
   const [openAssets, setOpenAssets] = useState<OpenAsset[]>([])
@@ -416,7 +416,7 @@ export default () => {
     const title = getAssetTitle(name)
     setOpenAssets(prev => [
       ...prev,
-      { id, title, item },
+      { id, title, name, item },
     ])
   }
 
@@ -426,7 +426,7 @@ export default () => {
 
   return (
     <>
-      {openAssets.map(({ id, title, item }) => {
+      {openAssets.map(({ id, title, name, item }) => {
         const offset = (id % 6) * 24
         return (
           <Window
@@ -446,7 +446,7 @@ export default () => {
             onClose={() => closeAsset(id)}
           >
             {item instanceof AudioBuffer && <AudioPlayer buffer={item} />}
-            {'scene' in item && <ModelViewer model={item.scene} animations={(item as GLTF).animations} />}
+            {'scene' in item && <ModelViewer model={item.scene} animations={(item as GLTF).animations} resource={name} />}
             {item instanceof Texture && <TextureViewer texture={item as Texture<RawImage>} />}
             {'particleName' in item && <ParticleViewer particleName={item.particleName} />}
           </Window>

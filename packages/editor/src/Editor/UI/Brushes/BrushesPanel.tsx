@@ -14,7 +14,7 @@ import { defaultVegetationEntry, VEGETATION_NAME_RE } from '@mavonengine/core/Pr
 import { applyVegetationGroup, groupKind, registerVegetationGroup, unregisterVegetationGroup } from '@mavonengine/core/Prefab/Foliage/vegetationGroups'
 import { BRUSH_NAME_RE, defaultBrushEntry } from '@mavonengine/core/Scatter/scatterBrush'
 import { instanceCount } from '@mavonengine/core/Scatter/scatterData'
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { deleteScatterBrush, fetchScatterBrushes, saveScatterBrush } from '../../Brushes/brushFiles'
 import { deleteVegetationGroup, loadVegetationGroups, saveVegetationGroup } from '../../Brushes/vegetationFiles'
 import styles from './BrushesPanel.module.css'
@@ -429,6 +429,7 @@ function EntryEditor({ entry, layerGraphs, readOnly, onChange, onRemove }: {
           )}
           <Check label="cast shadow" checked={entry.castShadow} onChange={v => set({ castShadow: v })} />
           <Check label="receive shadow" checked={entry.receiveShadow} onChange={v => set({ receiveShadow: v })} />
+          <Check label="Auto LOD (fewer triangles far away)" checked={entry.autoLod === true} onChange={v => set({ autoLod: v })} />
         </fieldset>
       )}
     </div>
@@ -781,6 +782,7 @@ function VegetationEntryEditor({ entry, onChange, onRemove }: {
           />
           <Check label="cast shadow" checked={entry.castShadow} onChange={v => set({ castShadow: v })} />
           <Check label="receive shadow" checked={entry.receiveShadow} onChange={v => set({ receiveShadow: v })} />
+          <Check label="Auto LOD (fewer triangles far away)" checked={entry.autoLod === true} onChange={v => set({ autoLod: v })} />
         </fieldset>
       )}
     </div>
@@ -791,6 +793,9 @@ function VegetationEntryEditor({ entry, onChange, onRemove }: {
  * The project's vegetation groups: models put together to paint with the Vegetation brushes, each with how it grows.
  * Picking one paints it; changes apply to what's painted with it right away, Save writes the file
  */
+/** Milliseconds after the last edit of a vegetation group that it's saved */
+const AUTOSAVE_DELAY = 500
+
 function VegetationGroups({ tool }: { tool: BrushTool }) {
   const [groups, setGroups] = useState<VegetationGroup[]>([])
   const [dirty, setDirty] = useState<Set<string>>(() => new Set())
@@ -822,18 +827,6 @@ function VegetationGroups({ tool }: { tool: BrushTool }) {
     void reload()
   }, [reload])
 
-  const edit = (group: VegetationGroup) => {
-    setGroups(list => list.map(g => g.name === group.name
-      ? group
-      : g))
-    setDirty(d => new Set(d).add(group.name))
-    registerVegetationGroup(group)
-    // What's painted with it follows right away
-    const scene = window.Game.activeScene
-    if (scene && applyVegetationGroup(scene, group))
-      tool.sceneChanged()
-  }
-
   const save = async (group = current) => {
     if (!group)
       return
@@ -850,6 +843,42 @@ function VegetationGroups({ tool }: { tool: BrushTool }) {
       setError((err as Error).message)
     }
   }
+
+  /** Edits waiting to be saved, by group: saved a moment after the last one, or when the panel goes */
+  const pending = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>, group: VegetationGroup }>())
+
+  const edit = (group: VegetationGroup) => {
+    setGroups(list => list.map(g => g.name === group.name
+      ? group
+      : g))
+    setDirty(d => new Set(d).add(group.name))
+    registerVegetationGroup(group)
+    // What's painted with it follows right away
+    const scene = window.Game.activeScene
+    if (scene && applyVegetationGroup(scene, group))
+      tool.sceneChanged()
+    // Saved on its own, so nothing dragged in is lost when the panel reloads the groups from disk
+    clearTimeout(pending.current.get(group.name)?.timer)
+    pending.current.set(group.name, {
+      group,
+      timer: setTimeout(() => {
+        pending.current.delete(group.name)
+        void save(group)
+      }, AUTOSAVE_DELAY),
+    })
+  }
+
+  // Leaving the panel: what's still waiting is saved now
+  useEffect(() => {
+    const waiting = pending.current
+    return () => {
+      for (const { timer, group } of waiting.values()) {
+        clearTimeout(timer)
+        void saveVegetationGroup(group).catch(err => console.warn(`Could not save vegetation group ${group.name}:`, err))
+      }
+      waiting.clear()
+    }
+  }, [])
 
   const create = () => {
     const name = naming?.trim() ?? ''

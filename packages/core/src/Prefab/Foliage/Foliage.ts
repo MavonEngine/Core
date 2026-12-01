@@ -1,4 +1,5 @@
 import type { BufferGeometry, Material, Object3D } from 'three'
+import type { ModelLod } from '../../AutoLod/instancedLod'
 import type { PropertyField } from '../../Editor/EditorHelper'
 import type { SceneObjectData } from '../../Scene/types'
 import type { VegetationLayer } from '../vegetation'
@@ -6,6 +7,8 @@ import type { WaterSurface } from '../waterSurfaces'
 import type { FoliageChunk, FoliageProps } from './foliageData'
 import type { VegetationEntry } from './vegetationGroupData'
 import { Box3, Group, InstancedMesh, Matrix4, Mesh, Vector3 } from 'three'
+import { allowedLodError, cameraPixelsPerUnit, loadModelLod } from '../../AutoLod/instancedLod'
+import { modelLodSettings } from '../../AutoLod/modelLodSettings'
 import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
 import { swayingMaterial } from '../../Scatter/scatterWind'
@@ -32,6 +35,8 @@ interface Part {
   geometry: BufferGeometry
   material: Material | Material[]
   matrix: Matrix4
+  /** How much larger the part is drawn than its geometry, by its place in the model */
+  scale: number
 }
 
 /** An entry's model as foliage draws it: what each plant can be (the whole model, or one of its pieces), and the materials made for them */
@@ -39,13 +44,15 @@ interface Look {
   /** Each a plant's parts */
   variants: Part[][]
   own: Material[]
+  /** The model's levels of detail, once loaded, for an entry with Auto LOD */
+  lod?: ModelLod
 }
 
 /** What a chunk draws of one entry */
 interface ChunkEntry {
   models: FoliageChunk
-  /** Each with how many plants it holds, all drawn near the camera */
-  meshes: { mesh: InstancedMesh, count: number }[]
+  /** Each with how many plants it holds, all drawn near the camera, and the part of the model it draws */
+  meshes: { mesh: InstancedMesh, count: number, part: Part }[]
 }
 
 interface Chunk {
@@ -165,6 +172,7 @@ export default class Foliage extends WithEditorHelper(GameObject) implements Veg
       this.rebuildLooks()
     else
       this.markAllDirty()
+    this.loadCuts()
     return true
   }
 
@@ -239,6 +247,19 @@ export default class Foliage extends WithEditorHelper(GameObject) implements Veg
     this.looks = this.props.entries.map(entry => this.lookOf(entry))
     if (this.props.entries.some((entry, i) => entry.wind > 0 && this.looks[i]))
       this.releaseWind = retainWindField()
+    this.loadCuts()
+  }
+
+  /** The levels of detail of the models of entries with Auto LOD, into their looks once loaded */
+  private loadCuts() {
+    this.props.entries.forEach((entry, i) => {
+      const look = this.looks[i]
+      if (!entry.autoLod || !look || look.lod)
+        return
+      void loadModelLod(entry.model)?.then((lod) => {
+        look.lod = lod
+      }, () => {})
+    })
   }
 
   private lookOf(entry: VegetationEntry): Look | undefined {
@@ -287,6 +308,7 @@ export default class Foliage extends WithEditorHelper(GameObject) implements Veg
             ? o.material.map(sway)
             : sway(o.material),
           matrix,
+          scale: matrix.getMaxScaleOnAxis(),
         })
       })
       return parts
@@ -335,6 +357,7 @@ export default class Foliage extends WithEditorHelper(GameObject) implements Veg
     const r1 = Math.min(n - 1, Math.floor((lz + reach) / FOLIAGE_CHUNK))
     const wanted = new Set<string>()
     let builds = 0
+    const pixelsPerUnit = cameraPixelsPerUnit()
 
     for (let cz = r0; cz <= r1; cz++) {
       for (let cx = c0; cx <= c1; cx++) {
@@ -363,9 +386,21 @@ export default class Foliage extends WithEditorHelper(GameObject) implements Veg
             : distance > entry.lodDistance
               ? FAR_SHARE
               : 1
-          for (const { mesh, count } of drawn.meshes) {
+          const lod = entry.autoLod
+            ? this.looks[i]?.lod
+            : undefined
+          // The model's cap on its detail, as set on it (follows changes)
+          const maxTriangles = modelLodSettings(entry.model).maxTriangles
+          for (const { mesh, count, part } of drawn.meshes) {
             mesh.count = Math.ceil(count * share)
             mesh.visible = mesh.count > 0
+            // Auto LOD: the chunk's plants as coarse as its nearest point allows, sized as the largest of them
+            const levels = lod?.cuts(part.geometry, maxTriangles)
+            const geometry = levels
+              ? levels.pick(allowedLodError(distance, entry.scale[1] * part.scale, pixelsPerUnit))
+              : part.geometry
+            if (mesh.geometry !== geometry)
+              mesh.geometry = geometry
           }
         })
       }
@@ -436,7 +471,7 @@ export default class Foliage extends WithEditorHelper(GameObject) implements Veg
           mesh.raycast = () => {}
           mesh.userData.isEditorInternal = true
           this.group.add(mesh)
-          meshes.push({ mesh, count })
+          meshes.push({ mesh, count, part })
         }
       })
       return { models, meshes }

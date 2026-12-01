@@ -17,6 +17,11 @@ export interface LodView {
   threshold: number
   /** Leaves out clusters wholly outside it, when given */
   frustum?: Frustum
+  /**
+   * Clusters with at most this error count as fine enough from anywhere, so nothing finer is drawn: caps the detail,
+   * e.g. at a number of triangles (see `errorForTriangles()`). 0 by default
+   */
+  minError?: number
 }
 
 /** How many pixels `error`, measured from the sphere at `bounds[i * 4]`, covers on screen */
@@ -60,10 +65,12 @@ function outside(frustum: Frustum, bounds: Float32Array, i: number): boolean {
  */
 export function selectClusters(dag: ClusterDag, view: LodView, out: Uint32Array): number {
   let count = 0
+  const floor = view.minError ?? 0
   for (let i = 0; i < dag.clusterCount; i++) {
-    if (projectedError(dag.parentBounds, i, dag.parentError[i]!, view) <= view.threshold)
+    // Its replacement is fine enough: under the cap, or from here
+    if (dag.parentError[i]! <= floor || projectedError(dag.parentBounds, i, dag.parentError[i]!, view) <= view.threshold)
       continue
-    if (projectedError(dag.bounds, i, dag.error[i]!, view) > view.threshold)
+    if (dag.error[i]! > floor && projectedError(dag.bounds, i, dag.error[i]!, view) > view.threshold)
       continue
     if (view.frustum && outside(view.frustum, dag.bounds, i))
       continue

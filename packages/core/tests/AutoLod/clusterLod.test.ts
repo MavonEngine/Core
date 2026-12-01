@@ -229,3 +229,110 @@ describe('the Auto LOD file', async () => {
     expect(() => decodeAutoLod(cut.slice(0, cut.byteLength - 4))).toThrow('cut short')
   })
 })
+
+describe('lodCuts', async () => {
+  const { cutErrors, cutIndices, LodCuts } = await import('../../src/AutoLod/lodCuts')
+  const { BufferAttribute, BufferGeometry } = await import('three')
+  const bumpy = grid(129, 10, false, 0.05)
+  const dag = await buildClusterDag(bumpy)
+
+  it('cuts levels of about half the triangles each, from the full mesh down', () => {
+    const errors = cutErrors(dag)
+    expect(errors[0]).toBe(0)
+    expect(errors.length).toBeGreaterThanOrEqual(4)
+    const triangles = errors.map(e => cutIndices(dag, e).length / 3)
+    expect(triangles[0]).toBe(bumpy.indices.length / 3)
+    for (let i = 1; i < triangles.length; i++)
+      expect(triangles[i]).toBeLessThan(triangles[i - 1]! * 0.6)
+  })
+
+  it('covers the whole surface at every level', () => {
+    const flat = grid(129, 10)
+    return buildClusterDag(flat).then((flatDag) => {
+      for (const error of cutErrors(flatDag)) {
+        const indices = cutIndices(flatDag, error)
+        let total = 0
+        for (let k = 0; k < indices.length; k += 3) {
+          const [a, b, c] = [indices[k]!, indices[k + 1]!, indices[k + 2]!].map(v => flat.positions.subarray(v * 3, v * 3 + 3))
+          total += Math.abs((b![0]! - a![0]!) * (c![2]! - a![2]!) - (c![0]! - a![0]!) * (b![2]! - a![2]!)) / 2
+        }
+        // A missing cluster would be ~0.3 at the fine levels. The coarse ones may round the border off by their error
+        expect(Math.abs(total - 100)).toBeLessThanOrEqual(40 * error + 0.05)
+      }
+    })
+  })
+
+  it('picks the coarsest level an error allows, sharing the vertices', () => {
+    const geometry = new BufferGeometry()
+    geometry.setAttribute('position', new BufferAttribute(bumpy.positions, 3))
+    geometry.setIndex(new BufferAttribute(bumpy.indices, 1))
+    const cuts = new LodCuts(geometry, dag)
+    expect(cuts.pick(0)).toBe(geometry)
+    expect(cuts.level(Infinity)).toBe(cuts.levels.length - 1)
+    const coarse = cuts.pick(Infinity)
+    expect(coarse.getAttribute('position')).toBe(geometry.getAttribute('position'))
+    expect(coarse.index!.count).toBeLessThan(bumpy.indices.length / 20)
+    cuts.dispose()
+    expect(geometry.getAttribute('position')).toBeDefined()
+  })
+})
+
+describe('the triangle cap', async () => {
+  const { cutIndices, errorForTriangles, LodCuts, triangleCurve } = await import('../../src/AutoLod/lodCuts')
+  const { BufferAttribute, BufferGeometry } = await import('three')
+  const { modelLodSettingsFrom } = await import('../../src/AutoLod/modelLodSettingsData')
+  const flat = grid(129, 10)
+  const flatDag = await buildClusterDag(flat)
+  const bumpy = grid(129, 10, false, 0.05)
+  const dag = await buildClusterDag(bumpy)
+
+  it('counts each cut\'s triangles in one sweep', () => {
+    const { errors, triangles } = triangleCurve(dag)
+    expect(triangles[0]).toBe(bumpy.indices.length / 3)
+    errors.forEach((error, i) => expect(triangles[i]).toBe(cutIndices(dag, error).length / 3))
+  })
+
+  it('finds the finest cut under a cap', () => {
+    const cap = 5000
+    const error = errorForTriangles(dag, cap)
+    expect(cutIndices(dag, error).length / 3).toBeLessThanOrEqual(cap)
+    // Anything finer would be over it
+    const { errors, triangles } = triangleCurve(dag)
+    const i = errors.indexOf(error)
+    expect(i).toBeGreaterThan(0)
+    expect(triangles[i - 1]).toBeGreaterThan(cap)
+  })
+
+  it('draws no more than the cap however close, still covering the surface', () => {
+    const out = new Uint32Array(flatDag.clusterCount)
+    const minError = errorForTriangles(flatDag, 4000)
+    for (const [x, y, z] of [
+      [5, 0.01, 5],
+      [0, 2, 0],
+      [20, 5, -3],
+    ]) {
+      const count = selectClusters(flatDag, {
+        ...view(x!, y!, z!, 0.001),
+        minError,
+      }, out)
+      expect(triangles(flatDag, out, count)).toBeLessThanOrEqual(4000)
+      expect(Math.abs(area(flatDag, flat.positions, out, count) - 100)).toBeLessThanOrEqual(40 * minError + 0.05)
+    }
+  })
+
+  it('starts the levels at the cap', () => {
+    const geometry = new BufferGeometry()
+    geometry.setAttribute('position', new BufferAttribute(bumpy.positions, 3))
+    geometry.setIndex(new BufferAttribute(bumpy.indices, 1))
+    const cuts = new LodCuts(geometry, dag, 5000)
+    expect(cuts.levels[0]!.triangles).toBeLessThanOrEqual(5000)
+    expect(cuts.pick(0)).not.toBe(geometry)
+    expect(new LodCuts(geometry, dag).pick(0)).toBe(geometry)
+  })
+
+  it('reads model settings, defaults where they make no sense', () => {
+    expect(modelLodSettingsFrom({ maxTriangles: 100_000.4 })).toEqual({ maxTriangles: 100_000 })
+    expect(modelLodSettingsFrom({ maxTriangles: -5 })).toEqual({ maxTriangles: 0 })
+    expect(modelLodSettingsFrom('nonsense')).toEqual({ maxTriangles: 0 })
+  })
+})

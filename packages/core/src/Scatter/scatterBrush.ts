@@ -45,6 +45,8 @@ export interface ScatterBrushEntry {
    * painted instances sway with the wind field, more the higher up the model
    */
   wind: number
+  /** Fewer triangles further away, from the model's Auto LOD clusters (see `LodCuts`) */
+  autoLod?: boolean
 }
 
 export interface ScatterBrush {
@@ -137,6 +139,10 @@ function entryFrom(value: unknown): ScatterBrushEntry | undefined {
     castShadow: raw.castShadow !== false,
     receiveShadow: raw.receiveShadow !== false,
     wind: num(raw.wind, d.wind, 0, 3),
+    // Left out when off, so entries without it stay as they were
+    ...(raw.autoLod === true
+      ? { autoLod: true }
+      : {}),
   }
 }
 
