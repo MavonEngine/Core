@@ -56,6 +56,13 @@ export default abstract class Emitter extends GameObject {
    */
   collideWithScene = false
 
+  /**
+   * Whether new particles start around the camera rather than the emitter, for weather and the like: an area that
+   * goes where the player goes. Only sideways: they keep their height against the emitter. The particles already out
+   * stay where they are in the world
+   */
+  aroundCamera = false
+
   /** Whether the wind moves it at all: a switch for whoever uses the effect, beside the effect's own `windInfluence` */
   windEnabled = true
 
@@ -121,6 +128,21 @@ export default abstract class Emitter extends GameObject {
       return out.set(0, 0, 0)
     this.mesh.getWorldPosition(_at)
     skyState.windAt(_at.x, _at.z, out).multiplyScalar(this.windInfluence)
+    return out.applyQuaternion(this.mesh.getWorldQuaternion(_turn).invert())
+  }
+
+  /**
+   * How far the camera is from the emitter sideways (y = 0), in the emitter's own space: where `aroundCamera` puts
+   * new particles. Zero with it off
+   */
+  cameraOffset(out = new Vector3()): Vector3 {
+    if (!this.aroundCamera)
+      return out.set(0, 0, 0)
+    const camera = Game.instance().camera?.worldPosition
+    if (!camera)
+      return out.set(0, 0, 0)
+    this.mesh.getWorldPosition(_at)
+    out.set(camera.x - _at.x, 0, camera.z - _at.z)
     return out.applyQuaternion(this.mesh.getWorldQuaternion(_turn).invert())
   }
 

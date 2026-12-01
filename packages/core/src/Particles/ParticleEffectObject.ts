@@ -30,6 +30,11 @@ export interface ParticleEffectProps {
    * scatter. Default false: no physics checks, they use the effect's own flat ground
    */
   collider?: boolean
+  /**
+   * Whether new particles start around the camera rather than where it is placed, for weather that goes where the
+   * player goes (Snow, Rain). Those already out stay where they are. Default false
+   */
+  aroundCamera?: boolean
 }
 
 export interface ParticleEffectObjectOptions {
@@ -79,6 +84,7 @@ export class ParticleEffectObject extends WithEditorHelper(GameObject) {
     if (this.effect) {
       this.effect.wind = this.props.wind !== false
       this.effect.collideWithScene = this.props.collider === true
+      this.effect.aroundCamera = this.props.aroundCamera === true
     }
     this.adopt()
   }
@@ -105,6 +111,17 @@ export class ParticleEffectObject extends WithEditorHelper(GameObject) {
     this.props.collider = value || undefined
     if (this.effect)
       this.effect.collideWithScene = value
+  }
+
+  /** Whether new particles start around the camera, see `aroundCamera` */
+  get aroundCamera(): boolean {
+    return this.props.aroundCamera === true
+  }
+
+  set aroundCamera(value: boolean) {
+    this.props.aroundCamera = value || undefined
+    if (this.effect)
+      this.effect.aroundCamera = value
   }
 
   get playing(): boolean {

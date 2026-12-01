@@ -3,7 +3,7 @@ import Game from '@mavonengine/core/Game'
 import { GraphPreview } from '@mavonengine/core/Graph/Logic/GraphPreview'
 import { LOGIC_GRAPH_TYPE } from '@mavonengine/core/Graph/Logic/logicGraphObject'
 import { PARTICLE_EFFECT_TYPE } from '@mavonengine/core/Particles/ParticleEffectObject'
-import { getParticleNames } from '@mavonengine/core/Particles/System/ParticlePreviewRegistry'
+import { particleChoices } from '@mavonengine/core/Particles/System/ParticlePreviewRegistry'
 import { useEffect, useRef, useState } from 'react'
 import { AmbientLight, GridHelper, PerspectiveCamera, Scene } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -146,7 +146,7 @@ export default function LogicPreview({ graph, version, broken }: { graph: GraphD
           {' '}
           <select value={self} onChange={e => setSelf(e.target.value)}>
             <option value="">Box</option>
-            {getParticleNames().map(name => <option key={name} value={name}>{name}</option>)}
+            {particleChoices().map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
           </select>
         </label>
         <button type="button" onClick={() => setRestarts(n => n + 1)}>Restart</button>

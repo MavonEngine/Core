@@ -130,6 +130,50 @@ describe('pooledEmitter', () => {
   })
 })
 
+describe('around the camera', () => {
+  it('starts new particles around the camera sideways, and leaves those out where they are', () => {
+    const emitter = new TestEmitter(new Vector3(2, 0, 0), {
+      maxParticles: 2,
+      lifetime: [10, 10],
+      size: [1, 1],
+      color: [0xFFFFFF, 0xFFFFFF],
+    })
+    game.scene.add(emitter.mesh)
+    emitter.aroundCamera = true
+    ;(game.camera.worldPosition as Vector3).set(10, 5, -4)
+    emitter.burst(1)
+    // From the emitter at x = 2 to the camera, at the emitter's height
+    expect(emitter.particles[0].position.toArray()).toEqual([8, 0, -4])
+
+    ;(game.camera.worldPosition as Vector3).set(-20, 5, 0)
+    emitter.burst(1)
+    expect(emitter.particles[0].position.toArray()).toEqual([8, 0, -4])
+    expect(emitter.particles[1].position.toArray()).toEqual([-22, 0, 0])
+  })
+
+  it('is off unless asked for', () => {
+    const emitter = new TestEmitter(new Vector3(), {
+      maxParticles: 1,
+      lifetime: [10, 10],
+      size: [1, 1],
+      color: [0xFFFFFF, 0xFFFFFF],
+    })
+    ;(game.camera.worldPosition as Vector3).set(10, 5, -4)
+    emitter.burst(1)
+    expect(emitter.particles[0].position.toArray()).toEqual([0, 0, 0])
+  })
+
+  it('centres the rain on the camera', () => {
+    const effect = createParticleEffect('Rain', new Vector3())!
+    effect.aroundCamera = true
+    ;(game.camera.worldPosition as Vector3).set(30, 2, 7)
+    effect.update(0.1)
+    const rain = effect.emitters[0] as unknown as { uniforms: { uCenter: { value: Vector3 } } }
+    expect(rain.uniforms.uCenter.value.toArray()).toEqual([30, 0, 7])
+    effect.destroy()
+  })
+})
+
 describe('the built-in effects', () => {
   it('are all registered', () => {
     expect(getParticleNames()).toEqual(expect.arrayContaining([

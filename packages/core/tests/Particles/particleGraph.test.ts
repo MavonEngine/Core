@@ -169,6 +169,15 @@ describe('particleEffect', () => {
     expect(on.props.collider).toBeUndefined()
   })
 
+  it('hands its around camera switch to its effect', () => {
+    const object = new ParticleEffectObject('fx', { effect: 'Fake' }, new Vector3())
+    expect(object.effect!.aroundCamera).toBe(false)
+    object.aroundCamera = true
+    expect(object.effect!.aroundCamera).toBe(true)
+    expect(object.props.aroundCamera).toBe(true)
+    expect(new ParticleEffectObject('fx2', { effect: 'Fake', aroundCamera: true }, new Vector3()).effect!.aroundCamera).toBe(true)
+  })
+
   it('plays no effect for a name that is not registered', () => {
     const object = new ParticleEffectObject('fx', { effect: 'Nope' }, new Vector3())
     expect(object.effect).toBeNull()

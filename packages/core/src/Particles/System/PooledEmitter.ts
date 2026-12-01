@@ -78,6 +78,7 @@ const _from = new Vector3()
 const _step = new Vector3()
 const _normal = new Vector3()
 const _hitAt = new Vector3()
+const _offset = new Vector3()
 const _toLocal = new Matrix4()
 const _turn = new Quaternion()
 /** Made on first use: Rapier is loaded by then, as the game has a physics world */
@@ -189,6 +190,7 @@ export default abstract class PooledEmitter extends Emitter {
       particle.position.set(0, 0, 0)
       particle.velocity.set(0, 0, 0)
       this.spawn(particle)
+      particle.position.add(this.cameraOffset(_offset))
       return true
     }
     return false

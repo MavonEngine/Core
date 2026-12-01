@@ -15,6 +15,7 @@ import Camera from './Camera'
 import { registerTslNode } from './Graph/Material/tslNodes'
 import { pluginNodeType, registerNode } from './Graph/NodeRegistry'
 import InputManager from './InputManager'
+import { pluginParticleName, registerParticle } from './Particles/System/ParticlePreviewRegistry'
 import ParticleSystem from './Particles/System/ParticleSystem'
 import { onPluginMessage } from './Plugins/devMessages'
 import PluginHost from './Plugins/PluginHost'
@@ -219,6 +220,11 @@ export default class Game extends BaseGame {
       assetUrl: path => `${pluginAssetBase(loaded.package)}${path.replace(LEADING_SLASHES_RE, '')}`,
       registerPrefab: prefab => registerPrefab({ ...prefab, plugin: loaded.package }),
       registerBrush: brush => registerBrush({ ...brush, plugin: loaded.package }),
+      registerParticle: (name, entry) => {
+        const key = pluginParticleName(loaded.package, name)
+        registerParticle(key, { label: name, ...entry, plugin: loaded.package })
+        return key
+      },
       registerNode: (definition, tsl) => {
         const type = pluginNodeType(loaded.package, definition.type)
         registerNode({ ...definition, type, plugin: loaded.package })

@@ -21,6 +21,8 @@ export class RainEmitter extends Emitter {
     uFade: uniform(1),
     /** The wind (m/s) in the emitter's space, see windVelocity() */
     uWind: uniform(new Vector3()),
+    /** Where the box of drops is centred sideways, in the emitter's space: the camera with `aroundCamera` */
+    uCenter: uniform(new Vector3()),
   }
 
   constructor() {
@@ -44,7 +46,11 @@ export class RainEmitter extends Emitter {
     // Blown sideways by the wind for as long as it has been falling: slanted rain
     const falling = float(10).sub(y).div(FALL_SPEED)
     const blown = this.uniforms.uWind.mul(falling)
-    this.material.positionNode = vec3(start.x.add(blown.x), y, start.z.add(blown.z))
+    // Around the centre: a drop past its box's edge comes back in on the other side, so the box can follow the camera
+    const center = this.uniforms.uCenter
+    const x = mod(start.x.sub(center.x).add(10), 20).sub(10).add(center.x)
+    const z = mod(start.z.sub(center.z).add(10), 20).sub(10).add(center.z)
+    this.material.positionNode = vec3(x.add(blown.x), y, z.add(blown.z))
     this.material.sizeNode = float(2)
     this.material.colorNode = vec4(1, 1, 1, this.uniforms.uFade.mul(0.8))
   }
@@ -60,6 +66,7 @@ export class RainEmitter extends Emitter {
   update(delta: number): void {
     this.uniforms.uTime.value += delta
     this.windVelocity(this.uniforms.uWind.value)
+    this.cameraOffset(this.uniforms.uCenter.value)
     // In or out over a second
     const fade = this.uniforms.uFade.value + (this.emitting
       ? delta

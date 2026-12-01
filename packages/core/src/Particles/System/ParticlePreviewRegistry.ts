@@ -7,12 +7,44 @@ export interface ParticleRegistryEntry {
   spawn(position: Vector3): ParticleEffect
   /** Its icon in the editor's asset list: SVG markup (a 64 × 64 viewBox) or an image URL */
   icon?: string
+  /** Shown in the editor. Defaults to the name it is registered under */
+  label?: string
+  /** npm package of the plugin that registered it, unset for the engine's and the project's */
+  plugin?: string
 }
 
 const registry: Record<string, ParticleRegistryEntry> = {}
-/** Register an effect by name. Effects register as their modules load, so this must not need the game yet */
+
+/** A plugin's effect's name: `<package>:<name>`, as scene files and graphs refer to it */
+export function pluginParticleName(pkg: string, name: string): string {
+  return `${pkg}:${name}`
+}
+
+/** What the editor calls an effect: its label, or the name it is registered under */
+export function particleLabel(name: string): string {
+  return registry[name]?.label ?? name
+}
+
+/** The effects to pick from in the editor: a plugin's say whose they are, `Hail (@acme/weather)` */
+export function particleChoices(): { value: string, label: string }[] {
+  return Object.entries(registry).map(([name, entry]) => ({
+    value: name,
+    label: entry.plugin
+      ? `${particleLabel(name)} (${entry.plugin})`
+      : particleLabel(name),
+  }))
+}
+
+/**
+ * Register an effect by name. Effects register as their modules load, so this must not need the game yet. A plugin
+ * registers its own with `ctx.registerParticle()`, which keys them by its package
+ */
 export function registerParticle(name: string, entry: ParticleRegistryEntry) {
   registry[name] = entry
+}
+
+export function unregisterParticle(name: string) {
+  delete registry[name]
 }
 
 /** An effect's registry entry, by name */

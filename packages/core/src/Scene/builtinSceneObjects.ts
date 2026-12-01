@@ -15,7 +15,7 @@ import { LOGIC_GRAPH_TYPE, LogicGraphObject, runsOn } from '../Graph/Logic/logic
 import { materialGraphs } from '../Graph/Material/MaterialGraphs'
 import { PARTICLE_EFFECT_TYPE, ParticleEffectObject } from '../Particles/ParticleEffectObject'
 import { registerParticleNodes } from '../Particles/particleNodes'
-import { getParticleNames } from '../Particles/System/ParticlePreviewRegistry'
+import { particleChoices, particleLabel } from '../Particles/System/ParticlePreviewRegistry'
 import { LIGHT_REGISTRY } from '../Prefab/Lights/index'
 import { getPrefab, spawnPrefab } from '../Prefab/PrefabRegistry'
 import { PRIMITIVE_REGISTRY } from '../Prefab/Primitives/index'
@@ -53,7 +53,8 @@ import '../Particles/Effects/Sparks'
  *   `prefab:Wind`, `prefab:Clouds`) save their settings as props, see Prefab/Sky/skySystem
  * - `ParticleEffect` props: effect (a registered particle effect's name, e.g. `Smoke`), playing (false waits for a
  *   graph or code to play it), wind (false: a Wind in the scene doesn't move it), collider (true: its bouncing
- *   particles hit the scene's colliders, otherwise its own flat ground). See Particles/ParticleEffectObject; logic
+ *   particles hit the scene's colliders, otherwise its own flat ground), aroundCamera (true: new particles start
+ *   around the camera, for weather). See Particles/ParticleEffectObject; logic
  *   graphs drive it with the Particles nodes
  * - `LogicGraph` props: graph, side ('client' | 'server' | 'both'), target, parameters. Runs a logic graph, see
  *   Graph/Logic/logicGraphObject (which the server registers too)
@@ -314,7 +315,9 @@ class ClientParticleEffect extends ParticleEffectObject {
       ...this.props,
       ...changes,
     })
-    this.registerEditorHelper(this.instance.position.clone(), `Particles: ${this.props.effect || 'none'}`, {
+    this.registerEditorHelper(this.instance.position.clone(), `Particles: ${this.props.effect
+      ? particleLabel(this.props.effect)
+      : 'none'}`, {
       onMove: () => {
         if (!this.editorHelper)
           return
@@ -332,7 +335,7 @@ class ClientParticleEffect extends ParticleEffectObject {
           label: 'effect',
           options: () => [
             { value: '', label: 'None' },
-            ...getParticleNames().map(name => ({ value: name, label: name })),
+            ...particleChoices(),
           ],
           getValue: () => this.props.effect ?? '',
           setValue: v => setProp({ effect: v || undefined }),
@@ -356,6 +359,12 @@ class ClientParticleEffect extends ParticleEffectObject {
               ? undefined
               : false,
           }),
+        },
+        {
+          type: 'checkbox',
+          label: 'around camera',
+          getValue: () => this.aroundCamera,
+          setValue: v => setProp({ aroundCamera: v || undefined }),
         },
         {
           type: 'checkbox',

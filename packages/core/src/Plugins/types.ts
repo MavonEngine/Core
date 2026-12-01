@@ -12,6 +12,7 @@ import type { AuthorizeResult, Identity } from '../Networking/identity'
 import type { AdminApi } from '../Networking/Server/Admin/types'
 import type Server from '../Networking/Server/Server'
 import type { Notifiable, NotificationLike } from '../Notifications/Notifiable'
+import type { ParticleRegistryEntry } from '../Particles/System/ParticlePreviewRegistry'
 import type { PrefabDefinition } from '../Prefab/PrefabRegistry'
 import type Queue from '../Queue/Queue'
 import type { SceneObjectDefinition } from '../Scene/SceneObjectRegistry'
@@ -80,6 +81,13 @@ export interface ClientPluginContext extends PluginContextBase<Game, ClientPlugi
    * `<package>:<name>`, which is returned. Only matters in the editor; registering it in a release does nothing
    */
   registerBrush(brush: Omit<BrushDefinition, 'plugin'>): string
+  /**
+   * Add a particle effect: in the editor's Particles tab, placeable in scenes and played by graphs (Spawn Effect).
+   * Its name in scene files and graphs is `<package>:<name>`, which is returned; the editor shows `label` (default
+   * `name`). Build it from the engine's emitters (`PooledEmitter`, `Emitter`) in a `ParticleEffect`, and load its
+   * textures from `assetUrl()`
+   */
+  registerParticle(name: string, entry: Omit<ParticleRegistryEntry, 'plugin'>): string
   /**
    * Add a node type to graphs, with its TSL implementation for material graphs (see `registerTslNode()`). Its key in
    * graph files is `<package>:<type>`, which is returned

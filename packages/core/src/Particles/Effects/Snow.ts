@@ -6,15 +6,15 @@ import { registerParticle } from '../System/ParticlePreviewRegistry'
 import PooledEmitter from '../System/PooledEmitter'
 
 /** The area the flakes come down over around the emitter (m across), and how high above it they start */
-const AREA = 24
+const AREA = 40
 const HEIGHT = 14
 /** How fast they fall (m/s): the drag holds them to it */
 const FALL_SPEED = 1.1
 const GRAVITY = 2
 /** How hard they sway from side to side */
 const SWAY = 0.7
-/** New flakes a second */
-const RATE = 70
+/** New flakes a second: as many to the square metre as ever, over the bigger area */
+const RATE = 190
 
 /**
  * Snowflakes falling over an area around the emitter, swaying and blown by the wind, that settle where they land and
@@ -29,7 +29,7 @@ export class SnowEmitter extends PooledEmitter {
   constructor(position: Vector3) {
     super(position, {
       // Falling (RATE × ~13 s) and lying (RATE × ~11 s)
-      maxParticles: 2000,
+      maxParticles: 5000,
       rate: RATE,
       // Long enough to come down from the top: it lies a while (`restFor`) once it has
       lifetime: [40, 40],

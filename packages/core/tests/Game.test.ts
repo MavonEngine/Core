@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import Game from '../src/Game'
+import { getParticle, particleLabel, unregisterParticle } from '../src/Particles/System/ParticlePreviewRegistry'
 import { getPrefab, unregisterPrefab } from '../src/Prefab/PrefabRegistry'
 import Resources from '../src/Utils/Resources'
 
@@ -308,6 +309,34 @@ describe('game', () => {
 
       expect(getPrefab('forest:Tree')?.plugin).toBe('forest')
       unregisterPrefab('forest:Tree')
+    })
+
+    it('registers plugin particle effects under the plugin', () => {
+      let key: string | undefined
+      Game.usePlugins([
+        {
+          package: 'weather',
+          options: {},
+          plugin: {
+            setup: (ctx) => {
+              key = ctx.registerParticle('Hail', {
+                preview: {
+                  cameraPosition: [0, 0, 5],
+                  cameraTarget: [0, 0, 0],
+                },
+                spawn: vi.fn(),
+              })
+            },
+          },
+        },
+      ])
+
+      void new Game([])
+
+      expect(key).toBe('weather:Hail')
+      expect(getParticle('weather:Hail')).toMatchObject({ plugin: 'weather', label: 'Hail' })
+      expect(particleLabel('weather:Hail')).toBe('Hail')
+      unregisterParticle('weather:Hail')
     })
 
     it('runs the editor hook when the editor boots', () => {

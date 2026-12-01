@@ -75,7 +75,15 @@ export default () => {
 
   const PREFABS = getPrefabs().map(prefab => ({ ...prefab, label: prefab.label ?? prefab.name }))
 
-  const PARTICLES = Object.keys(getPreviewMap()).map(name => ({ name, label: name, icon: getParticle(name)?.icon }))
+  const PARTICLES = Object.keys(getPreviewMap()).map((name) => {
+    const entry = getParticle(name)
+    return {
+      name,
+      label: entry?.label ?? name,
+      icon: entry?.icon,
+      plugin: entry?.plugin,
+    }
+  })
 
   interface OpenAsset { id: number, title: string, item: GLTF | Texture | CubeTexture | AudioBuffer | SVGResult | Font | { particleName: string } }
 
@@ -562,11 +570,17 @@ export default () => {
                 ? PARTICLES
                     .filter(p => p.label.toLowerCase().includes(search.toLowerCase()))
                     .map(particle => (
-                      <div className={styles.assetRow} key={particle.name}>
+                      <div
+                        className={styles.assetRow}
+                        key={particle.name}
+                        title={particle.plugin
+                          ? `${particle.label} (${particle.plugin})`
+                          : particle.label}
+                      >
                         <div
                           className={styles.assetIcon}
                           onDragStart={e => onParticleDragStart(e, particle.name)}
-                          onDoubleClick={() => openAsset(particle.name, { particleName: particle.name })}
+                          onDoubleClick={() => openAsset(particle.label, { particleName: particle.name })}
                           draggable
                         >
                           {particle.icon

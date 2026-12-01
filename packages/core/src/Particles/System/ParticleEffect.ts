@@ -21,6 +21,9 @@ export default class ParticleEffect extends WithEditorHelper(GameObject) impleme
   /** Whether its particles hit the scene's colliders, see Emitter.collideWithScene. Off by default */
   collideWithScene = false
 
+  /** Whether new particles start around the camera, see Emitter.aroundCamera. Off by default */
+  aroundCamera = false
+
   private _playing = true
   /** The emitters the play state was handed to */
   private readonly known = new WeakSet<Emitter>()
@@ -84,6 +87,7 @@ export default class ParticleEffect extends WithEditorHelper(GameObject) impleme
     this.emitters.forEach((emitter) => {
       emitter.windEnabled = this.wind
       emitter.collideWithScene = this.collideWithScene
+      emitter.aroundCamera = this.aroundCamera
       emitter.update(delta)
     })
     this.emitters = this.emitters.filter((emitter) => {

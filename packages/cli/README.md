@@ -547,6 +547,56 @@ export default defineClientPlugin({
 })
 ```
 
+### Particle effects
+
+A plugin can add particle effects from `setup` with `ctx.registerParticle`. They show in the editor's Particles tab with the plugin's name, can be placed in scenes (a `ParticleEffect` object) and are played by logic graphs (Spawn Effect, Play / Stop / Burst Effect). Their name in scene files and graphs is `<package>:<name>`, which `registerParticle` returns. Build them from the engine's emitters: `PooledEmitter` simulates particles with gravity, drag, wind, bouncing and settling, and only needs to know where each one starts. Load textures from the plugin's assets with `ctx.assetUrl()`. Particle effects only exist on the client:
+
+```ts
+// client.ts
+import type { PooledParticle } from '@mavonengine/core/Particles/System/PooledEmitter'
+import type { Vector3 } from 'three'
+import ParticleEffect from '@mavonengine/core/Particles/System/ParticleEffect'
+import PooledEmitter from '@mavonengine/core/Particles/System/PooledEmitter'
+import { defineClientPlugin } from '@mavonengine/core/Plugins/types'
+
+class HailEmitter extends PooledEmitter {
+  constructor(position: Vector3) {
+    super(position, {
+      maxParticles: 400,
+      rate: 120,
+      lifetime: [4, 4],
+      size: [0.05, 0.05],
+      color: [0xE8F0FF, 0xE8F0FF],
+      gravity: 9.8,
+      bounce: 0.3,
+      restFor: [1, 2],
+    })
+  }
+
+  protected spawn(particle: PooledParticle) {
+    particle.position.set((Math.random() - 0.5) * 20, 12, (Math.random() - 0.5) * 20)
+  }
+}
+
+class Hail extends ParticleEffect {
+  constructor(position: Vector3) {
+    super()
+    this.emitters.push(new HailEmitter(position))
+  }
+}
+
+export default defineClientPlugin({
+  setup(ctx) {
+    // 'my-custom-plugin:Hail'
+    ctx.registerParticle('Hail', {
+      preview: { cameraPosition: [0, 4, 12], cameraTarget: [0, 2, 0] },
+      spawn: position => new Hail(position),
+      icon: ctx.assetUrl('icons/hail.svg'),
+    })
+  },
+})
+```
+
 ### Brushes
 
 The editor's Brushes panel comes with sculpt brushes (raise, lower, smooth, flatten, noise) for a `Terrain`, paint brushes for its material layers, and scatter brushes that paint models onto anything. A plugin can add to both kinds.
