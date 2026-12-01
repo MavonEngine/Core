@@ -36,13 +36,16 @@ function escape(text: string): string {
 
 /**
  * The JPG base colors of the materials that use alpha, with the Poly Haven map each one is. A file name that isn't
- * `<id>_<map>_<resolution>.jpg` is left out, since there is no map to fetch the PNG of
+ * `<id>_<map>_<resolution>.jpg` is left out, since there is no map to fetch the PNG of.
+ *
+ * `cutOut`: the asset is cut out though its glTF doesn't say so. Some (grass_bermuda_01) leave `alphaMode` out, opaque,
+ * and only list an `Alpha` map among their files: their materials' base colors are taken as cut out too
  */
-export function alphaImages(gltf: GltfJson, id: string, resolution: string): AlphaImage[] {
+export function alphaImages(gltf: GltfJson, id: string, resolution: string, cutOut = false): AlphaImage[] {
   const nameRe = new RegExp(`^${escape(id)}_(\\w+)_${escape(resolution)}\\.jpe?g$`, 'i')
   const found = new Map<number, AlphaImage>()
   for (const material of gltf.materials ?? []) {
-    if (!material.alphaMode || material.alphaMode === 'OPAQUE')
+    if ((!material.alphaMode || material.alphaMode === 'OPAQUE') && !cutOut)
       continue
     const texture = material.pbrMetallicRoughness?.baseColorTexture?.index
     const image = texture === undefined
@@ -69,8 +72,8 @@ export function alphaImages(gltf: GltfJson, id: string, resolution: string): Alp
 }
 
 /**
- * The glTF with `images` pointing at their PNGs. The materials using them are cut out at half alpha instead of blended:
- * blended foliage sorts wrong, drawing leaves behind others in front of them
+ * The glTF with `images` pointing at their PNGs. The materials using them are cut out at half alpha, instead of blended
+ * (blended foliage sorts wrong, drawing leaves behind others in front of them) or opaque (see alphaImages' `cutOut`)
  */
 export function withAlphaImages(gltf: GltfJson, images: AlphaImage[]): GltfJson {
   const patched = structuredClone(gltf)
@@ -83,7 +86,7 @@ export function withAlphaImages(gltf: GltfJson, images: AlphaImage[]): GltfJson 
     const image = texture === undefined
       ? undefined
       : patched.textures?.[texture]?.source
-    if (image !== undefined && indices.has(image) && material.alphaMode === 'BLEND') {
+    if (image !== undefined && indices.has(image) && material.alphaMode !== 'MASK') {
       material.alphaMode = 'MASK'
       material.alphaCutoff = 0.5
     }

@@ -6,14 +6,16 @@ import type Terrain from '../Terrain/Terrain'
 import type { GridRegion } from '../Terrain/terrainData'
 import type { BrushContext, BrushDefinition, BrushHit, BrushStroke } from './BrushRegistry'
 import { Vector3 } from 'three'
+import { subscribeVegetation } from '../Prefab/vegetation'
 import { pickEntry, placeInstance, targetCount } from '../Scatter/scatterBrush'
 import { restoreHeights, sculpt, snapshotHeights, unionRegion } from '../Terrain/sculpt'
 import { Heightmap } from '../Terrain/terrainData'
 import { registerBrush } from './BrushRegistry'
+import { vegetationBrushes } from './vegetationBrushes'
 
 /*
  * The brushes that come with the editor: sculpting and painting a terrain's layers, and painting, erasing and placing
- * single assets with a scatter brush. Registered like plugins register theirs.
+ * single assets with a scatter brush, and painting vegetation (grass). Registered like plugins register theirs.
  */
 
 const SCULPT = 0x4A9EFF
@@ -370,6 +372,9 @@ export function registerBuiltinBrushes(): void {
     scatterPaint,
     scatterErase,
     scatterSingle,
+    ...vegetationBrushes(),
   ])
     registerBrush(brush)
+  // Their list of vegetation follows the kinds there are, e.g. models marked as vegetation
+  subscribeVegetation(() => vegetationBrushes().forEach(registerBrush))
 }

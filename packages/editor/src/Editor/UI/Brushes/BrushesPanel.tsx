@@ -1,16 +1,22 @@
 import type { BrushDefinition, BrushOption } from '@mavonengine/core/Brushes/BrushRegistry'
+import type { VegetationEntry, VegetationGroup } from '@mavonengine/core/Prefab/Foliage/vegetationGroupData'
 import type { ScaleMode, ScatterBrush, ScatterBrushEntry } from '@mavonengine/core/Scatter/scatterBrush'
 import type { ScatterColliderShape } from '@mavonengine/core/Scatter/scatterData'
 import type Terrain from '@mavonengine/core/Terrain/Terrain'
 import type { CSSProperties, ReactNode } from 'react'
+import type { Object3D } from 'three'
 import type { ListedScatterBrush } from '../../Brushes/brushFiles'
 import type BrushTool from '../../Brushes/BrushTool'
 import { getBrushes, subscribeBrushes } from '@mavonengine/core/Brushes/BrushRegistry'
 import { materialGraphs } from '@mavonengine/core/Graph/Material/MaterialGraphs'
+import { modelPieces } from '@mavonengine/core/Prefab/Foliage/modelPieces'
+import { defaultVegetationEntry, VEGETATION_NAME_RE } from '@mavonengine/core/Prefab/Foliage/vegetationGroupData'
+import { applyVegetationGroup, groupKind, registerVegetationGroup, unregisterVegetationGroup } from '@mavonengine/core/Prefab/Foliage/vegetationGroups'
 import { BRUSH_NAME_RE, defaultBrushEntry } from '@mavonengine/core/Scatter/scatterBrush'
 import { instanceCount } from '@mavonengine/core/Scatter/scatterData'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { deleteScatterBrush, fetchScatterBrushes, saveScatterBrush } from '../../Brushes/brushFiles'
+import { deleteVegetationGroup, loadVegetationGroups, saveVegetationGroup } from '../../Brushes/vegetationFiles'
 import styles from './BrushesPanel.module.css'
 
 /* ── hooks ─────────────────────────────────────────── */
@@ -359,6 +365,7 @@ function EntryEditor({ entry, layerGraphs, readOnly, onChange, onRemove }: {
           <Check label="random yaw" checked={entry.randomYaw} onChange={v => set({ randomYaw: v })} />
           <Slider label="random pitch °" value={entry.randomPitch} min={0} max={90} step={1} onChange={v => set({ randomPitch: v })} />
           <Slider label="align to normal" value={entry.alignToNormal} min={0} max={1} step={0.05} onChange={v => set({ alignToNormal: v })} />
+          <Slider label="wind (vegetation)" value={entry.wind ?? 0} min={0} max={3} step={0.05} onChange={v => set({ wind: v })} />
           <RangeRow label="slope °" value={entry.slope} step={1} onChange={v => set({ slope: v })} />
           <RangeRow label="height (m)" value={entry.height} onChange={v => set({ height: v })} />
           <RangeRow label="z offset (m)" value={entry.zOffset} step={0.05} onChange={v => set({ zOffset: v })} />
@@ -666,6 +673,369 @@ function ScatterLayerGroups({ tool }: { tool: BrushTool }) {
   )
 }
 
+/* ── vegetation groups ─────────────────────────────── */
+
+const VEGETATION_BRUSHES = ['vegetation.paint', 'vegetation.erase']
+
+/** The model a drag carries: one of the loaded models, from the asset list or an asset plugin's card once imported */
+function draggedModel(data: DataTransfer): string | undefined {
+  const models = modelNames()
+  for (const type of ['application/mavonengine-resource', 'text/plain']) {
+    const name = data.getData(type)
+    if (name && models.includes(name))
+      return name
+  }
+  // An asset plugin's card (Poly Haven, ambientCG): { id, kind }, loaded as a resource named <source>_<id>
+  for (const type of data.types) {
+    if (!type.startsWith('application/x-mavonengine-'))
+      continue
+    try {
+      const { id } = JSON.parse(data.getData(type)) as { id?: string }
+      const found = id && models.find(name => name.endsWith(`_${id}`))
+      if (found)
+        return found
+    }
+    catch {
+      // Not a card
+    }
+  }
+  return undefined
+}
+
+/** How many pieces a loaded model has to split into, 0 when it's one */
+function pieceCount(model: string): number {
+  const item = window.Game.resources.items[model] as { scene?: Object3D } | undefined
+  return item?.scene
+    ? modelPieces(item.scene).length
+    : 0
+}
+
+function VegetationEntryEditor({ entry, onChange, onRemove }: {
+  entry: VegetationEntry
+  onChange(e: VegetationEntry): void
+  onRemove(): void
+}) {
+  const [open, setOpen] = useState(false)
+  const set = (changes: Partial<VegetationEntry>) => onChange({
+    ...entry,
+    ...changes,
+  })
+  return (
+    <div className={styles.entry}>
+      <div className={styles.entryHeader} onClick={() => setOpen(!open)}>
+        <span className={styles.arrow}>{open ? '▾' : '▸'}</span>
+        <span className={styles.entryName}>{entry.model}</span>
+        <span className={styles.muted}>
+          {entry.split && 'split · '}
+          {entry.countPer100m2}
+          /100m²
+        </span>
+        <button
+          className={styles.icon}
+          title="Remove from the group"
+          onClick={(e) => {
+            e.stopPropagation()
+            onRemove()
+          }}
+        >
+          ×
+        </button>
+      </div>
+      {open && (
+        <fieldset className={styles.entryBody}>
+          <Row label="model">
+            <select className={styles.select} value={entry.model} onChange={e => set({ model: e.target.value })}>
+              {[
+                ...new Set([
+                  entry.model,
+                  ...modelNames(),
+                ]),
+              ].map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </Row>
+          {pieceCount(entry.model) > 0 && (
+            <Check
+              label={`separate plants (${pieceCount(entry.model)} pieces)`}
+              checked={entry.split}
+              onChange={v => set({ split: v })}
+            />
+          )}
+          <Row label="per 100 m²"><NumberInput value={entry.countPer100m2} min={0} max={5000} step={1} onChange={v => set({ countPer100m2: v })} /></Row>
+          <RangeRow label="scale" value={entry.scale} step={0.05} onChange={v => set({ scale: v })} />
+          <Check label="random yaw" checked={entry.randomYaw} onChange={v => set({ randomYaw: v })} />
+          <Slider label="align to slope" value={entry.alignToNormal} min={0} max={1} step={0.05} onChange={v => set({ alignToNormal: v })} />
+          <RangeRow label="slope °" value={entry.slope} step={1} onChange={v => set({ slope: v })} />
+          <Slider label="sink (m)" value={entry.sink} min={-1} max={2} step={0.01} onChange={v => set({ sink: v })} />
+          <Slider label="wind" value={entry.wind} min={0} max={3} step={0.05} onChange={v => set({ wind: v })} />
+          <Slider label="all out to (m)" value={entry.lodDistance} min={0} max={entry.maxDistance} step={1} onChange={v => set({ lodDistance: v })} />
+          <Slider
+            label="max distance (m)"
+            value={entry.maxDistance}
+            min={5}
+            max={2000}
+            step={5}
+            onChange={v => set({
+              maxDistance: v,
+              lodDistance: Math.min(entry.lodDistance, v),
+            })}
+          />
+          <Check label="cast shadow" checked={entry.castShadow} onChange={v => set({ castShadow: v })} />
+          <Check label="receive shadow" checked={entry.receiveShadow} onChange={v => set({ receiveShadow: v })} />
+        </fieldset>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The project's vegetation groups: models put together to paint with the Vegetation brushes, each with how it grows.
+ * Picking one paints it; changes apply to what's painted with it right away, Save writes the file
+ */
+function VegetationGroups({ tool }: { tool: BrushTool }) {
+  const [groups, setGroups] = useState<VegetationGroup[]>([])
+  const [dirty, setDirty] = useState<Set<string>>(() => new Set())
+  const [error, setError] = useState<string>()
+  const [naming, setNaming] = useState<string>()
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [dropping, setDropping] = useState(false)
+  /** A model of several pieces being added: whether to split it is asked first */
+  const [asking, setAsking] = useState<{ model: string, pieces: number }>()
+
+  const kind = String(tool.options('vegetation.paint').kind ?? '')
+  const current = groups.find(g => groupKind(g.name) === kind)
+
+  const pick = (name: string | undefined) => {
+    for (const brush of VEGETATION_BRUSHES) {
+      tool.setOption(brush, 'kind', name === undefined
+        ? 'Grass'
+        : groupKind(name))
+    }
+  }
+
+  const reload = useCallback(async () => {
+    const list = await loadVegetationGroups()
+    setGroups(list)
+    return list
+  }, [])
+
+  useEffect(() => {
+    void reload()
+  }, [reload])
+
+  const edit = (group: VegetationGroup) => {
+    setGroups(list => list.map(g => g.name === group.name
+      ? group
+      : g))
+    setDirty(d => new Set(d).add(group.name))
+    registerVegetationGroup(group)
+    // What's painted with it follows right away
+    const scene = window.Game.activeScene
+    if (scene && applyVegetationGroup(scene, group))
+      tool.sceneChanged()
+  }
+
+  const save = async (group = current) => {
+    if (!group)
+      return
+    try {
+      await saveVegetationGroup(group)
+      setDirty((d) => {
+        const next = new Set(d)
+        next.delete(group.name)
+        return next
+      })
+      setError(undefined)
+    }
+    catch (err) {
+      setError((err as Error).message)
+    }
+  }
+
+  const create = () => {
+    const name = naming?.trim() ?? ''
+    if (!VEGETATION_NAME_RE.test(name)) {
+      setError(`"${name}" is not a valid name: use letters, digits, - and _`)
+      return
+    }
+    if (groups.some(g => g.name === name)) {
+      setError(`There is a group "${name}" already`)
+      return
+    }
+    setNaming(undefined)
+    const group: VegetationGroup = {
+      version: 1,
+      kind: 'vegetation',
+      name,
+      entries: [],
+    }
+    setGroups(list => [...list, group])
+    registerVegetationGroup(group)
+    pick(name)
+    void save(group)
+  }
+
+  const addModel = (model: string, split?: boolean) => {
+    if (!current)
+      return
+    const pieces = pieceCount(model)
+    if (pieces > 0 && split === undefined) {
+      setAsking({ model, pieces })
+      return
+    }
+    setAsking(undefined)
+    edit({
+      ...current,
+      entries: [
+        ...current.entries,
+        defaultVegetationEntry(model, !!split),
+      ],
+    })
+  }
+
+  return (
+    <Section
+      title="Vegetation groups"
+      actions={(
+        <span className={styles.actions}>
+          <button className={styles.small} onClick={() => setNaming('meadow')}>New</button>
+          {current && <button className={styles.small} disabled={!dirty.has(current.name)} onClick={() => void save()}>Save</button>}
+          {current && (
+            <button
+              className={styles.small}
+              title={`Delete vegetation/${current.name}.vegetation.json (what's painted with it stays)`}
+              onBlur={() => setConfirmDelete(false)}
+              onClick={() => {
+                // A second click deletes
+                if (!confirmDelete) {
+                  setConfirmDelete(true)
+                  return
+                }
+                setConfirmDelete(false)
+                const name = current.name
+                void deleteVegetationGroup(name).then(() => {
+                  unregisterVegetationGroup(name)
+                  setGroups(list => list.filter(g => g.name !== name))
+                  pick(undefined)
+                })
+              }}
+            >
+              {confirmDelete
+                ? 'Sure?'
+                : 'Delete'}
+            </button>
+          )}
+        </span>
+      )}
+    >
+      {naming !== undefined && (
+        <div className={styles.row}>
+          <input
+            className={styles.select}
+            autoFocus
+            value={naming}
+            placeholder="group name"
+            onChange={e => setNaming(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation()
+              if (e.key === 'Enter')
+                create()
+              if (e.key === 'Escape')
+                setNaming(undefined)
+            }}
+          />
+          <button className={styles.small} onClick={create}>Create</button>
+          <button className={styles.small} onClick={() => setNaming(undefined)}>Cancel</button>
+        </div>
+      )}
+      <select
+        className={styles.select}
+        value={current?.name ?? ''}
+        onChange={e => pick(e.target.value || undefined)}
+      >
+        <option value="">Grass (no group)</option>
+        {groups.map(g => (
+          <option key={g.name} value={g.name}>
+            {g.name}
+            {dirty.has(g.name)
+              ? ' •'
+              : ''}
+          </option>
+        ))}
+      </select>
+      {error && <p className={styles.error}>{error}</p>}
+      {current?.entries.map((entry, i) => (
+        <VegetationEntryEditor
+          key={i}
+          entry={entry}
+          onChange={e => edit({
+            ...current,
+            entries: current.entries.map((old, j) => j === i
+              ? e
+              : old),
+          })}
+          onRemove={() => edit({
+            ...current,
+            entries: current.entries.filter((_, j) => j !== i),
+          })}
+        />
+      ))}
+      {current && (
+        <>
+          {asking && (
+            <div className={styles.card}>
+              <p className={styles.hint}>
+                <b>{asking.model}</b>
+                {' '}
+                has
+                {' '}
+                {asking.pieces}
+                {' '}
+                pieces. Paint them as separate plants, each picked at random (a pack of grass clumps), or keep the model
+                whole (a tree's trunk and leaves)?
+              </p>
+              <div className={styles.row}>
+                <button className={styles.small} onClick={() => addModel(asking.model, true)}>Separate plants</button>
+                <button className={styles.small} onClick={() => addModel(asking.model, false)}>Keep whole</button>
+                <button className={styles.small} onClick={() => setAsking(undefined)}>Cancel</button>
+              </div>
+            </div>
+          )}
+          <div
+            className={`${styles.dropZone}${dropping
+              ? ` ${styles.dropZoneActive}`
+              : ''}`}
+            onDragOver={(e) => {
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'copy'
+              setDropping(true)
+            }}
+            onDragLeave={() => setDropping(false)}
+            onDrop={(e) => {
+              e.preventDefault()
+              setDropping(false)
+              const model = draggedModel(e.dataTransfer)
+              if (model) {
+                setError(undefined)
+                addModel(model)
+              }
+              else {
+                setError('Only loaded models can be added: drag a model from the assets, or import it first')
+              }
+            }}
+          >
+            Drag models here from the assets
+          </div>
+          <select className={styles.select} value="" onChange={e => e.target.value && addModel(e.target.value)}>
+            <option value="">+ Add model…</option>
+            {modelNames().map(name => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </>
+      )}
+      {!groups.length && naming === undefined && <p className={styles.hint}>Make a group (New), drag models into it, then paint it with the Paint brush.</p>}
+    </Section>
+  )
+}
+
 /* ── panel ─────────────────────────────────────────── */
 
 export default function BrushesPanel() {
@@ -767,6 +1137,9 @@ export default function BrushesPanel() {
       </Section>
 
       {terrain && (definition?.uses?.layers || (!definition && group === 'Paint')) && <TerrainLayers tool={tool} terrain={terrain} />}
+      {(definition
+        ? definition.group === 'Vegetation'
+        : group === 'Vegetation') && <VegetationGroups tool={tool} />}
       {(definition?.uses?.scatterBrush || (!definition && group === 'Scatter')) && (
         <>
           <ScatterBrushes tool={tool} />

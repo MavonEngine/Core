@@ -67,6 +67,15 @@ export function sendGraphMessage(name: string, value: GraphValue = 0, target?: s
   }
 }
 
+/**
+ * Fire `event` in the logic graphs on this side: the event nodes whose `trigger` it is run, with `payload` as their
+ * event. For node types of your own, e.g. a prefab's On Sunrise
+ */
+export function triggerGraphEvent(event: string, payload: Record<string, GraphValue> = {}) {
+  for (const object of [...live])
+    object.runtime?.trigger(event, payload)
+}
+
 /** Told each step a graph runs: the node, and the logic graph object running it */
 export type GraphStepListener = (node: string, object: string) => void
 const stepListeners = new Map<string, Set<GraphStepListener>>()

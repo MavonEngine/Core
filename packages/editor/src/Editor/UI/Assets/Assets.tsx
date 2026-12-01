@@ -7,11 +7,9 @@ import type { RawImage } from './TextureViewer'
 import EditorHelper from '@mavonengine/core/Editor/EditorHelper'
 import Game from '@mavonengine/core/Game'
 import { getPreviewMap, spawnParticle } from '@mavonengine/core/Particles/System/ParticlePreviewRegistry'
-import Grass from '@mavonengine/core/Prefab/Grass/Grass'
 import { LIGHT_REGISTRY } from '@mavonengine/core/Prefab/Lights/index'
 import { getPrefabs, spawnPrefab } from '@mavonengine/core/Prefab/PrefabRegistry'
 import { PRIMITIVE_REGISTRY } from '@mavonengine/core/Prefab/Primitives/index'
-import WaterManager from '@mavonengine/core/Prefab/Water/WaterManager'
 import AssetRenderer from '@mavonengine/core/Renderer/AssetRenderer'
 import { lightType, MODEL_TYPE, prefabType, primitiveType } from '@mavonengine/core/Scene/builtinSceneObjects'
 import { useEffect, useRef, useState } from 'react'
@@ -364,28 +362,6 @@ export default () => {
         window.Game.editor?.trigger('prefabCreated', {
           label: helper.labelText,
           addBindings: helper.attachment.addBindings.bind(helper.attachment),
-        })
-        return
-      }
-
-      const mat = obj instanceof Mesh
-        ? (Array.isArray(obj.material)
-            ? obj.material[0]
-            : obj.material)
-        : null
-
-      if (mat && WaterManager.instance?.waters.some(w => w.material === mat)) {
-        window.Game.editor?.trigger('prefabCreated', {
-          label: 'Water',
-          addBindings: WaterManager.instance!.addBindings.bind(WaterManager.instance!),
-        })
-      }
-
-      const grassInstance = obj.userData.grassInstance
-      if (grassInstance instanceof Grass) {
-        window.Game.editor?.trigger('prefabCreated', {
-          label: 'Grass',
-          addBindings: grassInstance.addBindings.bind(grassInstance),
         })
       }
     }

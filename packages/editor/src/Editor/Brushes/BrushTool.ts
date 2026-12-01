@@ -21,6 +21,7 @@ import {
   Vector2,
   Vector3,
 } from 'three'
+import { loadVegetationGroups } from './vegetationFiles'
 
 /*
  * Paints with the brushes of the brush registry (the built-in sculpt, paint and scatter ones and the plugins'): turns
@@ -97,6 +98,8 @@ export default class BrushTool extends EventEmitter {
   constructor(private readonly editor: Editor) {
     super()
     registerBuiltinBrushes()
+    // The project's vegetation groups, to paint with the Vegetation brushes
+    void loadVegetationGroups()
 
     const ringGeometry = () => new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array((RING_SEGMENTS + 1) * 3), 3))
     this.ring = new Line(ringGeometry(), new LineBasicMaterial({ color: 0x4A9EFF, depthTest: false, transparent: true }))

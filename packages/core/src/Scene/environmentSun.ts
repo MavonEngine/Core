@@ -168,3 +168,94 @@ export function aimAtSun(light: DirectionalLight, map: Texture, environment: Sce
     : sun.irradiance * (environment.intensity ?? 1) * (environment.sunIntensity ?? 1)
   return true
 }
+
+/** An environment map's sky light: its average light from above and around the horizon, without the sun's spot */
+export interface EnvironmentSky {
+  /** From the upper half, linear RGB, as the map's pixels have it (before its intensity) */
+  above: Color
+  /** From a band 20° either side of the horizon */
+  horizon: Color
+}
+
+const skies = new WeakMap<Texture, EnvironmentSky | null>()
+
+/**
+ * The sky light of an equirectangular HDR map (see EnvironmentSky): for what should be lit by the sky the map shows,
+ * like clouds. Undefined for a map whose pixels can't be read. Worked out once per map
+ */
+export function findSky(texture: Texture): EnvironmentSky | undefined {
+  if (skies.has(texture))
+    return skies.get(texture) ?? undefined
+
+  const { width, height } = (texture.image ?? {}) as { width?: number, height?: number }
+  const read = reader(texture)
+  if (!read || !width || !height) {
+    skies.set(texture, null)
+    return undefined
+  }
+  const channels = Math.round(((texture.image as { data: ArrayLike<number> }).data.length) / (width * height))
+  const stride = Math.max(1, Math.floor(width / 256))
+  const pixel = (x: number, y: number): [number, number, number] => {
+    const i = (y * width + x) * channels
+    return channels >= 3
+      ? [
+          read(i),
+          read(i + 1),
+          read(i + 2),
+        ]
+      : [
+          read(i),
+          read(i),
+          read(i),
+        ]
+  }
+  const luminance = ([r, g, b]: [number, number, number]) => 0.2126 * r + 0.7152 * g + 0.0722 * b
+  const sun = findSun(texture)
+  let brightest = 0
+  if (sun) {
+    for (let y = 0; y < height; y += stride) {
+      for (let x = 0; x < width; x += stride)
+        brightest = Math.max(brightest, luminance(pixel(x, y)))
+    }
+  }
+
+  const above = new Color(0, 0, 0)
+  const horizon = new Color(0, 0, 0)
+  let aboveWeight = 0
+  let horizonWeight = 0
+  const band = 20 * Math.PI / 180
+  for (let y = 0; y < height; y += stride) {
+    const v = texture.flipY
+      ? 1 - (y + 0.5) / height
+      : (y + 0.5) / height
+    const latitude = (v - 0.5) * Math.PI
+    // Each pixel weighed by how much of the sphere it covers
+    const weight = Math.cos(latitude)
+    for (let x = 0; x < width; x += stride) {
+      const rgb = pixel(x, y)
+      // The sun is the sun light's
+      if (sun && luminance(rgb) >= brightest * SUN_THRESHOLD)
+        continue
+      if (latitude > 0) {
+        above.r += rgb[0] * weight
+        above.g += rgb[1] * weight
+        above.b += rgb[2] * weight
+        aboveWeight += weight
+      }
+      if (Math.abs(latitude) < band) {
+        horizon.r += rgb[0] * weight
+        horizon.g += rgb[1] * weight
+        horizon.b += rgb[2] * weight
+        horizonWeight += weight
+      }
+    }
+  }
+  const sky = aboveWeight > 0 && horizonWeight > 0
+    ? {
+        above: above.multiplyScalar(1 / aboveWeight),
+        horizon: horizon.multiplyScalar(1 / horizonWeight),
+      }
+    : null
+  skies.set(texture, sky)
+  return sky ?? undefined
+}

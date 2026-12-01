@@ -34,6 +34,10 @@ export default interface IEditor {
   addHelper(helper: EditorHelper): void
   removeHelper(helper: EditorHelper): void
   selectObject(obj: Object3D): void
+  /** The selection is cleared: the move gizmo comes off it */
+  deselect(): void
+  /** What's selected, if anything */
+  readonly activeItem?: Object3D | null
   addLightHelper(helper: Object3D): void
   removeLightHelper(helper: Object3D): void
   setShowHelpers(visible: boolean): void
