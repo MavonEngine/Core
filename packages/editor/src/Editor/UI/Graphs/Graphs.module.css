@@ -542,3 +542,32 @@
     border-radius: 2px;
     background: var(--accent) !important;
 }
+
+.logicPreviewBar {
+    position: absolute;
+    top: var(--spacing-sm);
+    left: var(--spacing-sm);
+    right: var(--spacing-sm);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-sm);
+    pointer-events: none;
+}
+
+.logicPreviewBar > * {
+    pointer-events: auto;
+}
+
+.logicPreviewLog {
+    position: absolute;
+    left: var(--spacing-sm);
+    bottom: var(--spacing-sm);
+    max-width: calc(100% - 2 * var(--spacing-sm));
+    padding: var(--spacing-xs) var(--spacing-sm);
+    border-radius: var(--r-sm);
+    background: var(--panel-inset);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    pointer-events: none;
+}

@@ -18,6 +18,8 @@ export interface GraphRuntimeOptions {
   emit?(name: string, value: GraphValue): void
   /** Told each step as it runs, for debugging */
   onStep?(node: string): void
+  /** What the graph's nodes act on instead of the game's own, by name, see `NodeEvalContext.services` */
+  services?: Record<string, unknown>
   /** The most steps one event may run, so a loop in the exec edges can't hang the game. Default 10 000 */
   maxSteps?: number
 }
@@ -141,6 +143,7 @@ export class GraphRuntime {
         ? this.options.find?.(target)
         : self,
       variables: this.variables,
+      services: this.options.services,
     }
   }
 

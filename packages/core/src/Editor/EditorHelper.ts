@@ -12,6 +12,10 @@ export type PropertyField
     | { type: 'checkbox', label: string, getValue(): boolean, setValue(v: boolean): void }
     /** A choice from a list. `refresh` updates the options, called when the field shows */
     | { type: 'select', label: string, options(): { value: string, label: string }[], getValue(): string, setValue(v: string): void, refresh?(): Promise<unknown> }
+    /** A row of buttons, for actions rather than values (Play, Stop...) */
+    | { type: 'buttons', label: string, buttons: { label: string, onClick(): void }[] }
+    /** A small looping preview of the registered particle effect `getValue()` names, by itself */
+    | { type: 'particlePreview', label: string, getValue(): string }
 
 export interface EditorHelperAttachment {
   addBindings?(folder: ContainerApi): void

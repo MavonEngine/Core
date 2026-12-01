@@ -6,6 +6,7 @@ import { getSceneObject } from '@mavonengine/core/Scene/SceneObjectRegistry'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Mesh } from 'three'
 import { Pane } from 'tweakpane'
+import ParticleViewer from './Assets/ParticleViewer'
 import Icon from './Icon'
 import { objectIcon } from './objectIcon'
 import styles from './PropertiesPanel.module.css'
@@ -591,6 +592,30 @@ export default function PropertiesPanel() {
                       }}
                     />
                   )
+                }
+                if (field.type === 'buttons') {
+                  return (
+                    <div key={field.label} className={styles.propertyRow}>
+                      <span className={styles.propertyLabelWide}>{field.label}</span>
+                      <div className={styles.buttonGroup}>
+                        {field.buttons.map(button => (
+                          <button key={button.label} type="button" className={styles.actionButton} onClick={() => button.onClick()}>
+                            {button.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                }
+                if (field.type === 'particlePreview') {
+                  const name = field.getValue()
+                  return name
+                    ? (
+                        <div key={field.label} className={styles.previewBox} title={`${name}, by itself`}>
+                          <ParticleViewer particleName={name} />
+                        </div>
+                      )
+                    : null
                 }
                 if (field.type === 'checkbox') {
                   return (

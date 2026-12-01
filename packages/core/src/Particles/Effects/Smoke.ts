@@ -1,11 +1,23 @@
 import type { BufferAttribute, Texture } from 'three'
-import { texture, uniform, uv, vec2, vec4 } from 'three/tsl'
+import { smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl'
 import { NormalBlending, PointsNodeMaterial, Vector3 } from 'three/webgpu'
 import Game from '../../Game'
 import Emitter from '../System/Emitter'
 import Particle from '../System/Particle'
 import ParticleEffect from '../System/ParticleEffect'
 import { registerParticle } from '../System/ParticlePreviewRegistry'
+import { focalScale } from '../System/particleShapes'
+
+/** World units across a puff per unit of its scale, which grows from 2 as it ages */
+const PUFF_SIZE = 0.35
+
+/** The project's `smokeTexture` resource, if it has one */
+function smokeTexture(): Texture | undefined {
+  const tex = Game.instance().resources.items.smokeTexture
+  return tex && (tex as Texture).isTexture
+    ? tex as Texture
+    : undefined
+}
 
 export class SmokeParticle extends Particle {
   startAlpha = 0.5
@@ -26,9 +38,14 @@ export class SmokeParticle extends Particle {
     this.position.set(0, 0, 0)
   }
 
+  /** Carried by the wind (m/s), more as it rises away from the source: fully after its first second and a half */
+  drift(wind: Vector3, delta: number) {
+    this.position.addScaledVector(wind, delta * Math.min(1, this.age / 1.5))
+  }
+
   update(delta: number): void {
     this.position.y += delta * 0.1
-    this.scale = new Vector3(2 + this.age)
+    this.scale.setScalar(2 + this.age)
 
     // Update position
     this.position.x += this.velocity.x * delta
@@ -43,12 +60,7 @@ export class SmokeEmitter extends Emitter {
   static preview = {
     cameraPosition: [0, 4, 10] as [number, number, number],
     cameraTarget: [0, 3, 0] as [number, number, number],
-    create: () => {
-      const tex = Game.instance().resources.items.smokeTexture as Texture | undefined
-      return tex
-        ? new SmokeEmitter(tex, new Vector3(0, 0, 0))
-        : null
-    },
+    create: () => new SmokeEmitter(smokeTexture(), new Vector3(0, 0, 0)),
   }
 
   declare particles: SmokeParticle[]
@@ -56,19 +68,28 @@ export class SmokeEmitter extends Emitter {
     uTime: uniform(0),
   }
 
-  constructor(smokeTexture: Texture, position: Vector3) {
+  /** Without a texture each puff is a soft grey disc */
+  constructor(smokeTexture: Texture | undefined, position: Vector3) {
     super(position, new PointsNodeMaterial({
       transparent: true,
       blending: NormalBlending,
       depthWrite: false,
-      sizeAttenuation: false,
+      // A size in the world, so a puff looks smaller the further away it is. Without it each puff was a fixed number of
+      // pixels: small up close and huge from afar
+      sizeAttenuation: true,
     }), 20, 10)
 
-    // Pixels across, like gl_PointSize was
-    this.material.sizeNode = this.scaleNode.mul(40)
-    // Top down, like gl_PointCoord
-    const tex = texture(smokeTexture, vec2(uv().x, uv().y.oneMinus()))
-    this.material.colorNode = vec4(tex.rgb, tex.a.mul(this.alphaNode))
+    // Attenuated, a size of 1 covers 1 / tan(fov / 2) units: times the projection's [1][1] (which is that) it is units
+    this.material.sizeNode = this.scaleNode.mul(PUFF_SIZE).mul(focalScale)
+    if (smokeTexture) {
+      // Top down, like gl_PointCoord
+      const tex = texture(smokeTexture, vec2(uv().x, uv().y.oneMinus()))
+      this.material.colorNode = vec4(tex.rgb, tex.a.mul(this.alphaNode))
+    }
+    else {
+      const edge = smoothstep(0.5, 0.1, uv().sub(0.5).length())
+      this.material.colorNode = vec4(vec3(0.75), edge.mul(this.alphaNode))
+    }
 
     for (let i = 0; i < this.maxParticles; i++) {
       const particle = new SmokeParticle(Math.random() * this.maxLifeTimeParticle + 1, position)
@@ -78,18 +99,34 @@ export class SmokeEmitter extends Emitter {
     }
   }
 
+  /** Puffs out the particles that are done first, then the oldest */
+  burst(count: number): void {
+    const order = this.particles
+      .map((particle, i) => ({ i, done: particle.age >= particle.decay, age: particle.age }))
+      .sort((a, b) => Number(b.done) - Number(a.done) || b.age - a.age)
+    for (const { i } of order.slice(0, Math.max(0, Math.floor(count))))
+      this.particles[i].reset()
+  }
+
+  private readonly wind = new Vector3()
+
   update(delta: number): void {
     this.uniforms.uTime.value += delta
+    this.windVelocity(this.wind)
 
     for (let i = 0; i < this.maxParticles; i++) {
       const particle = this.particles[i]
 
       if (particle.age >= particle.decay) {
-        // Respawn particle
-        particle.reset()
+        // Respawn the particle, or leave it hidden once stopped
+        if (this.emitting)
+          particle.reset()
+        else
+          this.alphas[i] = 0
       }
       else {
         particle.update(delta)
+        particle.drift(this.wind, delta)
 
         // Update position buffer
         this.positions[i * 3] = particle.position.x
@@ -101,6 +138,8 @@ export class SmokeEmitter extends Emitter {
       }
     }
 
+    // The scales too: the puffs grow as they age
+    (this.geometry.getAttribute('aScale') as BufferAttribute).needsUpdate = true;
     (this.geometry.getAttribute('aAlpha') as BufferAttribute).needsUpdate = true;
     (this.geometry.getAttribute('position') as BufferAttribute).needsUpdate = true
   }
@@ -108,29 +147,39 @@ export class SmokeEmitter extends Emitter {
 
 registerParticle('Smoke', {
   preview: SmokeEmitter.preview,
+  icon: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><path d="M28 54 Q24 44 26 34 Q20 38 16 34 Q18 24 28 22 Q26 16 32 12 Q38 16 36 22 Q46 24 48 34 Q44 38 38 34 Q40 44 36 54 Z" fill="#9aa0a8" opacity="0.7"/><path d="M28 54 Q22 46 24 36 Q18 40 14 36 Q15 26 26 24" fill="#c3c8cf" opacity="0.5"/></svg>`,
   spawn: position => new Smoke(position),
 })
 
 export default class Smoke extends ParticleEffect {
   smokeEmitter?: SmokeEmitter
 
+  private readonly offLoaded?: () => void
+
   constructor(position: Vector3) {
     super()
 
+    const resources = Game.instance().resources
     const create = () => {
-      const tex = Game.instance().resources.items.smokeTexture as Texture | undefined
-      if (tex) {
-        this.smokeEmitter = new SmokeEmitter(tex, position)
+      if (!this.smokeEmitter && !this.garbageCollect) {
+        this.smokeEmitter = new SmokeEmitter(smokeTexture(), position.clone())
         this.emitters.push(this.smokeEmitter)
       }
     }
 
-    const tex = Game.instance().resources.items.smokeTexture as Texture | undefined
-    if (tex) {
+    if (smokeTexture() || resources.loaded >= resources.toLoad) {
       create()
     }
     else {
-      Game.instance().resources.on('loaded', create)
+      // A `smokeTexture` resource may still be loading
+      resources.on('loaded', create)
+      this.offLoaded = () => resources.off('loaded', create)
     }
+  }
+
+  destroy(): void {
+    // Removed before the texture loaded: no emitter afterwards
+    this.offLoaded?.()
+    super.destroy()
   }
 }

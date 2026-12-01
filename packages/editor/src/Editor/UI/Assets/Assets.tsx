@@ -6,7 +6,8 @@ import type { SVGResult } from 'three/examples/jsm/loaders/SVGLoader.js'
 import type { RawImage } from './TextureViewer'
 import EditorHelper from '@mavonengine/core/Editor/EditorHelper'
 import Game from '@mavonengine/core/Game'
-import { getPreviewMap, spawnParticle } from '@mavonengine/core/Particles/System/ParticlePreviewRegistry'
+import { PARTICLE_EFFECT_TYPE } from '@mavonengine/core/Particles/ParticleEffectObject'
+import { getParticle, getPreviewMap, spawnParticle } from '@mavonengine/core/Particles/System/ParticlePreviewRegistry'
 import { LIGHT_REGISTRY } from '@mavonengine/core/Prefab/Lights/index'
 import { getPrefabs, spawnPrefab } from '@mavonengine/core/Prefab/PrefabRegistry'
 import { PRIMITIVE_REGISTRY } from '@mavonengine/core/Prefab/Primitives/index'
@@ -74,7 +75,15 @@ export default () => {
 
   const PREFABS = getPrefabs().map(prefab => ({ ...prefab, label: prefab.label ?? prefab.name }))
 
-  const PARTICLES = Object.keys(getPreviewMap()).map(name => ({ name, label: name }))
+  const PARTICLES = Object.keys(getPreviewMap()).map((name) => {
+    const entry = getParticle(name)
+    return {
+      name,
+      label: entry?.label ?? name,
+      icon: entry?.icon,
+      plugin: entry?.plugin,
+    }
+  })
 
   interface OpenAsset { id: number, title: string, item: GLTF | Texture | CubeTexture | AudioBuffer | SVGResult | Font | { particleName: string } }
 
@@ -221,6 +230,15 @@ export default () => {
       const groundPlane = new Plane(new Vector3(0, 1, 0), 0)
       const dropPos = new Vector3()
       window.Game.rayCaster.ray.intersectPlane(groundPlane, dropPos)
+
+      // Part of the scene: saved with it, and logic graphs can drive it
+      if (window.Game.activeScene) {
+        if (placeInScene(PARTICLE_EFFECT_TYPE, dropPos, { effect: particleName })) {
+          window.Game.editor?.trigger('assetDropped')
+          window.Game.logger?.info(`Placed ${particleName} particle effect at ${dropPos.toArray()}`)
+        }
+        return
+      }
 
       const effect = spawnParticle(particleName, dropPos)
       if (effect) {
@@ -552,29 +570,27 @@ export default () => {
                 ? PARTICLES
                     .filter(p => p.label.toLowerCase().includes(search.toLowerCase()))
                     .map(particle => (
-                      <div className={styles.assetRow} key={particle.name}>
+                      <div
+                        className={styles.assetRow}
+                        key={particle.name}
+                        title={particle.plugin
+                          ? `${particle.label} (${particle.plugin})`
+                          : particle.label}
+                      >
                         <div
                           className={styles.assetIcon}
                           onDragStart={e => onParticleDragStart(e, particle.name)}
-                          onDoubleClick={() => openAsset(particle.name, { particleName: particle.name })}
+                          onDoubleClick={() => openAsset(particle.label, { particleName: particle.name })}
                           draggable
                         >
-                          {particle.name === 'Rain'
-                            ? (
-                                <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                  <path d="M16 10 Q20 6 28 8 Q30 2 38 4 Q46 2 48 10 Q56 10 56 20 Q56 28 46 28 L18 28 Q8 28 8 20 Q8 12 16 10Z" fill="var(--line-accent)" opacity="0.6" />
-                                  <line x1="20" y1="34" x2="16" y2="46" stroke="var(--accent-text)" strokeWidth="2" strokeLinecap="round" opacity="0.9" />
-                                  <line x1="32" y1="34" x2="28" y2="50" stroke="var(--accent-text)" strokeWidth="2" strokeLinecap="round" opacity="0.9" />
-                                  <line x1="44" y1="34" x2="40" y2="46" stroke="var(--accent-text)" strokeWidth="2" strokeLinecap="round" opacity="0.9" />
-                                  <line x1="26" y1="38" x2="22" y2="54" stroke="var(--accent-text)" strokeWidth="2" strokeLinecap="round" opacity="0.6" />
-                                  <line x1="38" y1="38" x2="34" y2="54" stroke="var(--accent-text)" strokeWidth="2" strokeLinecap="round" opacity="0.6" />
-                                </svg>
-                              )
+                          {particle.icon
+                            ? <img src={prefabIconSrc(particle.icon)} alt="" draggable={false} />
                             : (
                                 <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                  <path d="M28 54 Q24 44 26 34 Q20 38 16 34 Q18 24 28 22 Q26 16 32 12 Q38 16 36 22 Q46 24 48 34 Q44 38 38 34 Q40 44 36 54 Z" fill="var(--text-muted)" opacity="0.5" />
-                                  <path d="M28 54 Q22 46 24 36 Q18 40 14 36 Q15 26 26 24" fill="var(--text-3)" opacity="0.3" />
-                                  <circle cx="32" cy="36" r="3" fill="var(--text-2)" opacity="0.4" />
+                                  <circle cx="22" cy="40" r="5" fill="var(--accent-text)" opacity="0.5" />
+                                  <circle cx="34" cy="28" r="7" fill="var(--accent-text)" opacity="0.7" />
+                                  <circle cx="44" cy="44" r="4" fill="var(--accent-text)" opacity="0.4" />
+                                  <circle cx="30" cy="50" r="3" fill="var(--accent-text)" opacity="0.3" />
                                 </svg>
                               )}
                         </div>

@@ -53,6 +53,9 @@ vi.mock('@mavonengine/core/Prefab/Grass/Grass', () => ({
 }))
 vi.mock('@mavonengine/core/Particles/System/ParticlePreviewRegistry', () => ({
   getPreviewMap: () => ({}),
+  getParticleNames: () => [],
+  getParticle: () => undefined,
+  createParticleEffect: () => null,
   spawnParticle: vi.fn().mockReturnValue(new Object3D()),
   registerParticle: vi.fn(),
 }))
@@ -293,6 +296,29 @@ describe('dropped assets appear in SceneExplorer', () => {
       })
 
       expect(game.world.add).toHaveBeenCalled()
+      expect(handler).toHaveBeenCalled()
+    })
+
+    it('particle dropped with a scene open is placed in the scene as a Particle Effect', () => {
+      const create = vi.fn().mockReturnValue({
+        data: { id: 'particleeffect_1' },
+      })
+      ;(game as unknown as { activeScene: unknown }).activeScene = { create }
+      render(<Assets />)
+
+      const handler = vi.fn()
+      editor.on('assetDropped', handler)
+
+      act(() => {
+        game.canvas.dispatchEvent(
+          createDropEvent('application/mavonengine-particle', 'Rain'),
+        )
+      })
+
+      expect(create).toHaveBeenCalledWith('ParticleEffect', expect.objectContaining({
+        props: { effect: 'Rain' },
+      }))
+      expect(game.world.add).not.toHaveBeenCalled()
       expect(handler).toHaveBeenCalled()
     })
 
