@@ -1,13 +1,15 @@
+import type { BufferGeometry } from 'three'
 import type { MeshStandardNodeMaterial } from 'three/webgpu'
 import type { PropertyField } from '../../Editor/EditorHelper'
 import type { SceneObjectData } from '../../Scene/types'
-import { MathUtils, Mesh, PlaneGeometry, Vector3 } from 'three'
+import { MathUtils, Mesh, Vector3 } from 'three'
 import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
 import { collectPushPoints, PushPoints } from '../../Shaders/Nodes/pushPoints'
 import GameObject from '../../World/GameObject'
 import { readProps } from '../Sky/props'
 import { skyState } from '../Sky/skyState'
+import { waterRingGeometry } from './waterGeometry'
 import { createWaterMaterial, createWaterUniforms, GRAVITY } from './waterMaterial'
 
 export const WATER_TYPE = 'prefab:Water'
@@ -16,8 +18,13 @@ export interface WaterProps {
   /** Its extent (m) along x and z, centred on its position */
   width: number
   length: number
-  /** Stays centred under the camera: an ocean to the horizon rather than a pond */
+  /** Goes on to the horizon (an ocean) rather than ending at its width and length */
   followCamera: boolean
+  /**
+   * How far apart the mesh's vertices are next to the camera (m). Further out they're further apart, the waves' shape
+   * coarser where it can't be seen (their light stays fine: it's worked out per pixel)
+   */
+  detail: number
   deepColor: string
   shallowColor: string
   /** Metres of water through which most of the light behind it is gone: small is murky, large is clear */
@@ -47,6 +54,7 @@ export const WATER_DEFAULTS: WaterProps = {
   width: 40,
   length: 40,
   followCamera: false,
+  detail: 0.5,
   deepColor: '#0a3346',
   shallowColor: '#3f9a98',
   clarity: 3,
@@ -70,8 +78,8 @@ const SPECTRUM: [number, number, number][] = [
   [0.38, -37, 0.35],
   [0.23, 63, 0.2],
 ]
-/** Vertices along the longer side at most: the waves' light is worked out per pixel, so this only shapes the swell */
-const MAX_SEGMENTS = 256
+/** How far the mesh reaches from the camera (m): past this the water isn't drawn */
+const MAX_RADIUS = 30000
 const MAX_PUSH_POINTS = 32
 /** Seconds the sea takes to settle (about two thirds of the way) into a new wind or setting */
 const SEA_EASE = 3
@@ -89,7 +97,7 @@ const SEA_EASE = 3
  */
 export default class Water extends WithEditorHelper(GameObject) {
   readonly props: WaterProps
-  readonly mesh: Mesh<PlaneGeometry, MeshStandardNodeMaterial>
+  readonly mesh: Mesh<BufferGeometry, MeshStandardNodeMaterial>
   readonly uniforms = createWaterUniforms()
   readonly pushPoints = new PushPoints(MAX_PUSH_POINTS)
   private extraPushPoints: { position: Vector3, radius: number }[] = []
@@ -120,10 +128,7 @@ export default class Water extends WithEditorHelper(GameObject) {
     Game.instance().on('beforeRender', this.onFrame)
 
     this.registerEditorHelper(position, 'Water', {
-      onMove: (delta) => {
-        this.position.add(delta)
-        this.mesh.position.add(delta)
-      },
+      onMove: delta => this.position.add(delta),
       properties: this.properties(),
     })
     this.tagWithHelper(this.mesh)
@@ -161,15 +166,12 @@ export default class Water extends WithEditorHelper(GameObject) {
       : undefined
   }
 
-  private geometry(): PlaneGeometry {
-    const { width, length } = this.props
-    const spacing = Math.max(width, length) / MAX_SEGMENTS
-    const geometry = new PlaneGeometry(width, length, Math.max(1, Math.ceil(width / spacing)), Math.max(1, Math.ceil(length / spacing)))
-    geometry.rotateX(-Math.PI / 2)
-    return geometry
+  /** Rings around the camera, finest next to it: the same mesh whatever the water's size */
+  private geometry(): BufferGeometry {
+    return waterRingGeometry(Math.max(this.props.detail, 0.05), MAX_RADIUS)
   }
 
-  private resize() {
+  private rebuild() {
     this.mesh.geometry.dispose()
     this.mesh.geometry = this.geometry()
   }
@@ -237,15 +239,20 @@ export default class Water extends WithEditorHelper(GameObject) {
     this.updateWaves(delta)
     const world = Game.instance().world?.entities.items.values() ?? []
     this.pushPoints.set(collectPushPoints(world, this.extraPushPoints, MAX_PUSH_POINTS))
-    if (this.props.followCamera) {
-      // Moved in whole steps of the waves' longest length, so the mesh's vertices don't swim through them
-      const camera = Game.instance().camera.worldPosition
-      const step = Math.max(this.props.waveLength, 1)
-      this.mesh.position.set(Math.round(camera.x / step) * step, this.position.y, Math.round(camera.z / step) * step)
-    }
-    else {
-      this.mesh.position.copy(this.position)
-    }
+    // The rings stay under the camera, moved in whole steps of their spacing there so the near vertices don't swim
+    // through the waves. The shader clips them to the water's extent
+    const p = this.props
+    const camera = Game.instance().camera.worldPosition
+    const step = Math.max(p.detail, 0.05)
+    this.mesh.position.set(Math.round(camera.x / step) * step, this.position.y, Math.round(camera.z / step) * step)
+    const u = this.uniforms
+    u.center.value.copy(this.mesh.position)
+    u.spacing.value = step
+    u.extentMin.value.set(this.position.x - p.width / 2, this.position.z - p.length / 2)
+    u.extentMax.value.set(this.position.x + p.width / 2, this.position.z + p.length / 2)
+    u.bounded.value = p.followCamera
+      ? 0
+      : 1
   }
 
   private properties(): PropertyField[] {
@@ -264,13 +271,15 @@ export default class Water extends WithEditorHelper(GameObject) {
       this.applyLook()
     }
     return [
-      slider('width (m)', 1, 4000, 1, () => p.width, (v) => {
+      slider('width (m)', 1, 40000, 1, () => p.width, (v) => {
         p.width = v
-        this.resize()
       }),
-      slider('length (m)', 1, 4000, 1, () => p.length, (v) => {
+      slider('length (m)', 1, 40000, 1, () => p.length, (v) => {
         p.length = v
-        this.resize()
+      }),
+      slider('detail near the camera (m)', 0.1, 4, 0.05, () => p.detail, (v) => {
+        p.detail = v
+        this.rebuild()
       }),
       {
         type: 'checkbox',

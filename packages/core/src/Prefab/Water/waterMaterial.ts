@@ -1,7 +1,8 @@
 import type { PushPoints } from '../../Shaders/Nodes/pushPoints'
 import * as tsl from 'three/tsl'
-import { Color, MeshStandardNodeMaterial, Vector4 } from 'three/webgpu'
+import { Color, MeshStandardNodeMaterial, Vector2, Vector3, Vector4 } from 'three/webgpu'
 import { valueNoise2D } from '../../Shaders/Nodes/noise'
+import { RING_GROWTH } from './waterGeometry'
 
 // TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
 const {
@@ -10,6 +11,7 @@ const {
   clamp,
   cos,
   dot,
+  length,
   exp,
   float,
   Fn,
@@ -65,6 +67,13 @@ export function createWaterUniforms() {
     refraction: uniform(0.03),
     foamWidth: uniform(0.6),
     foam: uniform(1),
+    /** The ring mesh's centre (under the camera) and its spacing there (m) */
+    center: uniform(new Vector3()),
+    spacing: uniform(0.5),
+    /** The water's extent in world x and z, which the mesh is clipped to while `bounded` is 1 (0: an ocean) */
+    extentMin: uniform(new Vector2(-1, -1)),
+    extentMax: uniform(new Vector2(1, 1)),
+    bounded: uniform(1),
   }
 }
 
@@ -75,15 +84,19 @@ export type WaterUniforms = ReturnType<typeof createWaterUniforms>
  * Evaluated at the vertices for the shape, and again per pixel for the light, so it looks as fine-grained as the
  * waves are whatever the mesh's resolution
  */
-function gerstner(u: WaterUniforms, xz: N) {
+function gerstner(u: WaterUniforms, xz: N, spacing?: N) {
   const offset = vec3(0).toVar()
   const nx = float(0).toVar()
   const nz = float(0).toVar()
   const ny = float(1).toVar()
   u.waves.forEach((wave, i) => {
     const dir = wave.xy
-    const amplitude = wave.z
     const k = wave.w
+    // Where the mesh is too coarse for a wave (fewer than about 6 vertices along it, far from the camera) it doesn't
+    // lift the mesh: sampled that sparsely it would only shimmer. Its light, worked out per pixel, still shows it
+    const amplitude = spacing
+      ? wave.z.mul(smoothstep(spacing.mul(3), spacing.mul(6), float(Math.PI * 2).div(k)))
+      : wave.z
     const theta = k.mul(dot(dir, xz)).sub(u.phases[i])
     // Steepness: sharper crests with choppiness, never looping over themselves
     const q = clamp(u.choppiness.div(max(k.mul(amplitude).mul(WAVE_COUNT), 1e-4)), 0, 1)
@@ -110,12 +123,16 @@ function gerstner(u: WaterUniforms, xz: N) {
 export function createWaterMaterial(u: WaterUniforms, push: PushPoints, reversedDepth: boolean): MeshStandardNodeMaterial {
   const material = new MeshStandardNodeMaterial({ transparent: true, metalness: 0, roughness: 0.04 })
 
-  // Where each vertex would be on a calm sea: the waves are sampled there
-  const base = modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz
+  // Where each vertex would be on a calm sea, clipped to the water's extent: the waves are sampled there
+  const ring = modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz
+  const clipped = select(u.bounded.greaterThan(0.5), clamp(ring.xz, u.extentMin, u.extentMax), ring.xz)
+  const base = vec3(clipped.x, ring.y, clipped.y)
   const vBase = varying(base.xz)
   material.positionNode = Fn(() => {
-    const { offset } = gerstner(u, base.xz)
-    return positionLocal.add(offset)
+    // How far apart the rings are here
+    const spacing = max(u.spacing, length(ring.xz.sub(u.center.xz)).mul(RING_GROWTH))
+    const { offset } = gerstner(u, base.xz, spacing)
+    return positionLocal.add(base.sub(ring)).add(offset)
   })()
 
   const surfaceNormal = Fn(() => {
