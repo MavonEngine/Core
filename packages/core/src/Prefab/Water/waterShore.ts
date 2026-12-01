@@ -7,13 +7,20 @@ import { insideOutline } from './waterMaterial'
 const { dot, float, Fn, If, max, mix, sin, smoothstep } = tsl as any
 type N = any
 
-/** Seconds back the waves are looked at, and how wet what they reached then still is */
+/**
+ * Seconds back the waves are looked at, and how wet what they reached then still is: the ground stays wet over
+ * several waves and dries back slowly, about ten seconds after the water last reached it
+ */
 const TRAIL: [number, number][] = [
   [0, 1],
-  [0.5, 0.85],
-  [1.1, 0.65],
-  [1.8, 0.45],
-  [2.6, 0.25],
+  [0.7, 0.95],
+  [1.5, 0.88],
+  [2.5, 0.8],
+  [3.6, 0.7],
+  [4.9, 0.6],
+  [6.4, 0.48],
+  [8, 0.35],
+  [9.8, 0.22],
 ]
 
 /**
@@ -30,7 +37,7 @@ export function shoreWetness(u: WaterUniforms, p: N): TslNode {
     If(above.greaterThan(-0.5).and(above.lessThan(crest.mul(2).add(0.6))).and(insideOutline(u, p.xz)), () => {
       for (const [ago, left] of TRAIL) {
         const surface = u.waves.reduce((sum: N, wave, i) => sum.add(wave.z.mul(sin(wave.w.mul(dot(wave.xy, p.xz)).sub(u.phases[i]!.sub(u.speeds[i]!.mul(ago)))))), u.level)
-        wet.assign(max(wet, smoothstep(-0.04, 0.03, surface.sub(p.y)).mul(left)))
+        wet.assign(max(wet, smoothstep(-0.06, 0.04, surface.sub(p.y)).mul(left)))
       }
       wet.assign(max(wet, float(1).sub(smoothstep(0, crest.add(0.15), above)).mul(0.4)))
     })
