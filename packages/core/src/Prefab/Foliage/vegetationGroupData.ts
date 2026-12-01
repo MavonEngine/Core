@@ -15,6 +15,11 @@ export const VEGETATION_NAME_RE = /^[\w-]+$/
 export interface VegetationEntry {
   /** The gltfModel resource */
   model: string
+  /**
+   * The model's pieces (e.g. a pack of grass clumps) grow as plants of their own, each picked at random, rather than
+   * the whole model as one. See modelPieces.ts
+   */
+  split: boolean
   /** Models per 100 m² where the painted density is full */
   countPer100m2: number
   /** Their size, times the model's, from the smallest to the largest */
@@ -44,9 +49,11 @@ export interface VegetationGroup {
   entries: VegetationEntry[]
 }
 
-export function defaultVegetationEntry(model: string): VegetationEntry {
+/** `split`: grow the model's pieces as plants of their own */
+export function defaultVegetationEntry(model: string, split = false): VegetationEntry {
   return {
     model,
+    split,
     countPer100m2: 25,
     scale: [0.8, 1.2],
     randomYaw: true,
@@ -89,6 +96,7 @@ export function vegetationEntryFrom(value: unknown): VegetationEntry | undefined
   const maxDistance = num(raw.maxDistance, d.maxDistance, 5, 2000)
   return {
     model: raw.model,
+    split: raw.split === true,
     countPer100m2: num(raw.countPer100m2, d.countPer100m2, 0, 5000),
     scale: range(raw.scale, d.scale, 0.01, 100),
     randomYaw: raw.randomYaw !== false,

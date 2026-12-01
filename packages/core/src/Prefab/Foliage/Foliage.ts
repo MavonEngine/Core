@@ -9,6 +9,7 @@ import { Box3, Group, InstancedMesh, Matrix4, Mesh, Vector3 } from 'three'
 import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
 import { swayingMaterial } from '../../Scatter/scatterWind'
+import { seededRandom } from '../../Terrain/codec'
 import { GroundSampler, groundSignature } from '../../Terrain/ground'
 import GameObject from '../../World/GameObject'
 import { DensityMap, densityResolution } from '../Grass/grassData'
@@ -16,6 +17,7 @@ import { slider } from '../Sky/props'
 import { retainWindField } from '../Sky/windFieldNode'
 import { worldWaters } from '../waterSurfaces'
 import { buildFoliageChunk, entrySalt, FOLIAGE_CHUNK, foliageChunksPerSide, foliagePropsFrom } from './foliageData'
+import { modelPieces } from './modelPieces'
 import { vegetationEntriesFrom } from './vegetationGroupData'
 
 /** Chunks built per frame at most, so walking into a forest doesn't stall a frame */
@@ -32,16 +34,18 @@ interface Part {
   matrix: Matrix4
 }
 
-/** An entry's model as foliage draws it: its parts, and the materials made for them */
+/** An entry's model as foliage draws it: what each plant can be (the whole model, or one of its pieces), and the materials made for them */
 interface Look {
-  parts: Part[]
+  /** Each a plant's parts */
+  variants: Part[][]
   own: Material[]
 }
 
 /** What a chunk draws of one entry */
 interface ChunkEntry {
   models: FoliageChunk
-  meshes: InstancedMesh[]
+  /** Each with how many plants it holds, all drawn near the camera */
+  meshes: { mesh: InstancedMesh, count: number }[]
 }
 
 interface Chunk {
@@ -136,12 +140,12 @@ export default class Foliage extends WithEditorHelper(GameObject) implements Veg
     }
   }
 
-  /** How many models it draws now, in the chunks around the camera, by entry */
+  /** How many plants it has grown in the chunks around the camera, by entry (some drawn only near it) */
   get drawn(): number[] {
     return this.props.entries.map((_, i) => {
       let n = 0
       for (const chunk of this.chunks.values())
-        n += chunk.entries[i]?.meshes[0]?.count ?? 0
+        n += chunk.entries[i]?.models.count ?? 0
       return n
     })
   }
@@ -154,7 +158,7 @@ export default class Foliage extends WithEditorHelper(GameObject) implements Veg
     const next = vegetationEntriesFrom(structuredClone(entries))
     if (JSON.stringify(next) === JSON.stringify(this.props.entries))
       return false
-    const looks = (list: VegetationEntry[]) => JSON.stringify(list.map(e => [e.model, e.wind]))
+    const looks = (list: VegetationEntry[]) => JSON.stringify(list.map(e => [e.model, e.wind, e.split]))
     const relook = looks(next) !== looks(this.props.entries)
     this.props.entries = next
     if (relook)
@@ -243,36 +247,51 @@ export default class Foliage extends WithEditorHelper(GameObject) implements Veg
       return undefined
     scene.updateMatrixWorld(true)
     const root = new Matrix4().copy(scene.matrixWorld).invert()
-    const box = new Box3().setFromObject(scene).applyMatrix4(root)
     const own: Material[] = []
-    const parts: Part[] = []
-    scene.traverse((o) => {
-      if (!(o instanceof Mesh) || o instanceof InstancedMesh)
-        return
-      const matrix = o.matrixWorld.clone().premultiply(root)
-      const sway = (m: Material) => {
-        if (!entry.wind || box.isEmpty())
-          return m
-        const copy = swayingMaterial(m, {
-          partMatrix: matrix,
-          bottom: box.min.y,
-          height: box.max.y - box.min.y,
-          wind: entry.wind,
+    // Split: each piece a plant of its own, moved so it stands on the origin as the whole model would
+    const pieces = entry.split
+      ? modelPieces(scene)
+      : []
+    const variants = (pieces.length
+      ? pieces
+      : [scene]).map((piece) => {
+      const box = new Box3().setFromObject(piece).applyMatrix4(root)
+      const toOrigin = new Matrix4()
+      if (pieces.length && !box.isEmpty())
+        toOrigin.makeTranslation(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2)
+      const bottom = pieces.length
+        ? 0
+        : box.min.y
+      const parts: Part[] = []
+      piece.traverse((o) => {
+        if (!(o instanceof Mesh) || o instanceof InstancedMesh)
+          return
+        const matrix = o.matrixWorld.clone().premultiply(root).premultiply(toOrigin)
+        const sway = (m: Material) => {
+          if (!entry.wind || box.isEmpty())
+            return m
+          const copy = swayingMaterial(m, {
+            partMatrix: matrix,
+            bottom,
+            height: box.max.y - box.min.y,
+            wind: entry.wind,
+          })
+          if (!copy)
+            return m
+          own.push(copy)
+          return copy
+        }
+        parts.push({
+          geometry: o.geometry,
+          material: Array.isArray(o.material)
+            ? o.material.map(sway)
+            : sway(o.material),
+          matrix,
         })
-        if (!copy)
-          return m
-        own.push(copy)
-        return copy
-      }
-      parts.push({
-        geometry: o.geometry,
-        material: Array.isArray(o.material)
-          ? o.material.map(sway)
-          : sway(o.material),
-        matrix,
       })
-    })
-    return { parts, own }
+      return parts
+    }).filter(parts => parts.length)
+    return { variants, own }
   }
 
   private disposeLooks() {
@@ -339,14 +358,14 @@ export default class Foliage extends WithEditorHelper(GameObject) implements Veg
           const drawn = chunk.entries[i]
           if (!drawn)
             return
-          const count = distance > entry.maxDistance
+          const share = distance > entry.maxDistance
             ? 0
             : distance > entry.lodDistance
-              ? Math.ceil(drawn.models.count * FAR_SHARE)
-              : drawn.models.count
-          for (const mesh of drawn.meshes) {
-            mesh.count = count
-            mesh.visible = count > 0
+              ? FAR_SHARE
+              : 1
+          for (const { mesh, count } of drawn.meshes) {
+            mesh.count = Math.ceil(count * share)
+            mesh.visible = mesh.count > 0
           }
         })
       }
@@ -379,28 +398,46 @@ export default class Foliage extends WithEditorHelper(GameObject) implements Veg
     const instance = new Matrix4()
     chunk.entries = this.props.entries.map((entry, i) => {
       const look = this.looks[i]
-      if (!look)
+      if (!look?.variants.length)
         return undefined
       const models = buildFoliageChunk(this.map, this.props, entry, entrySalt(entry.model), chunk.cx, chunk.cz, this.position, ground || waters.length
         ? height
         : undefined)
       if (!models.count)
         return undefined
-      const meshes = look.parts.map((part) => {
-        const mesh = new InstancedMesh(part.geometry, part.material, models.count)
-        const array = mesh.instanceMatrix.array as Float32Array
-        for (let m = 0; m < models.count; m++)
-          instance.fromArray(models.matrices, m * 16).multiply(part.matrix).toArray(array, m * 16)
-        mesh.instanceMatrix.needsUpdate = true
-        mesh.computeBoundingBox()
-        mesh.computeBoundingSphere()
-        mesh.castShadow = entry.castShadow
-        mesh.receiveShadow = entry.receiveShadow
-        // Not picked by the editor's clicks or brushes: it's selected by its helper
-        mesh.raycast = () => {}
-        mesh.userData.isEditorInternal = true
-        this.group.add(mesh)
-        return mesh
+      // Each plant one of the variants, at random (the same every time for the chunk)
+      const variants = look.variants.length
+      const which = new Uint16Array(models.count)
+      const counts = new Uint32Array(variants)
+      const random = seededRandom((entrySalt(entry.model) ^ Math.imul(chunk.cx + 1, 73856093) ^ Math.imul(chunk.cz + 1, 19349663)) >>> 0)
+      for (let m = 0; m < models.count; m++) {
+        which[m] = Math.min(variants - 1, Math.floor(random() * variants))
+        counts[which[m]!]!++
+      }
+      const meshes: ChunkEntry['meshes'] = []
+      look.variants.forEach((parts, v) => {
+        const count = counts[v]!
+        if (!count)
+          return
+        for (const part of parts) {
+          const mesh = new InstancedMesh(part.geometry, part.material, count)
+          const array = mesh.instanceMatrix.array as Float32Array
+          let n = 0
+          for (let m = 0; m < models.count; m++) {
+            if (which[m] === v)
+              instance.fromArray(models.matrices, m * 16).multiply(part.matrix).toArray(array, n++ * 16)
+          }
+          mesh.instanceMatrix.needsUpdate = true
+          mesh.computeBoundingBox()
+          mesh.computeBoundingSphere()
+          mesh.castShadow = entry.castShadow
+          mesh.receiveShadow = entry.receiveShadow
+          // Not picked by the editor's clicks or brushes: it's selected by its helper
+          mesh.raycast = () => {}
+          mesh.userData.isEditorInternal = true
+          this.group.add(mesh)
+          meshes.push({ mesh, count })
+        }
       })
       return { models, meshes }
     })
@@ -408,7 +445,7 @@ export default class Foliage extends WithEditorHelper(GameObject) implements Veg
 
   private disposeChunk(chunk: Chunk) {
     for (const drawn of chunk.entries) {
-      for (const mesh of drawn?.meshes ?? []) {
+      for (const { mesh } of drawn?.meshes ?? []) {
         mesh.removeFromParent()
         // The model's geometry and materials are shared: only the instance data goes
         mesh.dispose()

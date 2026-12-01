@@ -1,9 +1,10 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Matrix4, Vector3 } from 'three'
+import { BoxGeometry, Group, Matrix4, Mesh, Vector3 } from 'three'
 import { afterEach, describe, expect, it } from 'vitest'
 import { buildFoliageChunk, entrySalt, foliagePropsFrom } from '../../src/Prefab/Foliage/foliageData'
+import { modelPieces } from '../../src/Prefab/Foliage/modelPieces'
 import { defaultVegetationEntry, parseVegetationGroup, vegetationEntryFrom } from '../../src/Prefab/Foliage/vegetationGroupData'
 import { deleteVegetationFile, readVegetationGroups, writeVegetationFile } from '../../src/Prefab/Foliage/vegetationGroupFiles'
 import { DensityMap } from '../../src/Prefab/Grass/grassData'
@@ -145,6 +146,34 @@ describe('foliage', () => {
     })
     expect(p).toMatchObject({ group: 'meadow', size: 4096, density: 'abc' })
     expect(p.entries[0].model).toBe('fern')
+  })
+})
+
+describe('model pieces', () => {
+  const mesh = () => new Mesh(new BoxGeometry())
+
+  it('finds the pieces side by side under the root, through single wrappers', () => {
+    const pack = new Group()
+    const wrapper = new Group()
+    pack.add(wrapper)
+    const clump = new Group()
+    clump.add(mesh(), mesh())
+    wrapper.add(mesh(), clump, mesh(), new Group())
+    // The empty group isn't a piece; a clump of two meshes is one
+    expect(modelPieces(pack)).toHaveLength(3)
+  })
+
+  it('has none to split for a model of one piece', () => {
+    const single = new Group()
+    single.add(mesh())
+    expect(modelPieces(single)).toEqual([])
+    expect(modelPieces(mesh())).toEqual([])
+  })
+
+  it('keeps an entry whole unless it says split', () => {
+    expect(vegetationEntryFrom({ model: 'a' })!.split).toBe(false)
+    expect(vegetationEntryFrom({ model: 'a', split: true })!.split).toBe(true)
+    expect(defaultVegetationEntry('a', true).split).toBe(true)
   })
 })
 

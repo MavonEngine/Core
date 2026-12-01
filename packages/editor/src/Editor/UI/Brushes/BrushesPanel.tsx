@@ -4,10 +4,12 @@ import type { ScaleMode, ScatterBrush, ScatterBrushEntry } from '@mavonengine/co
 import type { ScatterColliderShape } from '@mavonengine/core/Scatter/scatterData'
 import type Terrain from '@mavonengine/core/Terrain/Terrain'
 import type { CSSProperties, ReactNode } from 'react'
+import type { Object3D } from 'three'
 import type { ListedScatterBrush } from '../../Brushes/brushFiles'
 import type BrushTool from '../../Brushes/BrushTool'
 import { getBrushes, subscribeBrushes } from '@mavonengine/core/Brushes/BrushRegistry'
 import { materialGraphs } from '@mavonengine/core/Graph/Material/MaterialGraphs'
+import { modelPieces } from '@mavonengine/core/Prefab/Foliage/modelPieces'
 import { defaultVegetationEntry, VEGETATION_NAME_RE } from '@mavonengine/core/Prefab/Foliage/vegetationGroupData'
 import { applyVegetationGroup, groupKind, registerVegetationGroup, unregisterVegetationGroup } from '@mavonengine/core/Prefab/Foliage/vegetationGroups'
 import { BRUSH_NAME_RE, defaultBrushEntry } from '@mavonengine/core/Scatter/scatterBrush'
@@ -700,6 +702,14 @@ function draggedModel(data: DataTransfer): string | undefined {
   return undefined
 }
 
+/** How many pieces a loaded model has to split into, 0 when it's one */
+function pieceCount(model: string): number {
+  const item = window.Game.resources.items[model] as { scene?: Object3D } | undefined
+  return item?.scene
+    ? modelPieces(item.scene).length
+    : 0
+}
+
 function VegetationEntryEditor({ entry, onChange, onRemove }: {
   entry: VegetationEntry
   onChange(e: VegetationEntry): void
@@ -716,6 +726,7 @@ function VegetationEntryEditor({ entry, onChange, onRemove }: {
         <span className={styles.arrow}>{open ? '▾' : '▸'}</span>
         <span className={styles.entryName}>{entry.model}</span>
         <span className={styles.muted}>
+          {entry.split && 'split · '}
           {entry.countPer100m2}
           /100m²
         </span>
@@ -742,6 +753,13 @@ function VegetationEntryEditor({ entry, onChange, onRemove }: {
               ].map(name => <option key={name} value={name}>{name}</option>)}
             </select>
           </Row>
+          {pieceCount(entry.model) > 0 && (
+            <Check
+              label={`separate plants (${pieceCount(entry.model)} pieces)`}
+              checked={entry.split}
+              onChange={v => set({ split: v })}
+            />
+          )}
           <Row label="per 100 m²"><NumberInput value={entry.countPer100m2} min={0} max={5000} step={1} onChange={v => set({ countPer100m2: v })} /></Row>
           <RangeRow label="scale" value={entry.scale} step={0.05} onChange={v => set({ scale: v })} />
           <Check label="random yaw" checked={entry.randomYaw} onChange={v => set({ randomYaw: v })} />
@@ -780,6 +798,8 @@ function VegetationGroups({ tool }: { tool: BrushTool }) {
   const [naming, setNaming] = useState<string>()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [dropping, setDropping] = useState(false)
+  /** A model of several pieces being added: whether to split it is asked first */
+  const [asking, setAsking] = useState<{ model: string, pieces: number }>()
 
   const kind = String(tool.options('vegetation.paint').kind ?? '')
   const current = groups.find(g => groupKind(g.name) === kind)
@@ -854,14 +874,20 @@ function VegetationGroups({ tool }: { tool: BrushTool }) {
     void save(group)
   }
 
-  const addModel = (model: string) => {
+  const addModel = (model: string, split?: boolean) => {
     if (!current)
       return
+    const pieces = pieceCount(model)
+    if (pieces > 0 && split === undefined) {
+      setAsking({ model, pieces })
+      return
+    }
+    setAsking(undefined)
     edit({
       ...current,
       entries: [
         ...current.entries,
-        defaultVegetationEntry(model),
+        defaultVegetationEntry(model, !!split),
       ],
     })
   }
@@ -955,6 +981,25 @@ function VegetationGroups({ tool }: { tool: BrushTool }) {
       ))}
       {current && (
         <>
+          {asking && (
+            <div className={styles.card}>
+              <p className={styles.hint}>
+                <b>{asking.model}</b>
+                {' '}
+                has
+                {' '}
+                {asking.pieces}
+                {' '}
+                pieces. Paint them as separate plants, each picked at random (a pack of grass clumps), or keep the model
+                whole (a tree's trunk and leaves)?
+              </p>
+              <div className={styles.row}>
+                <button className={styles.small} onClick={() => addModel(asking.model, true)}>Separate plants</button>
+                <button className={styles.small} onClick={() => addModel(asking.model, false)}>Keep whole</button>
+                <button className={styles.small} onClick={() => setAsking(undefined)}>Cancel</button>
+              </div>
+            </div>
+          )}
           <div
             className={`${styles.dropZone}${dropping
               ? ` ${styles.dropZoneActive}`
