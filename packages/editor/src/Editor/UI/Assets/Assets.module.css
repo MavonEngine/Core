@@ -8,14 +8,14 @@
 .toolbar {
     display: flex;
     align-items: center;
-    gap: var(--spacing-md);
-    padding: 0 var(--spacing-md);
-    height: 24px;
+    gap: 8px;
+    padding: 12px 14px 0;
     flex-shrink: 0;
 }
 
 .searchWrapper {
-    flex: 1;
+    flex: 0 1 260px;
+    min-width: 120px;
     position: relative;
     display: flex;
     align-items: center;
@@ -23,16 +23,15 @@
 
 .search {
     width: 100%;
-    height: 20px;
-    padding: 0 20px 0 var(--spacing-md);
-    background-color: var(--bg-input);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    color: var(--text-primary);
+    height: 28px;
+    padding: 0 24px 0 10px;
+    background-color: var(--bg);
+    border: 1px solid var(--line-control);
+    border-radius: 7px;
+    color: var(--text);
     font-family: var(--font-ui);
-    font-size: var(--font-size-xs);
+    font-size: 12px;
     outline: none;
-    box-sizing: border-box;
 }
 
 .search::placeholder {
@@ -40,17 +39,16 @@
 }
 
 .search:focus {
-    border-color: var(--accent-blue);
+    border-color: var(--line-accent);
 }
 
 .searchClear {
     position: absolute;
-    right: 4px;
+    right: 8px;
     background: none;
     border: none;
     color: var(--text-muted);
     font-size: 10px;
-    cursor: pointer;
     padding: 0;
     line-height: 1;
     display: flex;
@@ -58,97 +56,100 @@
 }
 
 .searchClear:hover {
-    color: var(--text-primary);
+    color: var(--text);
 }
 
 .categorySelect {
-    height: 20px;
-    padding: 0 var(--spacing-sm);
-    background-color: var(--bg-active);
-    border: none;
-    border-radius: 9px;
-    color: var(--text-primary);
-    font-family: var(--font-ui);
-    font-size: var(--font-size-xs);
+    height: 28px;
+    padding: 0 8px;
+    background-color: var(--bg);
+    border: 1px solid var(--line-control);
+    border-radius: 7px;
+    color: var(--text-2);
+    font-family: var(--font-mono);
+    font-size: 11px;
     outline: none;
-    cursor: pointer;
     flex-shrink: 0;
 }
 
 .categorySelect:focus {
-    border-color: var(--accent-blue);
+    border-color: var(--line-accent);
 }
 
 .assets {
     flex: 1;
     overflow: auto;
-    padding: var(--spacing-lg);
+    padding: 14px;
     display: flex;
     flex-wrap: wrap;
-    gap: var(--spacing-lg);
+    gap: 12px;
     align-content: flex-start;
     align-items: flex-start;
 }
 
+/* An asset card: an 80px thumbnail over the mono name */
 .assetRow {
+    width: 104px;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: var(--spacing-sm);
-    padding: var(--spacing-sm);
-    border-radius: var(--radius-sm);
-    font-family: var(--font-ui);
-    font-size: var(--font-size-xs);
-    color: var(--text-secondary);
+    align-items: stretch;
+    gap: 7px;
+    padding: 0 8px 8px;
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-xl);
+    background-color: var(--panel-inset);
+    overflow: hidden;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text);
+    text-align: left;
+    overflow-wrap: anywhere;
     cursor: grab;
-    max-width: 80px;
-    word-break: break-word;
-    text-align: center;
 }
 
 .assetRow:hover {
-    background-color: var(--bg-hover);
+    border-color: var(--line-accent);
+    box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
-.assetRow img {
-    width: 64px;
-    height: 64px;
+.assetRow > img,
+.assetRow > .assetIcon,
+.assetRow > .texturePreview {
+    width: calc(100% + 16px);
+    height: 80px;
+    margin: 0 -8px;
+    border: 0;
+    border-bottom: 1px solid var(--line-control);
+    border-radius: 0;
+}
+
+.assetRow img:not(.texturePreview) {
     object-fit: contain;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-primary);
-    background-color: var(--bg-input);
+    background: radial-gradient(circle at 50% 40%, var(--surface-raised), var(--panel-inset));
 }
 
 .texturePreview {
-    width: 64px;
-    height: 64px;
     object-fit: contain;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-primary);
     background-image:
-        linear-gradient(45deg, #2a2a2a 25%, transparent 25%),
-        linear-gradient(-45deg, #2a2a2a 25%, transparent 25%),
-        linear-gradient(45deg, transparent 75%, #2a2a2a 75%),
-        linear-gradient(-45deg, transparent 75%, #2a2a2a 75%);
+        linear-gradient(45deg, var(--checker) 25%, transparent 25%),
+        linear-gradient(-45deg, var(--checker) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, var(--checker) 75%),
+        linear-gradient(-45deg, transparent 75%, var(--checker) 75%);
     background-size: 8px 8px;
     background-position: 0 0, 0 4px, 4px -4px, -4px 0;
-    background-color: var(--bg-input);
+    background-color: var(--bg);
 }
 
 .assetIcon {
-    width: 64px;
-    height: 64px;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-primary);
-    background-color: var(--bg-input);
+    background: radial-gradient(circle at 50% 40%, var(--surface-raised), var(--panel-inset));
     cursor: grab;
 }
 
 .assetIcon svg {
-    width: 24px;
-    height: 24px;
+    width: 34px;
+    height: 34px;
     color: var(--text-muted);
 }

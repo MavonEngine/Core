@@ -27,9 +27,9 @@
 
 .playButton {
     background: none;
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    color: var(--text-primary);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    color: var(--text);
     font-size: var(--font-size-xl);
     cursor: pointer;
     width: 28px;
@@ -41,7 +41,7 @@
 }
 
 .playButton:hover {
-    background-color: var(--bg-hover);
+    background-color: var(--hover);
 }
 
 .time {

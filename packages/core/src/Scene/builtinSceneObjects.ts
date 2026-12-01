@@ -1,6 +1,7 @@
 import type { Group, Light, LightShadow } from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { LogicGraphProps, LogicGraphSide } from '../Graph/Logic/logicGraphObject'
+import type { GraphValue } from '../Graph/types'
 import type { LightPrimitive } from '../Prefab/Lights/index'
 import type { Primitive } from '../Prefab/Primitives/index'
 import type GameScene from './GameScene'
@@ -26,7 +27,8 @@ import { registerSceneObject, registerSceneObjectResolver } from './SceneObjectR
  * The client side of the scene object types that come with the engine. None of them exist on the server,
  * they are visuals only; a project registers `server` factories for what the server needs.
  *
- * - `Primitive:<Box|Sphere|…>` props: color, roughness, metalness, wireframe, castShadow, receiveShadow, materialGraph, plus the primitive's
+ * - `Primitive:<Box|Sphere|…>` props: color, roughness, metalness, wireframe, castShadow, receiveShadow, materialGraph,
+ *   materialParameters (values for some of the graph's parameters, e.g. `{ tiling: 4 }`), plus the primitive's
  *   geometry params (see PRIMITIVE_DEFINITIONS, e.g. width/height/depth for Box, radius for Sphere) pivot ('center' | 'base') and collision.
  *   Missing params use their defaults, a missing pivot is 'center', collision is on unless false.
  *   The server builds their colliders, see primitiveSceneObjects
@@ -70,6 +72,14 @@ function bool(v: unknown) {
     : undefined
 }
 
+/** Values for a graph's parameters, by name: what of `v` looks like them */
+function graphValues(v: unknown): Record<string, GraphValue> {
+  if (!v || typeof v !== 'object' || Array.isArray(v))
+    return {}
+  return Object.fromEntries(Object.entries(v).filter(([, value]) => ['number', 'boolean', 'string'].includes(typeof value)
+    || (Array.isArray(value) && value.every(n => typeof n === 'number'))))
+}
+
 function primitiveProps(primitive: Primitive): Props {
   const props: Props = { ...primitive.params, pivot: primitive.pivot, collision: primitive.collision }
   const mesh = primitive.instance
@@ -84,8 +94,12 @@ function primitiveProps(primitive: Primitive): Props {
       if (material.wireframe)
         props.wireframe = true
     }
-    if (primitive.materialGraph)
+    if (primitive.materialGraph) {
       props.materialGraph = primitive.materialGraph
+      const parameters = primitive.materialParameters
+      if (Object.keys(parameters).length)
+        props.materialParameters = parameters
+    }
   }
   return props
 }
@@ -105,7 +119,7 @@ function applyPrimitiveProps(primitive: Primitive, props: Props = {}) {
     material.metalness = num(props.metalness) ?? material.metalness
     material.wireframe = bool(props.wireframe) ?? false
   }
-  primitive.setMaterialGraph(str(props.materialGraph))
+  primitive.setMaterialGraph(str(props.materialGraph), graphValues(props.materialParameters))
 }
 
 /** Only some lights have a shadow */

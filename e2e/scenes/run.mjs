@@ -124,7 +124,7 @@ async function main() {
     // The console errors so far may be harmless (a missing favicon), so they are only reported if the UI never shows up
     await (await waitForEditorUi(editor, 'Scene', [], errors)).click()
     await editor.getByText('Forest').waitFor()
-    check(await editor.getByText('server', { exact: true }).count() === 2, 'the Scene panel marks the tree field and the Server NPC as server-built')
+    check(await editor.getByText('SERVER', { exact: true }).count() === 2, 'the Scene panel marks the tree field and the Server NPC as server-built')
     await snap(editor, '1-editor.png')
 
     log('\n== save')
@@ -154,9 +154,12 @@ async function main() {
     await waitFor(watcher, () => window.Game?.activeScene?.name === 'main')
     await watcher.locator('canvas').click({ position: { x: 700, y: 450 }, force: true })
     await watcher.keyboard.press('Period')
-    await waitFor(watcher, () => (window.Game.world.entities.items.get('trees')?.instancedMeshes?.[0]?.count ?? 0) === 40)
+    // A third WebGL page on a Windows runner's software GL: opening the editor and connecting can take well over 30s
+    await waitFor(watcher, () => !!window.Game.editor, undefined, 120000)
+    check(true, 'the editor opens from the main menu')
+    await waitFor(watcher, () => (window.Game.world.entities.items.get('trees')?.instancedMeshes?.[0]?.count ?? 0) === 40, undefined, 120000)
     check(true, 'it connects anyway and shows the trees the server seeded')
-    await waitFor(watcher, () => [...window.Game.world.entities.items.values()].some(e => e.$typeName))
+    await waitFor(watcher, () => [...window.Game.world.entities.items.values()].some(e => e.$typeName), undefined, 60000)
     check(true, 'and the player, live')
     await delay(500)
     const watched = await (await fetch(`${base}/api/game/metrics`)).json()

@@ -2,7 +2,7 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    background-color: var(--bg-primary);
+    background-color: var(--bg);
 }
 
 .main {
@@ -28,14 +28,16 @@
 .editor {
     flex: 1;
     height: 100%;
-    background-color: var(--bg-primary);
+    /* Keeps the viewport's floating controls under a full view covering the editor */
+    isolation: isolate;
+    background-color: var(--bg);
 }
 
 .panel {
     font-family: var(--font-ui);
     font-size: var(--font-size-lg);
-    color: var(--text-primary);
-    background-color: var(--bg-secondary);
+    color: var(--text-2);
+    background-color: var(--panel);
 }
 
 .panelContent {
@@ -48,7 +50,7 @@
 .panelBody {
     flex: 1;
     overflow: auto;
-    padding: var(--spacing-md);
+    padding: 14px 16px;
 }
 
 .middleGroup {

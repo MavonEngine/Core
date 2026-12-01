@@ -3,7 +3,7 @@
     height: 100%;
     min-height: 0;
     font-size: var(--font-size-sm);
-    color: var(--text-primary);
+    color: var(--text);
 }
 
 .list {
@@ -13,27 +13,27 @@
     width: 180px;
     flex-shrink: 0;
     padding: var(--spacing-md);
-    border-right: 1px solid var(--border-primary);
+    border-right: 1px solid var(--line);
     overflow-y: auto;
 }
 
 .root .listItem {
     padding: var(--spacing-sm) var(--spacing-md);
     border: none;
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
     background: none;
-    color: var(--text-primary);
+    color: var(--text);
     font: inherit;
     text-align: left;
     cursor: pointer;
 }
 
 .root .listItem:hover {
-    background: var(--bg-hover);
+    background: var(--hover);
 }
 
 .root .listItem.active {
-    background: var(--bg-selected);
+    background: var(--accent-tint);
 }
 
 .newGraph {
@@ -48,7 +48,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--text-secondary);
+    color: var(--text-3);
 }
 
 .editor {
@@ -63,7 +63,43 @@
     flex: 1;
     min-width: 0;
     height: 100%;
-    background: var(--bg-viewport);
+    background: var(--bg);
+
+    /* React Flow's dark theme is a neutral grey: give it the editor's navy tokens instead */
+    --xy-background-color: var(--bg);
+    --xy-background-pattern-dots-color: var(--line-strong);
+    --xy-background-pattern-lines-color: var(--line);
+    --xy-background-pattern-cross-color: var(--line);
+    --xy-edge-label-background-color: var(--panel);
+    --xy-edge-label-color: var(--text-2);
+    --xy-connectionline-stroke: var(--accent);
+    --xy-handle-background-color: var(--text-3);
+    --xy-handle-border-color: var(--panel-inset);
+    --xy-selection-background-color: var(--accent-tint);
+    --xy-selection-border: 1px dotted var(--accent);
+    --xy-resize-background-color: var(--accent);
+    --xy-attribution-background-color: transparent;
+    --xy-controls-box-shadow: var(--shadow-float);
+    --xy-controls-button-background-color: var(--overlay);
+    --xy-controls-button-background-color-hover: var(--line-control);
+    --xy-controls-button-color: var(--text-3);
+    --xy-controls-button-color-hover: var(--text);
+    --xy-controls-button-border-color: var(--line-control);
+    /* Groups and comments are React Flow group nodes: they draw their own frame (.group, .comment), not its grey one */
+    --xy-node-group-background-color: transparent;
+    --xy-node-border: none;
+    --xy-node-boxshadow-hover: none;
+    --xy-node-boxshadow-selected: none;
+    --xy-node-color: var(--text);
+}
+
+.canvas :global(.react-flow__attribution a) {
+    color: var(--text-muted);
+}
+
+.canvas :global(.react-flow__controls) {
+    border-radius: var(--r-lg);
+    overflow: hidden;
 }
 
 .side {
@@ -71,7 +107,7 @@
     flex-direction: column;
     width: 260px;
     flex-shrink: 0;
-    border-left: 1px solid var(--border-primary);
+    border-left: 1px solid var(--line);
     overflow-y: auto;
 }
 
@@ -80,7 +116,7 @@
     flex-shrink: 0;
     width: 100%;
     aspect-ratio: 1;
-    background: var(--bg-viewport);
+    background: var(--bg);
 }
 
 /* Sized by its box: the canvas' own width and height (the drawing buffer) must not decide its layout */
@@ -102,11 +138,11 @@
     flex-direction: column;
     gap: var(--spacing-sm);
     padding: var(--spacing-md);
-    border-top: 1px solid var(--border-primary);
+    border-top: 1px solid var(--line);
 }
 
 .sectionTitle {
-    color: var(--text-label);
+    color: var(--text-3);
     font-size: var(--font-size-xs);
     font-weight: 600;
     letter-spacing: 0.08em;
@@ -121,11 +157,11 @@
 }
 
 .muted {
-    color: var(--text-secondary);
+    color: var(--text-3);
 }
 
 .issue {
-    color: var(--accent-red);
+    color: var(--danger);
 }
 
 .hint {
@@ -184,10 +220,10 @@
 
 .root button {
     padding: 2px var(--spacing-md);
-    border: 1px solid var(--border-active);
-    border-radius: var(--radius-sm);
-    background: var(--bg-panel);
-    color: var(--text-primary);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    background: var(--panel-inset);
+    color: var(--text);
     cursor: pointer;
 }
 
@@ -201,10 +237,10 @@
 .choice,
 .root select {
     min-width: 0;
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    background: var(--bg-input);
-    color: var(--text-primary);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background: var(--bg);
+    color: var(--text);
 }
 
 .text {
@@ -216,27 +252,27 @@
 
 .node {
     min-width: 150px;
-    border: 1px solid var(--border-active);
+    border: 1px solid var(--line-strong);
     border-radius: 4px;
-    background: var(--bg-panel);
-    color: var(--text-primary);
+    background: var(--panel-inset);
+    color: var(--text);
     font-size: var(--font-size-sm);
     box-shadow: 0 2px 8px rgb(0 0 0 / 40%);
 }
 
 .node.selected {
-    border-color: var(--accent-blue);
+    border-color: var(--accent);
 }
 
 .node.broken {
-    border-color: var(--accent-red);
+    border-color: var(--danger);
 }
 
 .nodeHeader {
     padding: var(--spacing-sm) var(--spacing-md);
-    border-bottom: 1px solid var(--border-primary);
+    border-bottom: 1px solid var(--line);
     border-radius: 4px 4px 0 0;
-    background: var(--bg-toolbar);
+    background: var(--panel);
     font-weight: 600;
 }
 
@@ -256,7 +292,7 @@
 .handle {
     width: 9px;
     height: 9px;
-    border: 1px solid var(--bg-primary);
+    border: 1px solid var(--bg);
 }
 
 .number {
@@ -277,8 +313,8 @@
     width: 32px;
     height: 18px;
     padding: 0;
-    border: 1px solid var(--border-primary);
-    background: var(--bg-input);
+    border: 1px solid var(--line);
+    background: var(--bg);
 }
 
 .choice {
@@ -288,7 +324,7 @@
 .nodeIssue {
     max-width: 200px;
     padding: var(--spacing-sm) var(--spacing-md);
-    color: var(--accent-red);
+    color: var(--danger);
 }
 
 /* ---- Add node palette */
@@ -300,19 +336,19 @@
     flex-direction: column;
     width: 200px;
     max-height: 320px;
-    border: 1px solid var(--border-active);
+    border: 1px solid var(--line-strong);
     border-radius: 4px;
-    background: var(--bg-panel);
+    background: var(--panel-inset);
     box-shadow: 0 4px 16px rgb(0 0 0 / 50%);
 }
 
 .paletteSearch {
     margin: var(--spacing-sm);
     padding: 3px var(--spacing-sm);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    background: var(--bg-input);
-    color: var(--text-primary);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background: var(--bg);
+    color: var(--text);
 }
 
 .paletteList {
@@ -322,7 +358,7 @@
 
 .paletteCategory {
     padding: var(--spacing-sm) var(--spacing-md) 2px;
-    color: var(--text-label);
+    color: var(--text-3);
     font-size: var(--font-size-xs);
     text-transform: uppercase;
 }
@@ -338,7 +374,7 @@
 }
 
 .root .paletteItem:hover {
-    background: var(--bg-hover);
+    background: var(--hover);
 }
 
 .execHandle {
@@ -349,12 +385,12 @@
 }
 
 .node.event .nodeHeader {
-    background: #4a2a2a;
+    background: color-mix(in srgb, var(--danger) 22%, var(--panel));
 }
 
 .node.running {
-    border-color: var(--accent-yellow);
-    box-shadow: 0 0 0 2px rgb(220 220 170 / 45%), 0 2px 8px rgb(0 0 0 / 40%);
+    border-color: var(--warn);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 45%, transparent), 0 2px 8px rgb(0 0 0 / 40%);
 }
 
 .kindTitle {
@@ -386,18 +422,18 @@
     position: relative;
     width: 100%;
     height: 100%;
-    background: var(--bg-viewport);
+    background: var(--bg);
 }
 
 .splitHandle {
     height: 4px;
-    background: var(--border-primary);
+    background: var(--line);
     cursor: row-resize;
 }
 
 .splitHandle:hover,
 .splitHandle[data-separator='active'] {
-    background: var(--accent-blue);
+    background: var(--accent);
 }
 
 /* ---- Comments */
@@ -407,19 +443,19 @@
     flex-direction: column;
     width: 100%;
     height: 100%;
-    border: 1px solid rgb(220 220 170 / 35%);
+    border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
     border-radius: 4px;
-    background: rgb(220 220 170 / 8%);
-    color: var(--text-primary);
+    background: color-mix(in srgb, var(--warn) 8%, transparent);
+    color: var(--text);
 }
 
 .comment.selected {
-    border-color: var(--accent-yellow);
+    border-color: var(--warn);
 }
 
 .commentHeader {
     padding: 2px var(--spacing-md);
-    color: var(--accent-yellow);
+    color: var(--warn);
     font-size: var(--font-size-xs);
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -433,7 +469,7 @@
     padding: var(--spacing-xs) var(--spacing-sm);
     border: none;
     background: transparent;
-    color: var(--text-primary);
+    color: var(--text);
     font: inherit;
     font-size: var(--font-size-md);
     line-height: 1.4;
@@ -442,14 +478,14 @@
 }
 
 .commentResize {
-    border-color: var(--accent-yellow) !important;
+    border-color: var(--warn) !important;
 }
 
 .commentHandle {
     width: 8px !important;
     height: 8px !important;
     border-radius: 2px;
-    background: var(--accent-yellow) !important;
+    background: var(--warn) !important;
 }
 
 /* ---- Groups */
@@ -457,13 +493,13 @@
 .group {
     width: 100%;
     height: 100%;
-    border: 1px solid rgb(120 160 220 / 45%);
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
     border-radius: 6px;
-    background: rgb(120 160 220 / 7%);
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
 }
 
 .group.selected {
-    border-color: var(--accent-blue);
+    border-color: var(--accent);
 }
 
 .groupHeader {
@@ -471,9 +507,9 @@
     align-items: center;
     height: 30px;
     padding: 0 var(--spacing-md);
-    border-bottom: 1px solid rgb(120 160 220 / 25%);
+    border-bottom: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
     border-radius: 6px 6px 0 0;
-    background: rgb(120 160 220 / 14%);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
     cursor: grab;
 }
 
@@ -481,9 +517,9 @@
     max-width: 100%;
     padding: 1px var(--spacing-xs);
     border: 1px solid transparent;
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
     background: transparent;
-    color: var(--text-bright);
+    color: var(--text);
     font: inherit;
     font-size: var(--font-size-lg);
     font-weight: 600;
@@ -491,18 +527,18 @@
 
 .groupName:hover,
 .groupName:focus {
-    border-color: var(--border-active);
-    background: var(--bg-input);
+    border-color: var(--line-strong);
+    background: var(--bg);
     outline: none;
 }
 
 .groupResize {
-    border-color: var(--accent-blue) !important;
+    border-color: var(--accent) !important;
 }
 
 .groupHandle {
     width: 9px !important;
     height: 9px !important;
     border-radius: 2px;
-    background: var(--accent-blue) !important;
+    background: var(--accent) !important;
 }

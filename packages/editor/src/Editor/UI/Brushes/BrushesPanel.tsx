@@ -2,7 +2,7 @@ import type { BrushDefinition, BrushOption } from '@mavonengine/core/Brushes/Bru
 import type { ScaleMode, ScatterBrush, ScatterBrushEntry } from '@mavonengine/core/Scatter/scatterBrush'
 import type { ScatterColliderShape } from '@mavonengine/core/Scatter/scatterData'
 import type Terrain from '@mavonengine/core/Terrain/Terrain'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import type { ListedScatterBrush } from '../../Brushes/brushFiles'
 import type BrushTool from '../../Brushes/BrushTool'
 import { getBrushes, subscribeBrushes } from '@mavonengine/core/Brushes/BrushRegistry'
@@ -95,7 +95,18 @@ function NumberInput({ value, onChange, step = 0.1, min, max }: { value: number,
 function Slider({ label, value, min, max, step, onChange }: { label: string, value: number, min: number, max: number, step: number, onChange(v: number): void }) {
   return (
     <Row label={label}>
-      <input className={styles.slider} type="range" min={min} max={max} step={step} value={value} onChange={e => onChange(Number(e.target.value))} />
+      <input
+        className={styles.slider}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        style={{ '--fill': `${max > min
+          ? Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100))
+          : 0}%` } as CSSProperties}
+        onChange={e => onChange(Number(e.target.value))}
+      />
       <NumberInput value={value} step={step} min={min} max={max} onChange={onChange} />
     </Row>
   )
@@ -120,9 +131,12 @@ function Check({ label, checked, onChange }: { label: string, checked: boolean, 
   )
 }
 
-function Section({ title, children, actions }: { title: string, children: ReactNode, actions?: ReactNode }) {
+function Section({ title, children, actions, card }: { title: string, children: ReactNode, actions?: ReactNode, card?: boolean }) {
   return (
-    <div className={styles.section}>
+    <div className={`${styles.section}${card
+      ? ` ${styles.card}`
+      : ''}`}
+    >
       <div className={styles.sectionHeader}>
         <span>{title}</span>
         {actions}
@@ -683,10 +697,11 @@ export default function BrushesPanel() {
 
   return (
     <div className={styles.panel}>
-      <div className={styles.tabs}>
+      <div className={styles.tabs} role="group" aria-label="Brush groups">
         {groups.map(g => (
           <button
             key={g}
+            aria-pressed={g === group}
             className={`${styles.tab}${g === group
               ? ` ${styles.tabActive}`
               : ''}`}
@@ -704,6 +719,7 @@ export default function BrushesPanel() {
             title={`${brush.description ?? brush.label ?? brush.name}${brush.plugin
               ? ` (${brush.plugin})`
               : ''}`}
+            aria-pressed={tool.brush === brush.key}
             className={`${styles.brush}${tool.brush === brush.key
               ? ` ${styles.brushActive}`
               : ''}`}
@@ -721,7 +737,7 @@ export default function BrushesPanel() {
       </p>
 
       {needsTerrain && !terrain && (
-        <Section title="Terrain">
+        <Section title="Terrain" card>
           <p className={styles.hint}>These brushes work on a terrain. The scene has none yet.</p>
           <button className={styles.button} onClick={() => tool.createTerrain()}>Create terrain</button>
         </Section>

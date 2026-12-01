@@ -4,6 +4,7 @@ import type { SceneObjectData } from '../Scene/types'
 import type { GridRegion, TerrainLayer, TerrainProps } from './terrainData'
 import type { TerrainMaterialUniforms } from './terrainMaterial'
 import {
+  BufferAttribute,
   DataTexture,
   LinearFilter,
   Matrix4,
@@ -28,6 +29,7 @@ import {
   updateTerrainGeometry,
 } from './terrainData'
 import { buildTerrainMaterial } from './terrainMaterial'
+import { canSimplify, TerrainMesh } from './terrainMesh'
 
 export interface TerrainHit {
   /** World position */
@@ -58,6 +60,13 @@ export default class Terrain extends WithEditorHelper(GameObject) {
   private _splatResolution: number
   private _layers: TerrainLayer[]
   private _collision: boolean
+  private _meshError: number
+  /** Picks the triangles, fewer where the ground is flat. Unset when the resolution isn't 2^k + 1: every cell is drawn */
+  private mesh?: TerrainMesh
+  /** The triangles `mesh` picked last, which the collider is built from too */
+  private triangles?: Uint32Array
+  /** The heights changed since the triangles were picked: pick them again next frame */
+  private meshDirty = false
   private uniforms: TerrainMaterialUniforms
   /** What the heights and splatmaps encode to, kept until they change since encoding a splatmap takes a while */
   private encoded: { heights?: string | null, splat?: string[] } = {}
@@ -77,6 +86,7 @@ export default class Terrain extends WithEditorHelper(GameObject) {
     this._splatResolution = props.splatResolution
     this._layers = props.layers
     this._collision = props.collision
+    this._meshError = props.meshError
     this.uniforms = {
       blendSharpness: { value: props.blendSharpness },
     }
@@ -89,7 +99,7 @@ export default class Terrain extends WithEditorHelper(GameObject) {
       this.painted = true
     }
 
-    this.instance = new Mesh(buildTerrainGeometry(this.heightmap))
+    this.instance = new Mesh(this.buildGeometry())
     this.instance.castShadow = props.castShadow
     this.instance.receiveShadow = props.receiveShadow
     this.instance.position.copy(position)
@@ -123,6 +133,23 @@ export default class Terrain extends WithEditorHelper(GameObject) {
     this.uniforms.blendSharpness.value = Math.min(1, Math.max(0, value))
   }
 
+  /** How far in meters the mesh may stray from the heights, see `TerrainProps.meshError` */
+  get meshError(): number {
+    return this._meshError
+  }
+
+  set meshError(value: number) {
+    this._meshError = Math.max(0, value)
+    this.meshDirty = true
+    this.commit()
+  }
+
+  /** Triangles drawn */
+  get triangleCount(): number {
+    const { index, drawRange } = this.instance.geometry
+    return Math.min(index?.count ?? 0, drawRange.count) / 3
+  }
+
   get collision(): boolean {
     return this._collision
   }
@@ -148,6 +175,7 @@ export default class Terrain extends WithEditorHelper(GameObject) {
       splatResolution: this._splatResolution,
       layers: this.layers,
       blendSharpness: Math.round(this.blendSharpness * 1000) / 1000,
+      meshError: this._meshError,
       collision: this._collision,
       castShadow: this.instance.castShadow,
       receiveShadow: this.instance.receiveShadow,
@@ -328,6 +356,7 @@ export default class Terrain extends WithEditorHelper(GameObject) {
   heightsChanged(region?: GridRegion): void {
     updateTerrainGeometry(this.instance.geometry, this.heightmap, region)
     this.encoded.heights = undefined
+    this.meshDirty = true
   }
 
   /** The splatmaps changed: upload them again */
@@ -339,6 +368,8 @@ export default class Terrain extends WithEditorHelper(GameObject) {
 
   /** A stroke is done: rebuild the collider from the new heights */
   commit(): void {
+    if (this.meshDirty)
+      this.remesh()
     this.heightsVersion++
     this.syncCollider()
   }
@@ -380,9 +411,44 @@ export default class Terrain extends WithEditorHelper(GameObject) {
     this.splatChanged()
   }
 
+  private buildGeometry() {
+    this.mesh = canSimplify(this.heightmap.resolution)
+      ? new TerrainMesh(this.heightmap.resolution, this.heightmap.heights)
+      : undefined
+    this.meshDirty = false
+    this.triangles = this.mesh?.indices(this._meshError)
+    return buildTerrainGeometry(this.heightmap, this.triangles)
+  }
+
+  /** Pick the triangles again for the current heights */
+  private remesh(): void {
+    this.meshDirty = false
+    if (!this.mesh)
+      return
+    this.mesh.update()
+    const indices = this.mesh.indices(this._meshError)
+    this.triangles = indices
+    const geometry = this.instance.geometry
+    const index = geometry.index!
+    if (index.array.length < indices.length) {
+      // Outgrew the buffer: a bigger one, with room to grow. Disposing frees the old one on the GPU
+      const grown = new Uint32Array(2 ** Math.ceil(Math.log2(indices.length)))
+      grown.set(indices)
+      geometry.dispose()
+      geometry.setIndex(new BufferAttribute(grown, 1))
+    }
+    else {
+      ;(index.array as Uint32Array).set(indices)
+      index.clearUpdateRanges()
+      index.addUpdateRange(0, indices.length)
+      index.needsUpdate = true
+    }
+    geometry.setDrawRange(0, indices.length)
+  }
+
   private rebuildGeometry(): void {
     this.instance.geometry.dispose()
-    this.instance.geometry = buildTerrainGeometry(this.heightmap)
+    this.instance.geometry = this.buildGeometry()
     this.encoded.heights = undefined
     this.commit()
   }
@@ -433,9 +499,9 @@ export default class Terrain extends WithEditorHelper(GameObject) {
     const placement = { position, quaternion, scale }
     const last = this.colliderState
     if (!this.collider)
-      this.collider = new TerrainCollider(world, this.heightmap, placement)
+      this.collider = new TerrainCollider(world, this.heightmap, placement, this.triangles)
     else if (!last || last.version !== this.heightsVersion || !last.scale.equals(scale))
-      this.collider.reshape(this.heightmap, placement)
+      this.collider.reshape(this.heightmap, placement, this.triangles)
     else if (!last.position.equals(position) || !last.quaternion.equals(quaternion))
       this.collider.place(placement)
     else
@@ -498,6 +564,15 @@ export default class Terrain extends WithEditorHelper(GameObject) {
         setValue: (v) => { this.blendSharpness = v },
       },
       {
+        type: 'slider',
+        label: 'mesh tolerance (m)',
+        min: 0,
+        max: 0.5,
+        step: 0.005,
+        getValue: () => this._meshError,
+        setValue: (v) => { this.meshError = v },
+      },
+      {
         type: 'checkbox',
         label: 'collision',
         getValue: () => this._collision,
@@ -519,6 +594,8 @@ export default class Terrain extends WithEditorHelper(GameObject) {
   }
 
   update(_delta: number): void {
+    if (this.meshDirty)
+      this.remesh()
     this.syncCollider()
   }
 

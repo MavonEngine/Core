@@ -1,15 +1,20 @@
+/* A dock with one panel: its title, styled as the active tab */
 .panelHeader {
-    height: 28px;
-    min-height: 28px;
+    flex: 0 0 auto;
     display: flex;
-    align-items: center;
-    padding: 0 var(--spacing-md);
-    background-color: var(--bg-header);
-    font-family: var(--font-ui);
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    letter-spacing: 2px;
-    text-transform: uppercase;
-    color: var(--text-secondary);
+    align-items: flex-end;
+    padding: 10px 12px 0;
+    border-bottom: 1px solid var(--line);
+    background-color: var(--panel);
     user-select: none;
+}
+
+.title {
+    padding: 6px 8px 9px;
+    border-bottom: 2px solid var(--accent);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text);
 }

@@ -210,7 +210,9 @@ export default class GameServerClient {
 
   /** The game tabs open in a browser, through the dev bridge */
   clients() {
-    return this.bridge('__mavonengine/clients', {})
+    // The dev server asks every tab for its info and gives each 2.5s, after up to 300ms for tabs to announce
+    // themselves: 5s left too little room on a slow machine (a Windows CI runner) busy compiling the editor
+    return this.bridge('__mavonengine/clients', {}, 10000)
   }
 
   /**

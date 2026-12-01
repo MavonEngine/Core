@@ -7,6 +7,7 @@ import { restoreHeights, sculpt, snapshotHeights } from '../../src/Terrain/sculp
 import { brushFalloff, SplatMap } from '../../src/Terrain/splatMap'
 import { TerrainCollider } from '../../src/Terrain/TerrainCollider'
 import { buildTerrainGeometry, Heightmap, splatResolutionFor, terrainPropsFrom } from '../../src/Terrain/terrainData'
+import { terrainTriangles } from '../../src/Terrain/terrainMesh'
 
 beforeAll(async () => {
   await RAPIER.init()
@@ -140,6 +141,63 @@ describe('terrain collider', () => {
 
     collider.destroy()
     expect(surfaceAt(world, 8, 2)).toBeNull()
+  })
+
+  it('collides with the triangles the mesh draws', () => {
+    const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
+    const map = new Heightmap(5, 8)
+    map.set(4, 0, 3)
+    map.set(1, 3, 1)
+    const triangles = terrainTriangles(map, 0.01)!
+    const collider = new TerrainCollider(world, map, {
+      position: new Vector3(10, 1, 0),
+      quaternion: new Quaternion(),
+      scale: new Vector3(1, 1, 1),
+    }, triangles)
+
+    expect(collider.collider.shape.type).toBe(RAPIER.ShapeType.TriMesh)
+    expect(surfaceAt(world, 14 - 0.01, -4 + 0.01)).toBeCloseTo(4, 1)
+    expect(surfaceAt(world, 8, 2)).toBeCloseTo(2, 1)
+    expect(surfaceAt(world, 0, 0)).toBeNull()
+    collider.destroy()
+  })
+
+  it('needs two triangles for flat ground, and follows a bump like the heightfield', () => {
+    const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
+    const map = new Heightmap(65, 64)
+    const placement = {
+      position: new Vector3(),
+      quaternion: new Quaternion(),
+      scale: new Vector3(2, 1, 2),
+    }
+    const flat = terrainTriangles(map, 0.02)!
+    expect(flat).toHaveLength(6)
+    const collider = new TerrainCollider(world, map, placement, flat)
+    expect(surfaceAt(world, 20, -30)).toBeCloseTo(0, 3)
+
+    sculpt(map, {
+      mode: 'raise',
+      x: 0,
+      z: 0,
+      radius: 10,
+      falloff: 1,
+      strength: 1,
+    })
+    collider.reshape(map, placement, terrainTriangles(map, 0.02))
+    const fine = new TerrainCollider(world, map, placement)
+    for (const [x, z] of [
+      [0, 0],
+      [8, 4],
+      [-12, 6],
+      [40, 40],
+    ]) {
+      collider.collider.setEnabled(true)
+      fine.collider.setEnabled(false)
+      const simplified = surfaceAt(world, x, z)!
+      collider.collider.setEnabled(false)
+      fine.collider.setEnabled(true)
+      expect(simplified).toBeCloseTo(surfaceAt(world, x, z)!, 1)
+    }
   })
 })
 

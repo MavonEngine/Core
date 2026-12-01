@@ -119,6 +119,10 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
   let loadedSignature: string | undefined
   /** The same without the options of plugins that turned off `reloadOnOptions`, to reload only when that changes */
   let loadedReloadSignature: string | undefined
+  /** The dev server, to watch the entries of the plugins it loads */
+  let devServer: ViteDevServer | undefined
+  /** In dev, the plugin client entries the module imports, by file: rebuilding one reloads the page */
+  const watchedEntries = new Map<string, string>()
 
   const projectRoot = () => options.root ?? findConfigRoot(config.root)
 
@@ -223,7 +227,11 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
         ? shippedAssetsByPackage(root, releaseFiles)
         : undefined
 
-      return generatePluginsModule(plugins, shipped)
+      if (config.command !== 'serve')
+        return generatePluginsModule(plugins, shipped)
+
+      watchEntries(plugins)
+      return generatePluginsModule(plugins, shipped, entryVersions(plugins))
     },
 
     transformIndexHtml: {
@@ -263,8 +271,11 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
     },
 
     async configureServer(server) {
+      devServer = server
       sendToPages = (event, data) => server.ws.send(event, data)
       watchConfig(server)
+      server.watcher.on('change', onEntryChange)
+      server.watcher.on('add', onEntryChange)
       if (devBridge)
         bridge = new DevBridgeHub(server.ws)
       await syncDevPlugins()
@@ -492,6 +503,31 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
     server.watcher.on('change', onChange)
     server.watcher.on('add', onChange)
     server.watcher.on('unlink', onChange)
+  }
+
+  /**
+   * Watch the plugins' client entries in dev. Vite serves a plugin installed through node_modules (a linked one, or one
+   * from `file:`) as a dependency, cached by the browser for a year, and doesn't watch it
+   */
+  function watchEntries(plugins: Pick<EnabledPlugin, 'package' | 'entry'>[]) {
+    watchedEntries.clear()
+    for (const plugin of plugins)
+      watchedEntries.set(resolve(plugin.entry), plugin.package)
+    devServer?.watcher.add([
+      ...watchedEntries.keys(),
+    ])
+  }
+
+  /** A rebuilt plugin: regenerate the module, so it imports the new build under a new URL, and reload the page */
+  function onEntryChange(file: string) {
+    const pkg = watchedEntries.get(resolve(file))
+    if (!pkg || !devServer)
+      return
+    const module = devServer.moduleGraph.getModuleById(RESOLVED_VIRTUAL_PLUGINS_ID)
+    if (module)
+      devServer.moduleGraph.invalidateModule(module)
+    config.logger.info(`[mavonengine] ${pkg} was rebuilt, reloading`)
+    devServer.ws.send({ type: 'full-reload' })
   }
 
   function servePluginAsset(url: string, req: IncomingMessage, res: ServerResponse): boolean {
@@ -989,10 +1025,32 @@ function shippedAssetsByPackage(root: string, files: ReleaseFile[] = []): Map<st
 }
 
 /**
- * Source of `virtual:mavonengine/plugins`.
+ * When each plugin entry was last written, for the dev server to import it under a URL that changes with every build.
+ * An entry that can't be read gets none: the import fails on its own, with a clearer error
  */
-export function generatePluginsModule(plugins: Pick<EnabledPlugin, 'package' | 'entry' | 'options'>[], shipped?: Map<string, string[]>): string {
-  const imports = plugins.map((plugin, i) => `import plugin${i} from ${JSON.stringify(plugin.entry.split('\\').join('/'))}`)
+export function entryVersions(plugins: Pick<EnabledPlugin, 'entry'>[]): Map<string, number> {
+  const versions = new Map<string, number>()
+  for (const plugin of plugins) {
+    try {
+      versions.set(plugin.entry, Math.floor(statSync(plugin.entry).mtimeMs))
+    }
+    catch {}
+  }
+  return versions
+}
+
+/**
+ * Source of `virtual:mavonengine/plugins`. With `versions` (dev), each import carries its entry's version, so a rebuilt
+ * plugin isn't taken from the browser's cache
+ */
+export function generatePluginsModule(plugins: Pick<EnabledPlugin, 'package' | 'entry' | 'options'>[], shipped?: Map<string, string[]>, versions?: Map<string, number>): string {
+  const imports = plugins.map((plugin, i) => {
+    const version = versions?.get(plugin.entry)
+    const url = `${plugin.entry.split('\\').join('/')}${version === undefined
+      ? ''
+      : `?mtime=${version}`}`
+    return `import plugin${i} from ${JSON.stringify(url)}`
+  })
 
   const entries = plugins.map((plugin, i) => {
     const fields = [

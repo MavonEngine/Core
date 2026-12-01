@@ -4,7 +4,7 @@
     gap: var(--spacing-md);
     flex-shrink: 0;
     width: 90px;
-    border-left: 1px solid var(--border-primary);
+    border-left: 1px solid var(--line);
     padding: 0 var(--spacing-lg);
     justify-content: center;
 }
@@ -26,6 +26,6 @@
 .value {
     font-family: var(--font-mono);
     font-size: var(--font-size-md);
-    color: var(--text-primary);
+    color: var(--text);
     font-variant-numeric: tabular-nums;
 }

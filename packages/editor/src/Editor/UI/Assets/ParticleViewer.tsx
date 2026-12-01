@@ -4,6 +4,7 @@ import { getPreviewMap } from '@mavonengine/core/Particles/System/ParticlePrevie
 import { useEffect, useRef } from 'react'
 import { PerspectiveCamera, Scene } from 'three'
 import { WebGPURenderer } from 'three/webgpu'
+import { themeColor } from '../theme'
 import styles from './ModelViewer.module.css'
 
 function createEmitter(particleName: string, previewScene: Scene) {
@@ -52,7 +53,7 @@ export default ({ particleName }: { particleName: string }) => {
     // The particles' materials are TSL, which only this renderer draws. On the game's backend
     const renderer = new WebGPURenderer({ canvas, antialias: true, forceWebGL: !Game.instance().renderer.isWebGPU })
     renderer.setPixelRatio(Game.instance().sizes.pixelRatio)
-    renderer.setClearColor('#181818')
+    renderer.setClearColor(themeColor('--panel-inset', 'black'))
     void renderer.init()
 
     const onUpdate = (delta: number) => {

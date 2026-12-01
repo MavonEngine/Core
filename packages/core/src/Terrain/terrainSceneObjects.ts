@@ -7,6 +7,7 @@ import { registerSceneObject } from '../Scene/SceneObjectRegistry'
 import GameObject from '../World/GameObject'
 import { TerrainCollider } from './TerrainCollider'
 import { Heightmap, TERRAIN_TYPE, terrainPropsFrom } from './terrainData'
+import { terrainTriangles } from './terrainMesh'
 
 /*
  * The server side of terrains and scatter layers: their colliders, built from the scene's data. No rendering.
@@ -20,12 +21,14 @@ export class TerrainBody extends GameObject {
   constructor(world: World, data: SceneObjectData) {
     const position = new Vector3(...data.transform.position)
     super(undefined, position)
-    this.heightmap = Heightmap.fromProps(terrainPropsFrom(data.props))
+    const props = terrainPropsFrom(data.props)
+    this.heightmap = Heightmap.fromProps(props)
+    // The same triangles the client draws and collides with
     this.collider = new TerrainCollider(world, this.heightmap, {
       position,
       quaternion: new Quaternion().setFromEuler(new Euler(...data.transform.rotation)),
       scale: new Vector3(...data.transform.scale),
-    })
+    }, terrainTriangles(this.heightmap, props.meshError))
   }
 
   update(_delta: number): void {}

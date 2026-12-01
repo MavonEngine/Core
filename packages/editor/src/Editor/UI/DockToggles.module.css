@@ -1,0 +1,32 @@
+.toggles {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.toggle {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--r-lg);
+  background: none;
+  color: var(--text-muted);
+  transition: background-color 0.1s ease, color 0.1s ease;
+}
+
+.toggle:hover:not(:disabled) {
+  background-color: var(--hover);
+  color: var(--text);
+}
+
+.toggle[aria-pressed='true'] {
+  color: var(--accent-text);
+}
+
+.toggle:disabled {
+  opacity: 0.4;
+}

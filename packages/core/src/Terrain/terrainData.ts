@@ -36,6 +36,11 @@ export interface TerrainProps {
    * (a stand-in for its height) decide, so the gaps between stones fill with dirt first
    */
   blendSharpness: number
+  /**
+   * How far in meters the mesh may stray from the heights. Flat ground is drawn with a few large triangles and
+   * sculpted ground with as many as it needs to stay this close; 0 keeps every bend. See TerrainMesh
+   */
+  meshError: number
   collision: boolean
   castShadow: boolean
   receiveShadow: boolean
@@ -54,6 +59,7 @@ export const TERRAIN_DEFAULTS: TerrainProps = {
   splatResolution: splatResolutionFor(200),
   layers: [],
   blendSharpness: 0.5,
+  meshError: 0.02,
   collision: true,
   castShadow: false,
   receiveShadow: true,
@@ -99,6 +105,7 @@ export function terrainPropsFrom(props: Record<string, unknown> = {}): TerrainPr
       : undefined,
     layers,
     blendSharpness: num(props.blendSharpness, d.blendSharpness, 0, 1),
+    meshError: num(props.meshError, d.meshError, 0, 100),
     collision: props.collision !== false,
     castShadow: props.castShadow === true,
     receiveShadow: props.receiveShadow !== false,
@@ -217,8 +224,11 @@ export class Heightmap {
   }
 }
 
-/** A grid mesh of the heightmap, with UVs over the whole terrain */
-export function buildTerrainGeometry(heightmap: Heightmap): BufferGeometry {
+/**
+ * A mesh of the heightmap with a vertex per sample and UVs over the whole terrain. Its triangles are `index` (into
+ * the grid of samples, e.g. from TerrainMesh), or two per cell of the grid without
+ */
+export function buildTerrainGeometry(heightmap: Heightmap, index?: Uint32Array): BufferGeometry {
   const n = heightmap.resolution
   const positions = new Float32Array(n * n * 3)
   const normals = new Float32Array(n * n * 3)
@@ -233,6 +243,17 @@ export function buildTerrainGeometry(heightmap: Heightmap): BufferGeometry {
     }
   }
 
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new BufferAttribute(positions, 3))
+  geometry.setAttribute('normal', new BufferAttribute(normals, 3))
+  geometry.setAttribute('uv', new BufferAttribute(uvs, 2))
+  geometry.setIndex(new BufferAttribute(index ?? gridIndex(n), 1))
+  updateTerrainGeometry(geometry, heightmap)
+  return geometry
+}
+
+/** Two triangles per cell of a grid of `n` × `n` samples */
+function gridIndex(n: number): Uint16Array | Uint32Array {
   const quads = (n - 1) * (n - 1)
   const index = n * n > 65535
     ? new Uint32Array(quads * 6)
@@ -253,14 +274,7 @@ export function buildTerrainGeometry(heightmap: Heightmap): BufferGeometry {
       index[k++] = d
     }
   }
-
-  const geometry = new BufferGeometry()
-  geometry.setAttribute('position', new BufferAttribute(positions, 3))
-  geometry.setAttribute('normal', new BufferAttribute(normals, 3))
-  geometry.setAttribute('uv', new BufferAttribute(uvs, 2))
-  geometry.setIndex(new BufferAttribute(index, 1))
-  updateTerrainGeometry(geometry, heightmap)
-  return geometry
+  return index
 }
 
 /** A rectangle of samples, inclusive */

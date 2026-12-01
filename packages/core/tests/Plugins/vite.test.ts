@@ -1,6 +1,6 @@
 import type { AddressInfo } from 'node:net'
 import type { ViteDevServer } from 'vite'
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, utimesSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { join } from 'node:path'
 import { build, createServer } from 'vite'
@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEV_CONTROL_TOKEN_HEADER, PLUGIN_INSTALL_PATH } from '../../src/Plugins/install'
 import { readConfig } from '../../src/Plugins/ProjectConfig'
 import { BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH } from '../../src/Plugins/types'
-import { APP_NAME_PLACEHOLDER, fillAppName, generatePluginsModule, mavonEnginePlugins } from '../../src/Plugins/vite'
+import { APP_NAME_PLACEHOLDER, entryVersions, fillAppName, generatePluginsModule, mavonEnginePlugins } from '../../src/Plugins/vite'
 import { installPlugin, tempProject, writeConfig, writeFile } from './fixtures'
 
 let root: string
@@ -88,6 +88,42 @@ describe('generatePluginsModule', () => {
 
   it('exports an empty list without plugins', () => {
     expect(generatePluginsModule([])).toBe('\nexport default [\n]\n')
+  })
+
+  it('imports each entry under its version in dev, so a rebuilt plugin gets a new url', () => {
+    const code = generatePluginsModule([
+      { package: 'forest', entry: '/x/forest/client.js', options: {} },
+      { package: 'rocks', entry: '/x/rocks/client.js', options: {} },
+    ], undefined, new Map([
+      [
+        '/x/forest/client.js',
+        1700000000000,
+      ],
+    ]))
+
+    expect(code).toContain('import plugin0 from "/x/forest/client.js?mtime=1700000000000"')
+    expect(code).toContain('import plugin1 from "/x/rocks/client.js"')
+  })
+})
+
+describe('entryVersions', () => {
+  it('is when each entry was last written, and leaves out one that is missing', () => {
+    const entry = join(root, 'node_modules', 'forest', 'client.js')
+    utimesSync(entry, new Date(1700000000000), new Date(1700000000000))
+
+    const versions = entryVersions([
+      { entry },
+      {
+        entry: join(root, 'missing.js'),
+      },
+    ])
+
+    expect([...versions]).toEqual([
+      [
+        entry,
+        1700000000000,
+      ],
+    ])
   })
 })
 
@@ -722,5 +758,20 @@ describe('dev server', () => {
 
     expect(result?.code).toContain('"forest"')
     expect(result?.code).not.toContain('shippedAssets')
+  })
+
+  it('imports a plugin under its build\'s version, and reloads the page when it is rebuilt', async () => {
+    const entry = join(root, 'node_modules', 'forest', 'client.js')
+    utimesSync(entry, new Date(1700000000000), new Date(1700000000000))
+    const first = await vite.transformRequest('virtual:mavonengine/plugins')
+    expect(first?.code).toContain('client.js?mtime=1700000000000')
+
+    const send = vi.spyOn(vite.ws, 'send')
+    utimesSync(entry, new Date(1700000005000), new Date(1700000005000))
+    vite.watcher.emit('change', entry)
+
+    expect(send).toHaveBeenCalledWith({ type: 'full-reload' })
+    const second = await vite.transformRequest('virtual:mavonengine/plugins')
+    expect(second?.code).toContain('client.js?mtime=1700000005000')
   })
 })

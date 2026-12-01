@@ -520,17 +520,17 @@ export default () => {
                               draggable
                             >
                               <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                <circle cx="32" cy="28" r="10" stroke="#FFD700" strokeWidth="2" fill="none" />
-                                <line x1="32" y1="8" x2="32" y2="14" stroke="#FFD700" strokeWidth="2" strokeLinecap="round" />
-                                <line x1="32" y1="42" x2="32" y2="48" stroke="#FFD700" strokeWidth="2" strokeLinecap="round" />
-                                <line x1="12" y1="28" x2="18" y2="28" stroke="#FFD700" strokeWidth="2" strokeLinecap="round" />
-                                <line x1="46" y1="28" x2="52" y2="28" stroke="#FFD700" strokeWidth="2" strokeLinecap="round" />
-                                <line x1="17" y1="13" x2="21" y2="17" stroke="#FFD700" strokeWidth="2" strokeLinecap="round" />
-                                <line x1="43" y1="39" x2="47" y2="43" stroke="#FFD700" strokeWidth="2" strokeLinecap="round" />
-                                <line x1="47" y1="13" x2="43" y2="17" stroke="#FFD700" strokeWidth="2" strokeLinecap="round" />
-                                <line x1="21" y1="39" x2="17" y2="43" stroke="#FFD700" strokeWidth="2" strokeLinecap="round" />
-                                <line x1="28" y1="50" x2="36" y2="50" stroke="#FFD700" strokeWidth="2" strokeLinecap="round" />
-                                <line x1="29" y1="54" x2="35" y2="54" stroke="#FFD700" strokeWidth="1.5" strokeLinecap="round" opacity="0.6" />
+                                <circle cx="32" cy="28" r="10" stroke="var(--warn)" strokeWidth="2" fill="none" />
+                                <line x1="32" y1="8" x2="32" y2="14" stroke="var(--warn)" strokeWidth="2" strokeLinecap="round" />
+                                <line x1="32" y1="42" x2="32" y2="48" stroke="var(--warn)" strokeWidth="2" strokeLinecap="round" />
+                                <line x1="12" y1="28" x2="18" y2="28" stroke="var(--warn)" strokeWidth="2" strokeLinecap="round" />
+                                <line x1="46" y1="28" x2="52" y2="28" stroke="var(--warn)" strokeWidth="2" strokeLinecap="round" />
+                                <line x1="17" y1="13" x2="21" y2="17" stroke="var(--warn)" strokeWidth="2" strokeLinecap="round" />
+                                <line x1="43" y1="39" x2="47" y2="43" stroke="var(--warn)" strokeWidth="2" strokeLinecap="round" />
+                                <line x1="47" y1="13" x2="43" y2="17" stroke="var(--warn)" strokeWidth="2" strokeLinecap="round" />
+                                <line x1="21" y1="39" x2="17" y2="43" stroke="var(--warn)" strokeWidth="2" strokeLinecap="round" />
+                                <line x1="28" y1="50" x2="36" y2="50" stroke="var(--warn)" strokeWidth="2" strokeLinecap="round" />
+                                <line x1="29" y1="54" x2="35" y2="54" stroke="var(--warn)" strokeWidth="1.5" strokeLinecap="round" opacity="0.6" />
                               </svg>
                             </div>
                           )}
@@ -563,8 +563,8 @@ export default () => {
                                 draggable
                               >
                                 <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                  <path d="M16 40 L16 24 L32 16 L48 24 L48 40 L32 48 Z" stroke="#4a9eff" strokeWidth="2" fill="none" />
-                                  <path d="M16 24 L32 32 M48 24 L32 32 M32 48 L32 32" stroke="#4a9eff" strokeWidth="1.5" fill="none" opacity="0.5" />
+                                  <path d="M16 40 L16 24 L32 16 L48 24 L48 40 L32 48 Z" stroke="var(--accent-text)" strokeWidth="2" fill="none" />
+                                  <path d="M16 24 L32 32 M48 24 L32 32 M32 48 L32 32" stroke="var(--accent-text)" strokeWidth="1.5" fill="none" opacity="0.5" />
                                 </svg>
                               </div>
                             )}
@@ -586,19 +586,19 @@ export default () => {
                           {particle.name === 'Rain'
                             ? (
                                 <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                  <path d="M16 10 Q20 6 28 8 Q30 2 38 4 Q46 2 48 10 Q56 10 56 20 Q56 28 46 28 L18 28 Q8 28 8 20 Q8 12 16 10Z" fill="#5a7fa8" opacity="0.6" />
-                                  <line x1="20" y1="34" x2="16" y2="46" stroke="#4a9eff" strokeWidth="2" strokeLinecap="round" opacity="0.9" />
-                                  <line x1="32" y1="34" x2="28" y2="50" stroke="#4a9eff" strokeWidth="2" strokeLinecap="round" opacity="0.9" />
-                                  <line x1="44" y1="34" x2="40" y2="46" stroke="#4a9eff" strokeWidth="2" strokeLinecap="round" opacity="0.9" />
-                                  <line x1="26" y1="38" x2="22" y2="54" stroke="#4a9eff" strokeWidth="2" strokeLinecap="round" opacity="0.6" />
-                                  <line x1="38" y1="38" x2="34" y2="54" stroke="#4a9eff" strokeWidth="2" strokeLinecap="round" opacity="0.6" />
+                                  <path d="M16 10 Q20 6 28 8 Q30 2 38 4 Q46 2 48 10 Q56 10 56 20 Q56 28 46 28 L18 28 Q8 28 8 20 Q8 12 16 10Z" fill="var(--line-accent)" opacity="0.6" />
+                                  <line x1="20" y1="34" x2="16" y2="46" stroke="var(--accent-text)" strokeWidth="2" strokeLinecap="round" opacity="0.9" />
+                                  <line x1="32" y1="34" x2="28" y2="50" stroke="var(--accent-text)" strokeWidth="2" strokeLinecap="round" opacity="0.9" />
+                                  <line x1="44" y1="34" x2="40" y2="46" stroke="var(--accent-text)" strokeWidth="2" strokeLinecap="round" opacity="0.9" />
+                                  <line x1="26" y1="38" x2="22" y2="54" stroke="var(--accent-text)" strokeWidth="2" strokeLinecap="round" opacity="0.6" />
+                                  <line x1="38" y1="38" x2="34" y2="54" stroke="var(--accent-text)" strokeWidth="2" strokeLinecap="round" opacity="0.6" />
                                 </svg>
                               )
                             : (
                                 <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                  <path d="M28 54 Q24 44 26 34 Q20 38 16 34 Q18 24 28 22 Q26 16 32 12 Q38 16 36 22 Q46 24 48 34 Q44 38 38 34 Q40 44 36 54 Z" fill="#888888" opacity="0.5" />
-                                  <path d="M28 54 Q22 46 24 36 Q18 40 14 36 Q15 26 26 24" fill="#aaaaaa" opacity="0.3" />
-                                  <circle cx="32" cy="36" r="3" fill="#cccccc" opacity="0.4" />
+                                  <path d="M28 54 Q24 44 26 34 Q20 38 16 34 Q18 24 28 22 Q26 16 32 12 Q38 16 36 22 Q46 24 48 34 Q44 38 38 34 Q40 44 36 54 Z" fill="var(--text-muted)" opacity="0.5" />
+                                  <path d="M28 54 Q22 46 24 36 Q18 40 14 36 Q15 26 26 24" fill="var(--text-3)" opacity="0.3" />
+                                  <circle cx="32" cy="36" r="3" fill="var(--text-2)" opacity="0.4" />
                                 </svg>
                               )}
                         </div>
@@ -626,25 +626,25 @@ export default () => {
                               : prefab.key === 'Water'
                                 ? (
                                     <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                      <path d="M8 22 Q16 14 24 22 Q32 30 40 22 Q48 14 56 22" stroke="#4a9eff" strokeWidth="3" fill="none" strokeLinecap="round" />
-                                      <path d="M8 34 Q16 26 24 34 Q32 42 40 34 Q48 26 56 34" stroke="#4a9eff" strokeWidth="3" fill="none" strokeLinecap="round" opacity="0.7" />
-                                      <path d="M8 46 Q16 38 24 46 Q32 54 40 46 Q48 38 56 46" stroke="#4a9eff" strokeWidth="3" fill="none" strokeLinecap="round" opacity="0.4" />
+                                      <path d="M8 22 Q16 14 24 22 Q32 30 40 22 Q48 14 56 22" stroke="var(--accent-text)" strokeWidth="3" fill="none" strokeLinecap="round" />
+                                      <path d="M8 34 Q16 26 24 34 Q32 42 40 34 Q48 26 56 34" stroke="var(--accent-text)" strokeWidth="3" fill="none" strokeLinecap="round" opacity="0.7" />
+                                      <path d="M8 46 Q16 38 24 46 Q32 54 40 46 Q48 38 56 46" stroke="var(--accent-text)" strokeWidth="3" fill="none" strokeLinecap="round" opacity="0.4" />
                                     </svg>
                                   )
                                 : prefab.plugin
                                   ? (
                                       <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                        <path d="M16 40 L16 24 L32 16 L48 24 L48 40 L32 48 Z" stroke="#c678dd" strokeWidth="2" fill="none" />
-                                        <path d="M16 24 L32 32 M48 24 L32 32 M32 48 L32 32" stroke="#c678dd" strokeWidth="1.5" fill="none" opacity="0.5" />
+                                        <path d="M16 40 L16 24 L32 16 L48 24 L48 40 L32 48 Z" stroke="var(--server)" strokeWidth="2" fill="none" />
+                                        <path d="M16 24 L32 32 M48 24 L32 32 M32 48 L32 32" stroke="var(--server)" strokeWidth="1.5" fill="none" opacity="0.5" />
                                       </svg>
                                     )
                                   : (
                                       <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                        <path d="M32 54 Q30 42 26 24" stroke="#4caf50" strokeWidth="3" strokeLinecap="round" />
-                                        <path d="M32 54 Q34 40 40 20" stroke="#4caf50" strokeWidth="3" strokeLinecap="round" />
-                                        <path d="M32 54 Q22 44 14 30" stroke="#4caf50" strokeWidth="3" strokeLinecap="round" opacity="0.75" />
-                                        <path d="M32 54 Q44 46 50 30" stroke="#4caf50" strokeWidth="3" strokeLinecap="round" opacity="0.75" />
-                                        <line x1="8" y1="54" x2="56" y2="54" stroke="#4caf50" strokeWidth="2" opacity="0.4" />
+                                        <path d="M32 54 Q30 42 26 24" stroke="var(--vegetation)" strokeWidth="3" strokeLinecap="round" />
+                                        <path d="M32 54 Q34 40 40 20" stroke="var(--vegetation)" strokeWidth="3" strokeLinecap="round" />
+                                        <path d="M32 54 Q22 44 14 30" stroke="var(--vegetation)" strokeWidth="3" strokeLinecap="round" opacity="0.75" />
+                                        <path d="M32 54 Q44 46 50 30" stroke="var(--vegetation)" strokeWidth="3" strokeLinecap="round" opacity="0.75" />
+                                        <line x1="8" y1="54" x2="56" y2="54" stroke="var(--vegetation)" strokeWidth="2" opacity="0.4" />
                                       </svg>
                                     )}
                           </div>
@@ -662,10 +662,10 @@ export default () => {
                                 draggable
                               >
                                 <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                  <rect x="10" y="22" width="12" height="20" rx="2" fill="#4a9eff" />
-                                  <path d="M22 28 L42 18 L42 46 L22 36 Z" fill="#4a9eff" />
-                                  <path d="M46 24 Q54 32 46 40" stroke="#4a9eff" strokeWidth="3" strokeLinecap="round" fill="none" />
-                                  <path d="M50 19 Q62 32 50 45" stroke="#4a9eff" strokeWidth="3" strokeLinecap="round" fill="none" opacity="0.5" />
+                                  <rect x="10" y="22" width="12" height="20" rx="2" fill="var(--accent-text)" />
+                                  <path d="M22 28 L42 18 L42 46 L22 36 Z" fill="var(--accent-text)" />
+                                  <path d="M46 24 Q54 32 46 40" stroke="var(--accent-text)" strokeWidth="3" strokeLinecap="round" fill="none" />
+                                  <path d="M50 19 Q62 32 50 45" stroke="var(--accent-text)" strokeWidth="3" strokeLinecap="round" fill="none" opacity="0.5" />
                                 </svg>
                               </div>
                             )
