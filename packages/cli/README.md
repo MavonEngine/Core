@@ -589,7 +589,10 @@ export default defineClientPlugin({
   setup(ctx) {
     // 'my-custom-plugin:Hail'
     ctx.registerParticle('Hail', {
-      preview: { cameraPosition: [0, 4, 12], cameraTarget: [0, 2, 0] },
+      preview: {
+        cameraPosition: [0, 4, 12],
+        cameraTarget: [0, 2, 0]
+      },
       spawn: position => new Hail(position),
       icon: ctx.assetUrl('icons/hail.svg'),
     })
