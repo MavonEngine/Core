@@ -110,7 +110,7 @@ function ServerPill() {
       >
         ●
       </span>
-      {label}
+      <span className={styles.serverLabel}>{label}</span>
     </div>
   )
 }

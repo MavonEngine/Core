@@ -81,6 +81,11 @@
   white-space: nowrap;
 }
 
+/* Wide enough for the longest label, "SERVER · CONNECTED · 999 ms", so the pill keeps its width as the ping comes and goes */
+.serverLabel {
+  min-width: calc(27ch + 27 * 0.08em);
+}
+
 .dotOn {
   color: var(--ok);
 }
