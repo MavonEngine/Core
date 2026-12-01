@@ -63,6 +63,8 @@ export default class Terrain extends WithEditorHelper(GameObject) {
   private _meshError: number
   /** Picks the triangles, fewer where the ground is flat. Unset when the resolution isn't 2^k + 1: every cell is drawn */
   private mesh?: TerrainMesh
+  /** The triangles `mesh` picked last, which the collider is built from too */
+  private triangles?: Uint32Array
   /** The heights changed since the triangles were picked: pick them again next frame */
   private meshDirty = false
   private uniforms: TerrainMaterialUniforms
@@ -138,7 +140,8 @@ export default class Terrain extends WithEditorHelper(GameObject) {
 
   set meshError(value: number) {
     this._meshError = Math.max(0, value)
-    this.remesh()
+    this.meshDirty = true
+    this.commit()
   }
 
   /** Triangles drawn */
@@ -413,7 +416,8 @@ export default class Terrain extends WithEditorHelper(GameObject) {
       ? new TerrainMesh(this.heightmap.resolution, this.heightmap.heights)
       : undefined
     this.meshDirty = false
-    return buildTerrainGeometry(this.heightmap, this.mesh?.indices(this._meshError))
+    this.triangles = this.mesh?.indices(this._meshError)
+    return buildTerrainGeometry(this.heightmap, this.triangles)
   }
 
   /** Pick the triangles again for the current heights */
@@ -423,6 +427,7 @@ export default class Terrain extends WithEditorHelper(GameObject) {
       return
     this.mesh.update()
     const indices = this.mesh.indices(this._meshError)
+    this.triangles = indices
     const geometry = this.instance.geometry
     const index = geometry.index!
     if (index.array.length < indices.length) {
@@ -494,9 +499,9 @@ export default class Terrain extends WithEditorHelper(GameObject) {
     const placement = { position, quaternion, scale }
     const last = this.colliderState
     if (!this.collider)
-      this.collider = new TerrainCollider(world, this.heightmap, placement)
+      this.collider = new TerrainCollider(world, this.heightmap, placement, this.triangles)
     else if (!last || last.version !== this.heightsVersion || !last.scale.equals(scale))
-      this.collider.reshape(this.heightmap, placement)
+      this.collider.reshape(this.heightmap, placement, this.triangles)
     else if (!last.position.equals(position) || !last.quaternion.equals(quaternion))
       this.collider.place(placement)
     else

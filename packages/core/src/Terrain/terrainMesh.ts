@@ -1,3 +1,5 @@
+import type { Heightmap } from './terrainData'
+
 /*
  * The triangles of a terrain's mesh, fewer where the ground is flat. A right-triangulated irregular network (RTIN,
  * the approach of Mapbox's Martini): the square of samples starts as two triangles, and a triangle splits in two
@@ -152,4 +154,14 @@ export class TerrainMesh {
     split(tile, tile, 0, 0, 0, tile)
     return out.slice(0, n)
   }
+}
+
+/**
+ * The triangles TerrainMesh picks for a heightmap, as indices into its grid of samples. Undefined when it can't be
+ * simplified, for every cell to be used
+ */
+export function terrainTriangles(heightmap: Heightmap, maxError: number): Uint32Array | undefined {
+  return canSimplify(heightmap.resolution)
+    ? new TerrainMesh(heightmap.resolution, heightmap.heights).indices(maxError)
+    : undefined
 }
