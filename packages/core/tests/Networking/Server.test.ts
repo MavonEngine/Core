@@ -958,6 +958,57 @@ describe('server', () => {
       editor.disconnect()
       expect(server.editorChannels.size).toBe(0)
     })
+
+    it('sends a watcher the state sync now, then only when it changed', () => {
+      const server = new TestServer(logger)
+      server.getStateSyncDistance = () => 10
+      const editor = connect('editor')
+      editor.handlers[ClientCommand.CL_EDITOR]()
+      const rock = new TestClient('rock')
+      server.game.world.entities.items.set('rock', rock)
+      const syncs = () => editor.channel.emit.mock.calls.filter(([event]) => event === ServerCommand.SV_SYNC)
+      const push = () => {
+        // On a tick it checks on
+        ;(server as any).tickCount = 0
+        ;(server as any).pushSync()
+      }
+
+      editor.handlers[ClientCommand.CL_SYNC_WATCH]({ watch: true })
+      expect(syncs()).toHaveLength(1)
+      expect(syncs()[0]![1].entities.map((e: { id: string }) => e.id)).toContain('rock')
+      expect(syncs()[0]![2]).toEqual({ reliable: true })
+
+      // Nothing changed, the tick only: nothing to send
+      push()
+      push()
+      expect(syncs()).toHaveLength(1)
+
+      rock.position.set(3, 0, 0)
+      push()
+      expect(syncs()).toHaveLength(2)
+      expect(syncs()[1]![1].entities.find((e: { id: string }) => e.id === 'rock').position.x).toBe(3)
+
+      editor.handlers[ClientCommand.CL_SYNC_WATCH]({ watch: false })
+      rock.position.set(4, 0, 0)
+      push()
+      expect(syncs()).toHaveLength(2)
+    })
+
+    it('forgets a watcher that disconnects, and sends none in production', () => {
+      const server = new TestServer(logger)
+      server.getStateSyncDistance = () => 10
+      const editor = connect('editor')
+      editor.handlers[ClientCommand.CL_SYNC_WATCH]({ watch: true })
+      editor.disconnect()
+      expect((server as any).syncWatchers.size).toBe(0)
+
+      vi.stubEnv('NODE_ENV', 'production')
+      const cheater = connect('cheater')
+      cheater.handlers[ClientCommand.CL_SYNC_WATCH]({ watch: true })
+      expect(cheater.channel.emit).not.toHaveBeenCalledWith(ServerCommand.SV_SYNC, expect.anything(), expect.anything())
+      expect((server as any).syncWatchers.size).toBe(0)
+      vi.unstubAllEnvs()
+    })
   })
 
   describe('network debugging', () => {

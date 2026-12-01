@@ -1,5 +1,4 @@
 import type { NetRecordDetail, NetRecordList, NetRecordQuery } from '@mavonengine/core/Networking/Debug/NetRecorder'
-import type { SyncSnapshot } from '@mavonengine/core/Networking/Debug/sync'
 
 /**
  * The game server's network debug endpoints (GET /api/game/dev/net/*), read by the editor.
@@ -45,10 +44,6 @@ async function get<T>(path: string, params: Record<string, unknown> = {}, fetchF
     throw new Error(`The game server answered ${res.status} ${res.statusText}`)
 
   return res.json() as Promise<T>
-}
-
-export function fetchSync(fetchFn?: typeof fetch) {
-  return get<SyncSnapshot>('sync', {}, fetchFn)
 }
 
 export function fetchPackets(query: NetRecordQuery, fetchFn?: typeof fetch) {

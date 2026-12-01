@@ -7,6 +7,14 @@ import SyncStore from '../../../src/Editor/Network/SyncStore'
 import { describeConnectError, describeRecord, filterRecords, formatBytes, formatTime } from '../../../src/Editor/UI/Network/format'
 import NetworkPanel from '../../../src/Editor/UI/Network/NetworkPanel'
 
+/** A server that sends `snapshot` once, when watched */
+function sends(snapshot: any) {
+  return (update: (state: { sync?: any }) => void) => {
+    update({ sync: snapshot })
+    return () => {}
+  }
+}
+
 vi.mock('../../../src/Editor/UI/Network/NetworkPanel.module.css', () => ({
   default: new Proxy({}, {
     get: (_, key) => String(key),
@@ -78,7 +86,7 @@ beforeEach(() => {
     setOptions: vi.fn(),
     on: vi.fn(),
     off: vi.fn(),
-    sync: new SyncStore(250, async () => sync as any),
+    sync: new SyncStore(sends(sync as any)),
   }
 
   fetchMock = vi.fn(async () => new Response('', { status: 404 }))
@@ -231,7 +239,7 @@ describe('networkPanel', () => {
   })
 
   it('shows the players\' accounts when the server knows them, guests marked', async () => {
-    overlay.sync = new SyncStore(250, async () => ({
+    overlay.sync = new SyncStore(sends({
       ...sync,
       players: [
         {
@@ -245,7 +253,7 @@ describe('networkPanel', () => {
           account: { id: 'acc-2', name: 'Guest-4821', guest: true },
         },
       ],
-    }) as any)
+    } as any))
     render(<NetworkPanel />)
     await settle()
 

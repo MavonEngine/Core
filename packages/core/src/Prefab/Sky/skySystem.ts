@@ -205,10 +205,18 @@ export class SkySystem extends EventEmitter {
       if (this.network === network)
         skyState.authority = 'local'
     })
-    if (network.connected)
+    if (network.connected) {
       network.socket.emit(SKY_STATE_REQUEST, {}, { reliable: true })
-    else
-      network.socket.onConnect(() => network.socket.emit(SKY_STATE_REQUEST, {}, { reliable: true }))
+    }
+    else {
+      // Not the socket's onConnect(): with geckos that connects again, and the second handshake breaks the first
+      const ask = () => {
+        network.off('connect', ask)
+        if (this.network === network)
+          network.socket.emit(SKY_STATE_REQUEST, {}, { reliable: true })
+      }
+      network.on('connect', ask)
+    }
   }
 
   private frame(delta: number) {
