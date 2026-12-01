@@ -8,7 +8,7 @@ import { collectPushPoints, PushPoints } from '../../Shaders/Nodes/pushPoints'
 import GameObject from '../../World/GameObject'
 import { readProps } from '../Sky/props'
 import { skyState } from '../Sky/skyState'
-import { createWaterMaterial, createWaterUniforms } from './waterMaterial'
+import { createWaterMaterial, createWaterUniforms, GRAVITY } from './waterMaterial'
 
 export const WATER_TYPE = 'prefab:Water'
 
@@ -73,6 +73,8 @@ const SPECTRUM: [number, number, number][] = [
 /** Vertices along the longer side at most: the waves' light is worked out per pixel, so this only shapes the swell */
 const MAX_SEGMENTS = 256
 const MAX_PUSH_POINTS = 32
+/** Seconds the sea takes to settle (about two thirds of the way) into a new wind or setting */
+const SEA_EASE = 3
 
 /**
  * Water: a surface of waves, see-through where it's shallow and deep-coloured where it's deep, with foam where it meets
@@ -91,6 +93,14 @@ export default class Water extends WithEditorHelper(GameObject) {
   readonly uniforms = createWaterUniforms()
   readonly pushPoints = new PushPoints(MAX_PUSH_POINTS)
   private extraPushPoints: { position: Vector3, radius: number }[] = []
+  /** The waves as they are, easing towards what the props or the Wind ask for */
+  private sea = {
+    started: false,
+    from: 0,
+    height: 0,
+    length: 1,
+  }
+
   private onFrame = (delta: number) => this.frame(delta)
 
   constructor(data: Pick<SceneObjectData, 'transform' | 'props'>) {
@@ -171,7 +181,6 @@ export default class Water extends WithEditorHelper(GameObject) {
     u.shallowColor.value.set(p.shallowColor)
     u.clarity.value = p.clarity
     u.choppiness.value = p.choppiness
-    u.waveSpeed.value = p.waveSpeed
     u.ripples.value = p.ripples
     u.foam.value = p.foam
       ? 1
@@ -181,34 +190,51 @@ export default class Water extends WithEditorHelper(GameObject) {
     this.mesh.material.roughness = p.roughness
   }
 
-  /** The waves for now: the props', or the Wind's direction and strength while there is one and `followWind` */
-  private updateWaves() {
+  /**
+   * The waves for now: the props', or with `followWind` the Wind's. Its mean speed and direction, not its gusts: a sea
+   * doesn't change with every gust. They ease towards a change (the Wind coming in, a slider) over a few seconds, and
+   * travel on at their speed
+   */
+  private updateWaves(delta: number) {
     const p = this.props
     let from = p.waveDirection
     let height = p.waveHeight
     let length = p.waveLength
-    const wind = skyState.wind && p.followWind
-      ? skyState.windVelocity
+    const wind = p.followWind
+      ? skyState.wind
       : undefined
     if (wind) {
-      const speed = Math.hypot(wind.x, wind.z)
-      if (speed > 0.01)
-        from = MathUtils.radToDeg(Math.atan2(-wind.x, wind.z))
+      from = wind.from
       // Higher and longer in a stronger wind: the props' are for about 6 m/s
-      height *= MathUtils.clamp(speed / 6, 0.15, 3)
-      length *= MathUtils.clamp(0.6 + speed / 15, 0.6, 2.5)
+      height *= MathUtils.clamp(wind.speed / 6, 0.15, 3)
+      length *= MathUtils.clamp(0.6 + wind.speed / 15, 0.6, 2.5)
     }
+
+    const sea = this.sea
+    if (!sea.started) {
+      Object.assign(sea, { started: true, from, height, length })
+    }
+    else {
+      const ease = 1 - Math.exp(-delta / SEA_EASE)
+      // The short way round
+      sea.from += (MathUtils.euclideanModulo(from - sea.from + 180, 360) - 180) * ease
+      sea.height += (height - sea.height) * ease
+      sea.length += (length - sea.length) * ease
+    }
+
     SPECTRUM.forEach(([lengthShare, turn, heightShare], i) => {
       // Travelling away from the bearing they come from
-      const towards = MathUtils.degToRad(from + 180 + turn)
-      const k = 2 * Math.PI / Math.max(length * lengthShare, 0.05)
-      this.uniforms.waves[i]!.value.set(Math.sin(towards), -Math.cos(towards), height * heightShare / 2, k)
+      const towards = MathUtils.degToRad(sea.from + 180 + turn)
+      const k = 2 * Math.PI / Math.max(sea.length * lengthShare, 0.05)
+      this.uniforms.waves[i]!.value.set(Math.sin(towards), -Math.cos(towards), sea.height * heightShare / 2, k)
+      const phase = this.uniforms.phases[i]!
+      phase.value = (phase.value + Math.sqrt(GRAVITY * k) * p.waveSpeed * delta) % (Math.PI * 2000)
     })
   }
 
   private frame(delta: number) {
     this.uniforms.time.value += delta
-    this.updateWaves()
+    this.updateWaves(delta)
     const world = Game.instance().world?.entities.items.values() ?? []
     this.pushPoints.set(collectPushPoints(world, this.extraPushPoints, MAX_PUSH_POINTS))
     if (this.props.followCamera) {

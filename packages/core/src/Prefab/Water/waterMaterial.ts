@@ -25,7 +25,6 @@ const {
   select,
   sin,
   smoothstep,
-  sqrt,
   transformNormalToView,
   uniform,
   varying,
@@ -40,16 +39,22 @@ type N = any
 
 /** Waves summed for the surface */
 export const WAVE_COUNT = 4
-const GRAVITY = 9.81
+/** For how fast waves of a length travel (deep water: ω² = g·k) */
+export const GRAVITY = 9.81
 
 export function createWaterUniforms() {
   return {
     time: uniform(0),
     /** Per wave: direction x, direction z, amplitude (m), wavenumber (rad/m) */
     waves: Array.from({ length: WAVE_COUNT }, () => uniform(new Vector4(1, 0, 0, 1))),
+    /**
+     * Per wave: how far it has travelled (rad), added up frame by frame on the CPU. Not wavenumber × speed × time: then
+     * any change of a wave's length or direction moves its crests by an amount that grows with the time, and the sea
+     * jumps (with the Wind's gusts, every frame)
+     */
+    phases: Array.from({ length: WAVE_COUNT }, () => uniform(0)),
     /** How sharp the crests are, 0 – 1 */
     choppiness: uniform(0.6),
-    waveSpeed: uniform(1),
     /** Small ripples on top, 0 – 1 */
     ripples: uniform(0.4),
     deepColor: uniform(new Color()),
@@ -75,12 +80,11 @@ function gerstner(u: WaterUniforms, xz: N) {
   const nx = float(0).toVar()
   const nz = float(0).toVar()
   const ny = float(1).toVar()
-  for (const wave of u.waves) {
+  u.waves.forEach((wave, i) => {
     const dir = wave.xy
     const amplitude = wave.z
     const k = wave.w
-    const omega = sqrt(k.mul(GRAVITY)).mul(u.waveSpeed)
-    const theta = k.mul(dot(dir, xz)).sub(omega.mul(u.time))
+    const theta = k.mul(dot(dir, xz)).sub(u.phases[i])
     // Steepness: sharper crests with choppiness, never looping over themselves
     const q = clamp(u.choppiness.div(max(k.mul(amplitude).mul(WAVE_COUNT), 1e-4)), 0, 1)
     const c = cos(theta)
@@ -90,7 +94,7 @@ function gerstner(u: WaterUniforms, xz: N) {
     nx.subAssign(dir.x.mul(wa).mul(c))
     nz.subAssign(dir.y.mul(wa).mul(c))
     ny.subAssign(q.mul(wa).mul(s))
-  }
+  })
   return {
     offset,
     normal: vec3(nx, ny, nz),
