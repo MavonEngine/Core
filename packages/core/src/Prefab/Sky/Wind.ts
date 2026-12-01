@@ -2,12 +2,17 @@ import type { PropertyField } from '../../Editor/EditorHelper'
 import type { WindSettings } from './skyState'
 import type { SkyPart } from './skySystem'
 import { ArrowHelper, Vector3 } from 'three'
+import { mix, positionWorld, uniform } from 'three/tsl'
+import { DoubleSide, Mesh, MeshBasicNodeMaterial, PlaneGeometry } from 'three/webgpu'
 import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
+import { worldTerrains } from '../../Terrain/ground'
+import { registerTerrainSurfaceEffect } from '../../Terrain/terrainSurface'
 import GameObject from '../../World/GameObject'
 import { readProps, slider } from './props'
 import { skyState, WIND_DEFAULTS } from './skyState'
 import { skySystem } from './skySystem'
+import { windFieldTexture, windHeatmap } from './windFieldNode'
 
 export type WindProps = WindSettings
 
@@ -16,12 +21,18 @@ export { WIND_DEFAULTS }
 /**
  * The wind: a velocity for the air, with gusts and a direction that wanders. It's game state (skyState): it runs here in
  * single player and the editor, on the server with one. The Clouds drift with it; game code reads it from
- * `skyState.windVelocity` (or `velocity` here) for anything else that should move with the air, on either side. In the
- * editor an arrow shows where it blows.
+ * `skyState.windVelocity` (or `velocity` here) for anything else that should move with the air, on either side, and
+ * `skyState.windAt(x, z)` for the wind at a place (stronger or weaker, turned a little: the wind field). In the editor
+ * an arrow shows where it blows, and `debug` shows the wind field as a heatmap: over the terrain, or on a flat plane at
+ * the Wind's height where there's none.
  */
 export default class Wind extends WithEditorHelper(GameObject) implements SkyPart {
   readonly props: WindProps
   private arrow?: ArrowHelper
+  /** The heatmap of the wind field, while debugging: on the terrains (a surface effect) or on a plane */
+  private debugView?: { onTerrain: boolean, stop(): void, plane?: Mesh }
+  private debugTime = uniform(0)
+  private debugCheck = 0
 
   /** Null when there's a Wind in the scene already */
   static create(position: Vector3, props?: Record<string, unknown>): Wind | null {
@@ -63,8 +74,60 @@ export default class Wind extends WithEditorHelper(GameObject) implements SkyPar
     return { prefab: 'Wind', props: this.props }
   }
 
+  /** Show the wind field as a heatmap (blue sheltered, green as the Wind, red gusting), or stop. Not saved */
+  setDebug(on: boolean): void {
+    this.debugView?.stop()
+    this.debugView = undefined
+    if (!on)
+      return
+    const heat = windHeatmap(positionWorld.xz, this.debugTime)
+    if (worldTerrains().length) {
+      const stop = registerTerrainSurfaceEffect({
+        id: 'wind:debug',
+        apply: surface => ({
+          color: mix(surface.color, heat, 0.8),
+          roughness: surface.roughness,
+        }),
+      })
+      this.debugView = { onTerrain: true, stop }
+      return
+    }
+    const material = new MeshBasicNodeMaterial({ transparent: true, side: DoubleSide, depthWrite: false })
+    material.colorNode = heat
+    material.opacity = 0.8
+    const plane = new Mesh(new PlaneGeometry(200, 200).rotateX(-Math.PI / 2), material)
+    plane.name = 'Wind debug'
+    plane.userData.isEditorInternal = true
+    plane.raycast = () => {}
+    Game.instance().scene.add(plane)
+    this.debugView = {
+      onTerrain: false,
+      plane,
+      stop: () => {
+        plane.removeFromParent()
+        plane.geometry.dispose()
+        material.dispose()
+      },
+    }
+  }
+
   /** skyState moves the air: this only shows it */
-  frame(_delta: number): void {
+  frame(delta: number): void {
+    const debug = this.debugView
+    if (debug) {
+      const game = Game.instance()
+      windFieldTexture().update(game.renderer.instance, game.renderer.frames, game.camera.worldPosition)
+      this.debugTime.value += delta
+      const camera = game.camera.worldPosition
+      debug.plane?.position.set(camera.x, this.position.y, camera.z)
+      // On the terrain while there is one, else the plane
+      this.debugCheck -= delta
+      if (this.debugCheck <= 0) {
+        this.debugCheck = 1
+        if (debug.onTerrain !== (worldTerrains().length > 0))
+          this.setDebug(true)
+      }
+    }
     if (this.arrow) {
       const speed = skyState.windVelocity.length()
       this.arrow.position.copy(this.position)
@@ -82,6 +145,12 @@ export default class Wind extends WithEditorHelper(GameObject) implements SkyPar
       skyState.setWind({ [key]: v })
     }
     return [
+      {
+        type: 'checkbox',
+        label: 'debug: show the wind field',
+        getValue: () => !!this.debugView,
+        setValue: v => this.setDebug(v),
+      },
       slider('speed (m/s)', 0, 40, 0.1, () => p.speed, set('speed')),
       slider('from (deg)', 0, 360, 1, () => p.from, set('from')),
       slider('gustiness', 0, 1, 0.01, () => p.gustiness, set('gustiness')),
@@ -93,6 +162,7 @@ export default class Wind extends WithEditorHelper(GameObject) implements SkyPar
   update(_delta: number): void {}
 
   destroy(): void {
+    this.setDebug(false)
     skyState.useWind(undefined)
     skySystem.remove('wind', this)
     if (this.arrow) {

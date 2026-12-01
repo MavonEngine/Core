@@ -1,7 +1,7 @@
 import type { PushPoints } from '../../Shaders/Nodes/pushPoints'
 import * as tsl from 'three/tsl'
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, MeshLambertNodeMaterial, Vector2, Vector3 } from 'three/webgpu'
-import { valueNoise2D } from '../../Shaders/Nodes/noise'
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, MeshLambertNodeMaterial } from 'three/webgpu'
+import { windFieldTexture } from '../Sky/windFieldNode'
 
 // TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
 const {
@@ -32,13 +32,11 @@ type N = any
 export function createGrassUniforms() {
   return {
     time: uniform(0),
-    /** The air's velocity (m/s): the Wind's while there is one (eased, see Grass), none without */
-    windVelocity: uniform(new Vector3()),
     /**
-     * How far the gusts have rolled (world x, z m), added up frame by frame: not direction × time, which jumps the whole
-     * pattern whenever the wind turns a little
+     * How much of the wind the grass feels now, 0 – 1: it eases into a Wind coming or going rather than snapping (see
+     * Grass). The wind itself, place by place, is the wind field's (windFieldTexture)
      */
-    gustOffset: uniform(new Vector2()),
+    windShare: uniform(0),
     windResponse: uniform(1),
     sway: uniform(0.25),
     maxDistance: uniform(70),
@@ -101,13 +99,12 @@ export function createGrassMaterial(u: GrassUniforms, push: PushPoints, widthSca
     const height = params.y.mul(fade)
     const width = params.z.mul(widthScale)
 
-    // The wind: its direction, gusts rolling across the field with it
-    const wind = u.windVelocity.xz.toVar()
+    // The wind here: the Wind's, stronger or weaker and turned a little from place to place (the wind field: patches
+    // of layered noise drifting downwind and changing as they go), as game code gets it from skyState.windAt
+    const wind = windFieldTexture().sample(offset.xz).mul(u.windShare).toVar()
     const speed = length(wind).toVar()
     const dir = select(speed.greaterThan(0.01), wind.div(max(speed, 0.01)), vec2(1, 0)).toVar()
-    // Gusts: patches about 25 m across, rolling over the field with the wind
-    const gust = valueNoise2D(offset.xz.sub(u.gustOffset).mul(0.04))
-    const windBend = clamp(speed.div(14), 0, 1.2).mul(u.windResponse).mul(gust.mul(0.75).add(0.45))
+    const windBend = clamp(speed.div(14), 0, 1.4).mul(u.windResponse)
     // Each blade's own lean and sway, in its own direction
     const ownAngle = params.w.mul(Math.PI * 2)
     const own = vec2(cos(ownAngle), sin(ownAngle))

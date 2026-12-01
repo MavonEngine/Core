@@ -2,6 +2,7 @@ import type { SkyTime } from './solar'
 import { MathUtils, Matrix4, Vector3 } from 'three'
 import EventEmitter from '../../Utils/EventEmitter'
 import { moonAge, moonDirection, starRotation, sunDirection } from './solar'
+import { windFieldAt } from './windField'
 
 /*
  * The sky as game state, the same on the server and the client: the time of day (Sun), the wind (Wind) and the cloud
@@ -137,6 +138,22 @@ export class SkyState extends EventEmitter {
   private lastSunUp?: boolean
   /** The server's last, for parts the scene builds after it arrived */
   private lastSnapshot?: SkySnapshot
+
+  /**
+   * The wind at world (x, z) now (m/s): the Wind's velocity, stronger or weaker and turned a little from place to place
+   * (windField.ts), as the grass shows it. None without a Wind
+   */
+  windAt(x: number, z: number, out = new Vector3()): Vector3 {
+    const w = this.wind
+    if (!w)
+      return out.set(0, 0, 0)
+    const { strength, turn } = windFieldAt(x, z, this.windOffset, this.windClock, w.gustiness, w.veer)
+    const c = Math.cos(turn)
+    const s = Math.sin(turn)
+    const vx = this.windVelocity.x
+    const vz = this.windVelocity.z
+    return out.set((vx * c - vz * s) * strength, 0, (vx * s + vz * c) * strength)
+  }
 
   /** Where the sun and the moon are at this time of day */
   skyTime(): SkyTime | undefined {
