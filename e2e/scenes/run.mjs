@@ -124,7 +124,7 @@ async function main() {
     // The console errors so far may be harmless (a missing favicon), so they are only reported if the UI never shows up
     await (await waitForEditorUi(editor, 'Scene', [], errors)).click()
     await editor.getByText('Forest').waitFor()
-    check(await editor.getByText('server', { exact: true }).count() === 2, 'the Scene panel marks the tree field and the Server NPC as server-built')
+    check(await editor.getByText('SERVER', { exact: true }).count() === 2, 'the Scene panel marks the tree field and the Server NPC as server-built')
     await snap(editor, '1-editor.png')
 
     log('\n== save')
