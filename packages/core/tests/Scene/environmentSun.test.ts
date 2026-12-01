@@ -1,6 +1,6 @@
 import { DataTexture, DataUtils, DirectionalLight, Euler, FloatType, HalfFloatType, MathUtils, RGBAFormat } from 'three'
 import { describe, expect, it } from 'vitest'
-import { aimAtSun, findSun, lightState, restoreLight, sunWorldDirection } from '../../src/Scene/environmentSun'
+import { aimAtSun, findSky, findSun, lightState, restoreLight, sunWorldDirection } from '../../src/Scene/environmentSun'
 
 const W = 64
 const H = 32
@@ -88,5 +88,33 @@ describe('the sun in the world', () => {
     restoreLight(light, before)
     expect(light.position.toArray()).toEqual([0, 20, 40])
     expect(light.intensity).toBe(1)
+  })
+})
+
+describe('findSky', () => {
+  it('averages the sky above and around the horizon, without the sun', () => {
+    const W = 64
+    const H = 32
+    const values = new Float32Array(W * H * 4)
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const up = (y + 0.5) / H > 0.5
+        values.set(up
+          ? [0.2, 0.3, 0.8, 1]
+          : [0.1, 0.1, 0.1, 1], (y * W + x) * 4)
+      }
+    }
+    // A blinding sun high up, which shouldn't count
+    values.set([5000, 5000, 5000, 1], (28 * W + 10) * 4)
+    const sky = findSky(new DataTexture(values, W, H, RGBAFormat, FloatType))!
+    expect(sky.above.r).toBeCloseTo(0.2, 3)
+    expect(sky.above.b).toBeCloseTo(0.8, 3)
+    // Half sky, half ground around the horizon
+    expect(sky.horizon.b).toBeGreaterThan(0.3)
+    expect(sky.horizon.b).toBeLessThan(0.6)
+  })
+
+  it('has nothing for a map it can\'t read', () => {
+    expect(findSky(new DataTexture(new Uint8Array(4), 1, 1))).toBeUndefined()
   })
 })

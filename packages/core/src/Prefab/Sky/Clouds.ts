@@ -6,6 +6,7 @@ import * as tsl from 'three/tsl'
 import { Color, Data3DTexture, HalfFloatType, LinearFilter, Matrix4, NodeUpdateType, RedFormat, RenderTarget, RepeatWrapping, ShadowNode, Texture, Node as ThreeNode, Vector2, Vector3 } from 'three/webgpu'
 import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
+import { findSky } from '../../Scene/environmentSun'
 import GameObject from '../../World/GameObject'
 import { aerialPerspective } from './air'
 import { cloudDensityAt, cloudNoise, cloudSlab, cloudTransmittance, FLAT_THICKNESS, flatHeight, NOISE_SIZE, SIGMA } from './cloudNoise'
@@ -276,6 +277,8 @@ const BAYER = Array.from({ length: 16 }, (_, i) => {
 const LIGHT_GAIN = vec3(1.33, 1.26, 1.17)
 const AMBIENT_LOW = vec3(1.25, 1.45, 1.75).div(4.2)
 const AMBIENT_HIGH = vec3(2.6, 2.8, 3.1).div(4.2)
+/** How much brighter a cloud's sky light is than the HDRI's average sky: it's lit from all round, inside and out */
+const ENVIRONMENT_GAIN = 1.5
 const hg = (c: N, g: number) => float(1 - g * g).div(pow(float(1 + g * g).sub(c.mul(2 * g)), 1.5).mul(4 * 3.14159))
 
 /** the screen passes' view: the game camera's (the pipeline's own quad has a camera of its own) */
@@ -287,6 +290,23 @@ const view = {
   depthTexel: uniform(new Vector2()),
   /** the sky's light on the clouds: its brightness and colour now */
   skyLight: uniform(new Color(1, 1, 1)),
+  /**
+   * An HDRI's sky light (the scene's environment map, when it's one whose pixels can be read and the Sky doesn't light
+   * the scene): from above and around the horizon, times its intensity. `fromEnvironment` 1 while it's used
+   */
+  environmentAbove: uniform(new Color()),
+  environmentHorizon: uniform(new Color()),
+  fromEnvironment: uniform(0),
+}
+
+/**
+ * The sky's light on a cloud at `h` (0 its underside, 1 its top): an HDRI's in the scene, the Sky and Sun's own otherwise
+ */
+function skyAmbient(h: N): N {
+  const own = mix(AMBIENT_LOW.mul(0.55), AMBIENT_HIGH, h).mul(view.skyLight).mul(0.5)
+  // A cloud gathers the sky's light from all round, more than a surface facing it does
+  const fromMap = mix(view.environmentHorizon.mul(0.55), view.environmentAbove, h).mul(ENVIRONMENT_GAIN)
+  return select(view.fromEnvironment.greaterThan(0.5), fromMap, own)
 }
 
 /** the haze between the camera and `p`, when the Atmosphere draws it; none without */
@@ -312,7 +332,7 @@ export function cloudReflection(origin: N, dir: N): Node<'vec4'> {
       const cosLight = dot(dir, skySystem.uniforms.lightDirection)
       const phase = mix(hg(cosLight, 0.6), hg(cosLight, -0.25), 0.3).mul(4 * 3.14159)
       // From below: the thick middle of a cloud is its shaded underside
-      const lit = skySystem.uniforms.lightColor.mul(LIGHT_GAIN).mul(exp(d.mul(-2.5))).mul(phase).mul(0.6).add(mix(AMBIENT_LOW.mul(0.55), AMBIENT_HIGH, 0.6).mul(view.skyLight).mul(0.5))
+      const lit = skySystem.uniforms.lightColor.mul(LIGHT_GAIN).mul(exp(d.mul(-2.5))).mul(phase).mul(0.6).add(skyAmbient(0.6))
       const a = float(1).sub(exp(d.mul(-SIGMA * FLAT.thickness))).mul(exp(max(t.sub(config.fadeStart), 0).negate().div(config.fadeLength)))
       result.assign(vec4(lit, a))
     })
@@ -453,7 +473,7 @@ class CloudPassNode extends ThreeNode {
             const Ts = exp(od.mul(-SIGMA))
             const powder = float(1).sub(exp(d.mul(-2)))
             const h = clamp(p.y.sub(field.base).div(field.top.sub(field.base)), 0, 1)
-            const lit = lightColor.mul(Ts).mul(phase).mul(mix(0.35, 1, powder)).add(mix(AMBIENT_LOW.mul(0.55), AMBIENT_HIGH, h.mul(h)).mul(view.skyLight).mul(0.5))
+            const lit = lightColor.mul(Ts).mul(phase).mul(mix(0.35, 1, powder)).add(skyAmbient(h.mul(h)))
             const a = float(1).sub(exp(d.mul(-SIGMA).mul(dt))).toVar()
             col.addAssign(T.mul(a).mul(lit))
             depth.addAssign(vec2(t, 1).mul(T).mul(a))
@@ -486,7 +506,7 @@ class CloudPassNode extends ThreeNode {
         const phase = mix(hg(cosLight, 0.6), hg(cosLight, -0.25), 0.3).mul(4 * 3.14159)
         // seen from below, the thick middle of a cloud is its shaded underside
         const Ts = select(rd.y.greaterThan(0), exp(d.mul(-2.5)), float(1))
-        const lit = skySystem.uniforms.lightColor.mul(LIGHT_GAIN).mul(Ts).mul(phase).mul(0.6).add(mix(AMBIENT_LOW.mul(0.55), AMBIENT_HIGH, select(rd.y.greaterThan(0), float(0), float(0.6))).mul(view.skyLight).mul(0.5)).toVar()
+        const lit = skySystem.uniforms.lightColor.mul(LIGHT_GAIN).mul(Ts).mul(phase).mul(0.6).add(skyAmbient(select(rd.y.greaterThan(0), float(0), float(0.6)))).toVar()
         const a = float(1).sub(exp(d.mul(-SIGMA * FLAT.thickness))).toVar()
         const air = haze(p).toVar()
         lit.assign(lit.mul(air.a).add(air.rgb))
@@ -777,6 +797,21 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
     const dusk = Math.min(day / 0.15, 1) * (1 - Math.min(day / 0.6, 1))
     const night = 1 - Math.min(day / 0.15, 1)
     view.skyLight.value.setRGB(1 - 0.3 * night, 1 - 0.22 * dusk - 0.2 * night, 1 - 0.35 * dusk).multiplyScalar(strength)
+
+    // An HDRI as the scene's environment: its sky lights the clouds, so they take its colours (a sunset's, an overcast
+    // day's). Not the Sky's own capture of itself, which the clouds' own light already follows
+    const scene = Game.instance().scene
+    const map = scene.environment
+    const sky = map && !skySystem.skyLightsScene
+      ? findSky(map)
+      : undefined
+    view.fromEnvironment.value = sky
+      ? 1
+      : 0
+    if (sky) {
+      view.environmentAbove.value.copy(sky.above).multiplyScalar(scene.environmentIntensity)
+      view.environmentHorizon.value.copy(sky.horizon).multiplyScalar(scene.environmentIntensity)
+    }
   }
 
   /** The cloud layer's density at `p` (0..1), as the GPU reads it: e.g. to fog the view or wet a lens inside a cloud */
