@@ -5,12 +5,19 @@ import type ParticleEffect from './ParticleEffect'
 export interface ParticleRegistryEntry {
   preview: EmitterPreviewConfig
   spawn(position: Vector3): ParticleEffect
+  /** Its icon in the editor's asset list: SVG markup (a 64 × 64 viewBox) or an image URL */
+  icon?: string
 }
 
 const registry: Record<string, ParticleRegistryEntry> = {}
 /** Register an effect by name. Effects register as their modules load, so this must not need the game yet */
 export function registerParticle(name: string, entry: ParticleRegistryEntry) {
   registry[name] = entry
+}
+
+/** An effect's registry entry, by name */
+export function getParticle(name: string): ParticleRegistryEntry | undefined {
+  return registry[name]
 }
 
 export function getPreviewMap(): Record<string, EmitterPreviewConfig> {

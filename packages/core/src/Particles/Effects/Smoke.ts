@@ -1,15 +1,12 @@
 import type { BufferAttribute, Texture } from 'three'
-import type { Node } from 'three/webgpu'
-import { cameraProjectionMatrix, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl'
+import { smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl'
 import { NormalBlending, PointsNodeMaterial, Vector3 } from 'three/webgpu'
 import Game from '../../Game'
 import Emitter from '../System/Emitter'
 import Particle from '../System/Particle'
 import ParticleEffect from '../System/ParticleEffect'
 import { registerParticle } from '../System/ParticlePreviewRegistry'
-
-/** 1 / tan(fov / 2) of the camera drawing: its projection's [1][1], as three's own Background reads it */
-const focalScale = (cameraProjectionMatrix as unknown as { element(i: number): { element(i: number): Node<'float'> } }).element(1).element(1)
+import { focalScale } from '../System/particleShapes'
 
 /** World units across a puff per unit of its scale, which grows from 2 as it ages */
 const PUFF_SIZE = 0.35
@@ -150,6 +147,7 @@ export class SmokeEmitter extends Emitter {
 
 registerParticle('Smoke', {
   preview: SmokeEmitter.preview,
+  icon: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><path d="M28 54 Q24 44 26 34 Q20 38 16 34 Q18 24 28 22 Q26 16 32 12 Q38 16 36 22 Q46 24 48 34 Q44 38 38 34 Q40 44 36 54 Z" fill="#9aa0a8" opacity="0.7"/><path d="M28 54 Q22 46 24 36 Q18 40 14 36 Q15 26 26 24" fill="#c3c8cf" opacity="0.5"/></svg>`,
   spawn: position => new Smoke(position),
 })
 

@@ -29,8 +29,13 @@ import GameObject from '../World/GameObject'
 import { primitiveOptionsFromProps, primitiveType } from './primitiveSceneObjects'
 import { registerSceneObject, registerSceneObjectResolver } from './SceneObjectRegistry'
 // The effects that come with the engine register themselves
+import '../Particles/Effects/DustPuff'
+import '../Particles/Effects/Explosion'
+import '../Particles/Effects/Fire'
 import '../Particles/Effects/Rain'
 import '../Particles/Effects/Smoke'
+import '../Particles/Effects/Snow'
+import '../Particles/Effects/Sparks'
 
 /**
  * The client side of the scene object types that come with the engine. None of them exist on the server,

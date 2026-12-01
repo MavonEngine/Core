@@ -70,6 +70,7 @@ export class RainEmitter extends Emitter {
 
 registerParticle('Rain', {
   preview: RainEmitter.preview,
+  icon: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><path d="M16 10 Q20 6 28 8 Q30 2 38 4 Q46 2 48 10 Q56 10 56 20 Q56 28 46 28 L18 28 Q8 28 8 20 Q8 12 16 10Z" fill="#9fb4cc" opacity="0.7"/><g stroke="#6fa8ff" stroke-width="2" stroke-linecap="round"><path d="M20 34 L16 46"/><path d="M32 34 L28 50"/><path d="M44 34 L40 46"/><path d="M26 38 L22 54" opacity="0.6"/><path d="M38 38 L34 54" opacity="0.6"/></g></svg>`,
   spawn: () => new Rain(),
 })
 

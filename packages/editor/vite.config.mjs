@@ -6,7 +6,8 @@ import { glob } from 'glob'
 import { defineConfig } from 'vite'
 import glsl from 'vite-plugin-glsl'
 
-const EXTENDS_RE = /\bclass\s+\w+\s+extends\s+(?:ParticleEffect|Emitter)\b/
+// An effect, or an emitter of any kind (Emitter, PooledEmitter, a project's own base), not an EventEmitter
+const EXTENDS_RE = /\bclass\s+\w+\s+extends\s+(?:ParticleEffect|(?!Event)\w*Emitter)\b/
 const ASSETS_RE = /Assets\.tsx$/
 const TS_EXT_RE = /\.ts$/
 const WITH_SELECTOR_RE = /^use-sync-external-store\/shim\/with-selector(?:\.js)?$/

@@ -1,54 +1,35 @@
-import type { Object3D } from 'three'
 import Game from '@mavonengine/core/Game'
-import { getPreviewMap } from '@mavonengine/core/Particles/System/ParticlePreviewRegistry'
+import { createParticleEffect, getParticle } from '@mavonengine/core/Particles/System/ParticlePreviewRegistry'
 import { useEffect, useRef } from 'react'
-import { PerspectiveCamera, Scene } from 'three'
+import { PerspectiveCamera, Scene, Vector3 } from 'three'
 import { WebGPURenderer } from 'three/webgpu'
 import { themeColor } from '../theme'
 import styles from './ModelViewer.module.css'
 
-function createEmitter(particleName: string, previewScene: Scene) {
-  const entry = getPreviewMap()[particleName]
-  if (!entry)
-    return null
-
-  const captured: Object3D[] = []
-  const gameScene = Game.instance().scene
-  const origAdd = gameScene.add.bind(gameScene)
-
-  ;(gameScene).add = (...objects: Object3D[]) => {
-    objects.forEach((obj) => {
-      captured.push(obj)
-      previewScene.add(obj)
-    })
-    return gameScene
-  }
-
-  const emitter = entry.create()
-
-  gameScene.add = origAdd
-
-  return emitter
-}
-
+/** A registered particle effect playing by itself, all its emitters, in its own renderer */
 export default ({ particleName }: { particleName: string }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas)
+    const entry = getParticle(particleName)
+    if (!canvas || !entry)
       return
 
     const previewScene = new Scene()
-    const emitter = createEmitter(particleName, previewScene)
-
-    if (!emitter)
+    const effect = createParticleEffect(particleName, new Vector3())
+    if (!effect)
       return
+    // Emitters add themselves to the game's scene: into the preview's instead, also ones the effect adds later
+    const adopt = () => effect.emitters.forEach((emitter) => {
+      if (emitter.mesh.parent !== previewScene)
+        previewScene.add(emitter.mesh)
+    })
+    adopt()
 
-    const cfg = getPreviewMap()[particleName]
     const camera = new PerspectiveCamera(50, 1, 0.01, 200)
-    camera.position.set(...cfg.cameraPosition)
-    camera.lookAt(...cfg.cameraTarget)
+    camera.position.set(...entry.preview.cameraPosition)
+    camera.lookAt(...entry.preview.cameraTarget)
 
     // The particles' materials are TSL, which only this renderer draws. On the game's backend
     const renderer = new WebGPURenderer({ canvas, antialias: true, forceWebGL: !Game.instance().renderer.isWebGPU })
@@ -57,7 +38,8 @@ export default ({ particleName }: { particleName: string }) => {
     void renderer.init()
 
     const onUpdate = (delta: number) => {
-      emitter.update(delta)
+      effect.update(delta)
+      adopt()
       if (renderer.hasInitialized())
         renderer.render(previewScene, camera)
     }
@@ -76,9 +58,8 @@ export default ({ particleName }: { particleName: string }) => {
     return () => {
       Game.instance().unregisterOnUpdate(onUpdate)
       observer.disconnect()
+      effect.destroy()
       previewScene.clear()
-      emitter.geometry.dispose()
-      emitter.material.dispose()
       renderer.dispose()
     }
   }, [particleName])

@@ -10,10 +10,12 @@ import GameObject from '../../World/GameObject'
 const _at = new Vector3()
 const _turn = new Quaternion()
 
+/** Where the editor's preview of an effect looks from */
 export interface EmitterPreviewConfig {
   cameraPosition: [number, number, number]
   cameraTarget: [number, number, number]
-  create(): InstanceType<typeof Emitter> | null
+  /** No longer used: the preview plays the whole effect, as its registry entry spawns it */
+  create?(): InstanceType<typeof Emitter> | null
 }
 
 /**

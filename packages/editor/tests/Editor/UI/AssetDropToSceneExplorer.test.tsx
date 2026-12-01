@@ -54,6 +54,7 @@ vi.mock('@mavonengine/core/Prefab/Grass/Grass', () => ({
 vi.mock('@mavonengine/core/Particles/System/ParticlePreviewRegistry', () => ({
   getPreviewMap: () => ({}),
   getParticleNames: () => [],
+  getParticle: () => undefined,
   createParticleEffect: () => null,
   spawnParticle: vi.fn().mockReturnValue(new Object3D()),
   registerParticle: vi.fn(),
