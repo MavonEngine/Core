@@ -242,6 +242,12 @@ export default class Sky extends WithEditorHelper(GameObject) implements SkyPart
     return material
   }
 
+  /** The sky's brightness against the sun's (see SkyProps.brightness) */
+  setBrightness(brightness: number): void {
+    this.props.brightness = Math.max(0, brightness)
+    this.applyBrightness()
+  }
+
   private applyBrightness() {
     skySystem.skyLuminance = this.props.brightness
   }

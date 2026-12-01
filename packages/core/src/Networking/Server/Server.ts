@@ -38,6 +38,7 @@ import { loadServerPlugins } from '../../Plugins/loadServerPlugins'
 import PluginHost from '../../Plugins/PluginHost'
 import { APP_URL_ENV, parseAppUrl, pluginInfos, readConfig } from '../../Plugins/ProjectConfig'
 import { publishedFile } from '../../Plugins/publish'
+import { registerSkyServer } from '../../Prefab/Sky/skyServer'
 import DatabaseQueueDriver, { QUEUE_PACKAGE, queueMigrations } from '../../Queue/drivers/DatabaseQueueDriver'
 import Queue from '../../Queue/Queue'
 import { readSceneFile, sceneFilePath, sceneNameOf } from '../../Scene/loadSceneFile'
@@ -277,6 +278,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
     registerPrimitiveServerObjects()
     registerTerrainServerObjects()
     registerLogicGraphServerObject()
+    registerSkyServer(this)
     // Logic graphs come from the project's graphs/ and the plugins', read fresh each time a scene builds them
     setGraphSource(async (name) => {
       const root = this.projectRoot
@@ -342,6 +344,8 @@ export default abstract class Server<TClient extends GameObject> implements Serv
       this.logger.info(`${(this.game.world as ServerWorld).players.length} total players connected`)
 
       this.plugins?.run('onConnection', channel, client)
+      // For what sends a newcomer its own state (the sky)
+      this.game.trigger('peerConnected', channel)
 
       channel.on(ClientCommand.CL_EDITOR, () => this.attachEditor(channel))
 
@@ -525,6 +529,14 @@ export default abstract class Server<TClient extends GameObject> implements Serv
 
   static instance(): Server<GameObject> {
     return instance
+  }
+
+  /**
+   * Send `data` as `event` to every connection: the players and the editors. The game triggers `peerConnected` with a
+   * new connection's channel, to send it what it missed
+   */
+  broadcast(event: string, data: Data, options: { reliable?: boolean } = {}) {
+    this.gameSocket.connectionsManager.connections.forEach(connection => connection.channel.emit(event, data, options))
   }
 
   /**

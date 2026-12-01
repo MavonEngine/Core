@@ -1,19 +1,18 @@
 import type { Camera, DirectionalLight } from 'three'
 import type { PropertyField } from '../../Editor/EditorHelper'
+import type { ClockSettings } from './skyState'
 import type { SkyPart } from './skySystem'
-import type { SkyTime } from './solar'
 import { Color, HemisphereLight, MathUtils, Vector3 } from 'three'
 import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
 import GameObject from '../../World/GameObject'
 import { luminance, transmittanceTo } from './air'
 import { readProps, slider } from './props'
+import { CLOCK_DEFAULTS, skyState } from './skyState'
 import { skySystem } from './skySystem'
-import { moonAge, moonDirection, starRotation, sunDirection } from './solar'
 
-export interface SunProps extends SkyTime {
-  /** Real minutes a whole day takes, 0 to hold the time */
-  dayLength: number
+/** The clock's settings (game state, see skyState) and how the sun lights the scene */
+export interface SunProps extends ClockSettings {
   /** The direct light's intensity with the sun overhead */
   intensity: number
   /**
@@ -29,11 +28,7 @@ export interface SunProps extends SkyTime {
 }
 
 export const SUN_DEFAULTS: SunProps = {
-  time: 10,
-  dayLength: 0,
-  dayOfYear: 172,
-  latitude: 47,
-  north: 0,
+  ...CLOCK_DEFAULTS,
   intensity: 3,
   moonlight: 0.5,
   ambient: 1,
@@ -59,14 +54,13 @@ const _centre = new Vector3()
 const _sky = new Color()
 
 /**
- * The sun, the moon and the time of day. Drives the world's sun light (its direction, colour, intensity and shadow area
- * around the camera) and an ambient light, and tells the Sky, the Atmosphere and the Clouds where the sun is. After dark
- * the moon takes over the light, as bright as its phase. With `dayLength` the day goes by on its own.
+ * The sun, the moon and the time of day. The clock is game state (skyState): it runs here in single player and the
+ * editor, on the server with one. This drives the world's sun light from it (its direction, colour, intensity and shadow
+ * area around the camera) and an ambient light, and tells the Sky, the Atmosphere and the Clouds where the sun is. After
+ * dark the moon takes over the light, as bright as its phase. With `dayLength` the day goes by on its own.
  */
 export default class Sun extends WithEditorHelper(GameObject) implements SkyPart {
   readonly props: SunProps
-  /** The time of day now (h): starts at `props.time`, then moves with `dayLength` */
-  time: number
   private ambientLight = new HemisphereLight()
   private lightBefore?: {
     color: Color
@@ -89,7 +83,7 @@ export default class Sun extends WithEditorHelper(GameObject) implements SkyPart
   private constructor(position: Vector3, props?: Record<string, unknown>) {
     super(undefined, position)
     this.props = readProps(SUN_DEFAULTS, props)
-    this.time = this.props.time
+    skyState.useClock(this.clockSettings())
 
     const light = skySystem.sunLight
     if (light) {
@@ -133,31 +127,34 @@ export default class Sun extends WithEditorHelper(GameObject) implements SkyPart
     return { prefab: 'Sun', props: this.props }
   }
 
-  /** Jump to a time of day (h) */
-  setTime(hours: number): void {
-    this.time = MathUtils.euclideanModulo(hours, 24)
+  /** The time of day now (h), skyState's */
+  get time(): number {
+    return skyState.time
   }
 
-  private skyTime(): SkyTime {
+  /** Jump to a time of day (h) */
+  setTime(hours: number): void {
+    skyState.setTime(hours)
+  }
+
+  private clockSettings(): ClockSettings {
+    const { time, dayLength, dayOfYear, latitude, north } = this.props
     return {
-      time: this.time,
-      dayOfYear: this.props.dayOfYear,
-      latitude: this.props.latitude,
-      north: this.props.north,
+      time,
+      dayLength,
+      dayOfYear,
+      latitude,
+      north,
     }
   }
 
-  frame(delta: number, camera: Camera): void {
+  frame(_delta: number, camera: Camera): void {
     const p = this.props
-    if (p.dayLength > 0)
-      this.setTime(this.time + delta * 24 / (p.dayLength * 60))
-
-    const at = this.skyTime()
     const sky = skySystem
-    sunDirection(at, sky.sunDirection)
-    moonDirection(at, sky.moonDirection)
-    sky.moonAge = moonAge(at)
-    starRotation(at, sky.starRotation)
+    sky.sunDirection.copy(skyState.sunDirection)
+    sky.moonDirection.copy(skyState.moonDirection)
+    sky.moonAge = skyState.moonAge
+    sky.starRotation.copy(skyState.starRotation)
     sky.sunIntensity = p.intensity
 
     // Through the air: warmer and dimmer the lower it stands, gone below the horizon
@@ -166,7 +163,7 @@ export default class Sun extends WithEditorHelper(GameObject) implements SkyPart
     const moonUp = MathUtils.smoothstep(sky.moonDirection.y, -0.015, 0.05)
     // How much of the moon's face the sun lights
     const phase = (1 - Math.cos(2 * Math.PI * sky.moonAge)) / 2
-    sky.daylight = MathUtils.smoothstep(sky.sunDirection.y, -0.2, 0.12)
+    sky.daylight = skyState.daylight
 
     if (sunUp > 0) {
       sky.lightDirection.copy(sky.sunDirection)
@@ -234,15 +231,17 @@ export default class Sun extends WithEditorHelper(GameObject) implements SkyPart
 
   private properties(): PropertyField[] {
     const p = this.props
+    // The clock's settings: saved with the scene, and the running clock changed with them
+    const clock = (key: 'time' | 'dayLength' | 'dayOfYear' | 'latitude' | 'north') => (v: number) => {
+      p[key] = v
+      skyState.setClock({ [key]: v })
+    }
     return [
-      slider('time of day', 0, 24, 0.05, () => this.time, (v) => {
-        p.time = v
-        this.setTime(v)
-      }),
-      slider('day length (min, 0 = still)', 0, 120, 0.5, () => p.dayLength, (v) => { p.dayLength = v }),
-      slider('day of year', 1, 365, 1, () => p.dayOfYear, (v) => { p.dayOfYear = v }),
-      slider('latitude', -90, 90, 0.5, () => p.latitude, (v) => { p.latitude = v }),
-      slider('north', 0, 360, 1, () => p.north, (v) => { p.north = v }),
+      slider('time of day', 0, 24, 0.05, () => skyState.time, clock('time')),
+      slider('day length (min, 0 = still)', 0, 120, 0.5, () => p.dayLength, clock('dayLength')),
+      slider('day of year', 1, 365, 1, () => p.dayOfYear, clock('dayOfYear')),
+      slider('latitude', -90, 90, 0.5, () => p.latitude, clock('latitude')),
+      slider('north', 0, 360, 1, () => p.north, clock('north')),
       slider('intensity', 0, 10, 0.05, () => p.intensity, (v) => { p.intensity = v }),
       slider('moonlight', 0, 1, 0.01, () => p.moonlight, (v) => { p.moonlight = v }),
       slider('ambient', 0, 3, 0.05, () => p.ambient, (v) => { p.ambient = v }),
@@ -259,6 +258,7 @@ export default class Sun extends WithEditorHelper(GameObject) implements SkyPart
   update(_delta: number): void {}
 
   destroy(): void {
+    skyState.useClock(undefined)
     skySystem.remove('sun', this)
     this.ambientLight.removeFromParent()
     this.ambientLight.dispose()

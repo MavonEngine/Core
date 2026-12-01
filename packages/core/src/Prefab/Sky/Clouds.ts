@@ -1,5 +1,6 @@
 import type { Camera, DirectionalLight, Node, NodeBuilder, NodeFrame, PassNode, PerspectiveCamera, TextureNode } from 'three/webgpu'
 import type { PropertyField } from '../../Editor/EditorHelper'
+import type { CloudLayer } from './skyState'
 import type { SkyPart } from './skySystem'
 import * as tsl from 'three/tsl'
 import { Color, Data3DTexture, HalfFloatType, LinearFilter, Matrix4, NodeUpdateType, RedFormat, RenderTarget, RepeatWrapping, ShadowNode, Texture, Node as ThreeNode, Vector2, Vector3 } from 'three/webgpu'
@@ -7,8 +8,10 @@ import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
 import GameObject from '../../World/GameObject'
 import { aerialPerspective } from './air'
+import { cloudDensityAt, cloudNoise, cloudSlab, cloudTransmittance, FLAT_THICKNESS, flatHeight, NOISE_SIZE, SIGMA } from './cloudNoise'
 import { readProps, slider } from './props'
 import { drawQuad, quadMaterial } from './quad'
+import { CLOUD_LAYER_DEFAULTS, skyState } from './skyState'
 import { skySystem } from './skySystem'
 
 // TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
@@ -54,15 +57,11 @@ type N = any
 /** volumetric: raymarched 3D clouds; flat: one textured sheet (much cheaper); off: none, and no shadows */
 export type CloudMode = 'volumetric' | 'flat' | 'off'
 
-export interface CloudsProps {
-  mode: CloudMode
-  /** The layer's base and top (m) */
-  base: number
-  top: number
-  /** How much of the sky they cover, 0 to 1 */
-  coverage: number
-  /** How far each cloud's base moves up or down (m), its top by half, so the layer isn't one flat level */
-  variation: number
+/**
+ * The layer (game state, see skyState: mode, base and top, coverage, how far each cloud's base moves up or down) and how
+ * it's drawn
+ */
+export interface CloudsProps extends CloudLayer {
   /** Their shadows on what's under them (the world's sun light must cast shadows) */
   shadows: boolean
   /** The share of the screen's resolution the clouds are marched at */
@@ -72,11 +71,7 @@ export interface CloudsProps {
 }
 
 export const CLOUDS_DEFAULTS: CloudsProps = {
-  mode: 'volumetric',
-  base: 600,
-  top: 900,
-  coverage: 0.45,
-  variation: 150,
+  ...CLOUD_LAYER_DEFAULTS,
   shadows: true,
   resolution: 1,
   maxDistance: 15000,
@@ -93,81 +88,40 @@ const config = {
   fadeStart: 3000,
   fadeLength: 3500,
 }
-/** extinction per metre at density 1 */
-const SIGMA = 0.02
-const NOISE_SIZE = 64
 /** texels, half-width (m), frames between updates */
 const SHADOW = { size: 512, extent: 3000, interval: 4 }
 /** where the layer's clouds can be, variation included */
-const slab = () => ({ bottom: config.base - config.variation, top: config.top + config.variation * 0.5 })
+const slab = () => cloudSlab(config)
 /** flat mode: a single sheet at mid-layer, treated as this thick (m) for opacity and shadows */
 const FLAT = {
-  height: () => (config.base + config.top) / 2,
-  thickness: 150,
+  height: () => flatHeight(config),
+  thickness: FLAT_THICKNESS,
 }
 /** the light's direction for the shadow map: never lower than this, so the map stays finite at dusk */
 const MIN_LIGHT_Y = 0.08
 
-/** tileable 3D Worley noise, 3 octaves, inverted (1 = inside a blob) */
-function worleyTexture(size: number) {
-  const data = new Uint8Array(size ** 3)
-  const octave = (cells: number, seed: number) => {
-    let s = seed
-    const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647)
-    const pts = new Float32Array(cells ** 3 * 3)
-    for (let i = 0; i < pts.length; i++)
-      pts[i] = rnd()
-    const out = new Float32Array(size ** 3)
-    const cs = size / cells
-    for (let z = 0; z < size; z++) {
-      for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-          const cx = Math.floor(x / cs)
-          const cy = Math.floor(y / cs)
-          const cz = Math.floor(z / cs)
-          let best = 9
-          for (let dz = -1; dz <= 1; dz++) {
-            for (let dy = -1; dy <= 1; dy++) {
-              for (let dx = -1; dx <= 1; dx++) {
-                const nx = cx + dx
-                const ny = cy + dy
-                const nz = cz + dz
-                const k = ((((nz + cells) % cells) * cells + ((ny + cells) % cells)) * cells + ((nx + cells) % cells)) * 3
-                const px = (nx + pts[k]!) * cs - x
-                const py = (ny + pts[k + 1]!) * cs - y
-                const pz = (nz + pts[k + 2]!) * cs - z
-                best = Math.min(best, (px * px + py * py + pz * pz) / (cs * cs))
-              }
-            }
-          }
-          out[(z * size + y) * size + x] = 1 - Math.min(1, Math.sqrt(best))
-        }
-      }
-    }
-    return out
-  }
-  const o1 = octave(4, 7)
-  const o2 = octave(8, 13)
-  const o3 = octave(16, 29)
-  for (let i = 0; i < data.length; i++)
-    data[i] = Math.round(255 * (o1[i]! * 0.625 + o2[i]! * 0.25 + o3[i]! * 0.125))
-  const tex = new Data3DTexture(data, size, size, size)
-  tex.format = RedFormat
-  tex.minFilter = LinearFilter
-  tex.magFilter = LinearFilter
-  tex.wrapS = RepeatWrapping
-  tex.wrapT = RepeatWrapping
-  tex.wrapR = RepeatWrapping
-  tex.unpackAlignment = 1
-  tex.needsUpdate = true
-  return tex
-}
-
-/** made with the first Clouds (it takes a moment) and kept */
+/** the noise (cloudNoise) as a texture, made with the first Clouds and kept */
 let noise: Data3DTexture | undefined
+
+function noiseTexture(): Data3DTexture {
+  if (noise)
+    return noise
+  noise = new Data3DTexture(cloudNoise(), NOISE_SIZE, NOISE_SIZE, NOISE_SIZE)
+  noise.format = RedFormat
+  noise.minFilter = LinearFilter
+  noise.magFilter = LinearFilter
+  noise.wrapS = RepeatWrapping
+  noise.wrapT = RepeatWrapping
+  noise.wrapR = RepeatWrapping
+  noise.unpackAlignment = 1
+  noise.needsUpdate = true
+  return noise
+}
 const noiseNode = texture3D(new Data3DTexture(new Uint8Array(1), 1, 1, 1)) as TextureNode
 /** the noise at p (in repeats), unfiltered across mips (it has none): also inside loops and branches */
 const sampleNoise = (p: N) => noiseNode.sample(p).level(float(0)).r
+
+// The density fields below mirror cloudDensityAt (cloudNoise.ts), which the game uses on the CPU: change one, change both
 
 /** the density fields' inputs (shared by the march, the shadow map and every pass reading them) */
 const field = {
@@ -627,6 +581,8 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
   private removeEffect?: () => void
   private shadowNode?: CloudShadowNode
   private shadowLight?: DirectionalLight
+  /** The layer the shaders have, to see when skyState's changes (a graph, the server) */
+  private appliedLayer = ''
 
   /** Null when there are Clouds in the scene already */
   static create(position: Vector3, props?: Record<string, unknown>): Clouds | null {
@@ -643,11 +599,11 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
     if (!['volumetric', 'flat', 'off'].includes(this.props.mode))
       this.props.mode = CLOUDS_DEFAULTS.mode
 
-    noise ??= worleyTexture(NOISE_SIZE)
-    noiseNode.value = noise
+    noiseNode.value = noiseTexture()
     const game = Game.instance()
     cloudRenderer = game.renderer.instance
     this.pass = new CloudPassNode(game.renderer.scenePass, game.camera.instance, game.renderer.instance.reversedDepthBuffer)
+    skyState.useClouds(this.layerProps())
     skySystem.add('clouds', this)
     this.applyLayer()
     this.setShadows(this.props.shadows)
@@ -696,9 +652,24 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
     })() as Node<'vec4'>
   }
 
+  /** The layer as the scene has it */
+  private layerProps(): CloudLayer {
+    const { mode, base, top, coverage, variation } = this.props
+    return { mode, base, top, coverage, variation }
+  }
+
+  /** The layer now: skyState's, which a graph or the server may have changed since the scene set it */
+  get layer(): CloudLayer {
+    return skyState.clouds ?? this.layerProps()
+  }
+
   /** The layer's settings into its shaders, the shadow map redrawn and the effect in or out by the mode */
   private applyLayer() {
-    const p = this.props
+    const p = {
+      ...this.props,
+      ...this.layer,
+    }
+    this.appliedLayer = JSON.stringify(this.layer)
     Object.assign(config, p)
     field.base.value = p.base
     field.top.value = Math.max(p.top, p.base + 1)
@@ -747,15 +718,17 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
       this.shadowLight = undefined
       skySystem.rebuildSunShadow()
     }
-    cloudShadowUniforms.strength.value = on && this.props.mode !== 'off'
+    cloudShadowUniforms.strength.value = on && this.layer.mode !== 'off'
       ? 1
       : 0
   }
 
-  frame(delta: number, _camera: Camera): void {
-    field.time.value += delta
-    // the noise moves against the sample position, so the clouds travel WITH the wind
-    field.windOffset.value.addScaledVector(skySystem.windVelocity, -delta)
+  frame(_delta: number, _camera: Camera): void {
+    // skyState moves them: the time they change shape over, how far the wind has carried them
+    field.time.value = skyState.cloudTime
+    field.windOffset.value.copy(skyState.windOffset)
+    if (JSON.stringify(this.layer) !== this.appliedLayer)
+      this.applyLayer()
 
     const dir = skySystem.lightDirection
     const lightDir = cloudShadowUniforms.lightDir.value.copy(dir)
@@ -779,82 +752,23 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
 
   /** The cloud layer's density at `p` (0..1), as the GPU reads it: e.g. to fog the view or wet a lens inside a cloud */
   densityAt(p: Vector3): number {
-    if (this.props.mode === 'off' || !noise)
-      return 0
-    const data = noise.image.data as Uint8Array
-    const n = NOISE_SIZE
-    const at = (x: number, y: number, z: number) => data[(((z % n + n) % n) * n + ((y % n + n) % n)) * n + ((x % n + n) % n)]!
-    const lerp = (a: number, b: number, t: number) => a + (b - a) * t
-    const sample = (sx: number, sy: number, sz: number) => {
-      const fx = sx * n - 0.5
-      const fy = sy * n - 0.5
-      const fz = sz * n - 0.5
-      const x = Math.floor(fx)
-      const y = Math.floor(fy)
-      const z = Math.floor(fz)
-      const tx = fx - x
-      const ty = fy - y
-      const tz = fz - z
-      const plane = (k: number) => lerp(lerp(at(x, y, k), at(x + 1, y, k), tx), lerp(at(x, y + 1, k), at(x + 1, y + 1, k), tx), ty)
-      return lerp(plane(z), plane(z + 1), tz) / 255
-    }
-    const clampN = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
-    const smooth = (a: number, b: number, v: number) => {
-      const t = clampN((v - a) / (b - a), 0, 1)
-      return t * t * (3 - 2 * t)
-    }
-    const remapN = (v: number, a: number, b: number, c: number, d: number) => c + (v - a) / (b - a) * (d - c)
-    const w = field.windOffset.value
-    const t = field.time.value
-    const qx = p.x + w.x
-    const qz = p.z + w.z
-    const coverage = clampN(remapN(sample(qx / 16000, qz / 16000, 0.37), 0.25, 0.75, 0, 1), 0, 1) * field.coverage.value * 1.6
-    if (coverage <= 0)
-      return 0
-    const detailAt = (qy: number) => sample(qx / 380 + t * 0.00005, qy / 380 + t * 0.00005, qz / 380 + t * 0.00005)
-    if (this.props.mode === 'flat') {
-      if (Math.abs(p.y - field.flatHeight.value) > FLAT.thickness / 2)
-        return 0
-      const qy = field.flatHeight.value + w.y
-      const d = remapN(sample(qx / 1800, qy / 1800, qz / 1800), 1 - coverage, 1, 0, 1)
-      if (d <= 0)
-        return 0
-      return clampN((d - (1 - detailAt(qy)) * 0.22) * 3, 0, 1)
-    }
-    const qy = p.y + w.y
-    const shift = clampN((sample(qx / 2000, qz / 2000, 0.71) - 0.5) * 4, -1, 1) * field.variation.value
-    const h = clampN((p.y - field.base.value - shift) / (field.top.value - field.base.value - shift * 0.5), 0, 1)
-    const profile = smooth(0, 0.12, h) * (1 - smooth(0.45, 1, h))
-    if (profile <= 0)
-      return 0
-    const shape = sample(qx / 1800, qy / 1800 + t * 0.00002, qz / 1800)
-    let d = remapN(shape * profile, 1 - coverage, 1, 0, 1)
-    if (d <= 0)
-      return 0
-    d -= (1 - detailAt(qy)) * 0.22 * (1 - h * 0.5)
-    return clampN(d * 3, 0, 1)
+    return cloudDensityAt(p, this.layer, skyState.windOffset, skyState.cloudTime)
   }
 
   /** How much light gets through the clouds from `origin` along `dir` (0..1), e.g. towards the sun for a lens flare */
   transmittance(origin: Vector3, dir: Vector3, steps = 24): number {
-    if (this.props.mode === 'off' || Math.abs(dir.y) < 1e-3)
-      return 1
-    const { bottom, top } = slab()
-    const t0 = Math.max(Math.min((bottom - origin.y) / dir.y, (top - origin.y) / dir.y), 0)
-    const t1 = Math.min(Math.max((bottom - origin.y) / dir.y, (top - origin.y) / dir.y), this.props.maxDistance)
-    if (t1 <= t0)
-      return 1
-    const dt = (t1 - t0) / steps
-    const p = new Vector3()
-    let depth = 0
-    for (let i = 0; i < steps; i++)
-      depth += this.densityAt(p.copy(origin).addScaledVector(dir, t0 + (i + 0.5) * dt)) * dt
-    return Math.exp(-depth * SIGMA)
+    return cloudTransmittance(origin, dir, this.layer, skyState.windOffset, skyState.cloudTime, this.props.maxDistance, steps)
   }
 
   private properties(): PropertyField[] {
     const p = this.props
-    const set = (key: 'base' | 'top' | 'coverage' | 'variation' | 'resolution' | 'maxDistance') => (v: number) => {
+    // The layer's: saved with the scene, and the running layer changed with them
+    const layer = (key: 'base' | 'top' | 'coverage' | 'variation') => (v: number) => {
+      p[key] = v
+      skyState.setClouds({ [key]: v })
+      this.applyLayer()
+    }
+    const set = (key: 'resolution' | 'maxDistance') => (v: number) => {
       p[key] = v
       this.applyLayer()
     }
@@ -870,13 +784,14 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
         getValue: () => p.mode,
         setValue: (v) => {
           p.mode = v as CloudMode
+          skyState.setClouds({ mode: p.mode })
           this.applyLayer()
         },
       },
-      slider('base (m)', 0, 5000, 10, () => p.base, set('base')),
-      slider('top (m)', 10, 8000, 10, () => p.top, set('top')),
-      slider('coverage', 0, 1, 0.01, () => p.coverage, set('coverage')),
-      slider('variation (m)', 0, 1000, 5, () => p.variation, set('variation')),
+      slider('base (m)', 0, 5000, 10, () => p.base, layer('base')),
+      slider('top (m)', 10, 8000, 10, () => p.top, layer('top')),
+      slider('coverage', 0, 1, 0.01, () => p.coverage, layer('coverage')),
+      slider('variation (m)', 0, 1000, 5, () => p.variation, layer('variation')),
       slider('resolution', 0.25, 1, 0.05, () => p.resolution, set('resolution')),
       slider('max distance (m)', 1000, 40000, 100, () => p.maxDistance, set('maxDistance')),
       {
@@ -897,6 +812,7 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
     this.setShadows(false)
     this.removeEffect?.()
     this.removeEffect = undefined
+    skyState.useClouds(undefined)
     skySystem.remove('clouds', this)
     this.pass.dispose()
     super.destroy()

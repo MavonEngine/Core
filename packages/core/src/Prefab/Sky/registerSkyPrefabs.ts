@@ -1,10 +1,15 @@
 import type GameObject from '../../World/GameObject'
 import { Vector3 } from 'three'
+import { registerNode } from '../../Graph/NodeRegistry'
+import { asFloat } from '../../Graph/Nodes/values'
 import { registerSceneObject } from '../../Scene/SceneObjectRegistry'
 import { registerPrefab } from '../PrefabRegistry'
 import Atmosphere from './Atmosphere'
 import Clouds from './Clouds'
 import Sky from './Sky'
+import { registerSkyNodes } from './skyNodes'
+import { skyPrefabType } from './skyState'
+import { skySystem } from './skySystem'
 import Sun from './Sun'
 import Wind from './Wind'
 
@@ -47,16 +52,60 @@ const PREFABS: SkyPrefab[] = [
   },
 ]
 
-/** The scene object type of a sky prefab: the same as any prefab's, with its props saved */
-export function skyPrefabType(name: string): string {
-  return `prefab:${name}`
+/** Nodes for what only draws (the Sky, the Atmosphere): on the client only, beside skyNodes' on both sides */
+function registerClientSkyNodes() {
+  registerNode({
+    type: 'sky.setHaze',
+    label: 'Set Haze',
+    category: 'Atmosphere',
+    description: 'How hazy the Atmosphere\'s air is: 1 crisp, 8 a summer haze, 30 fog-like. Client only',
+    kinds: ['logic'],
+    inputs: {
+      run: { type: 'exec', label: '' },
+      haze: { type: 'float', label: 'Haze', default: 8 },
+    },
+    outputs: {
+      then: { type: 'exec', label: '' },
+    },
+    run: (inputs, context) => {
+      const atmosphere = skySystem.get<Atmosphere>('atmosphere')
+      if (atmosphere)
+        atmosphere.setHaze(asFloat(inputs.haze))
+      else
+        context.log('There is no Atmosphere in the scene')
+    },
+  })
+  registerNode({
+    type: 'sky.setSkyBrightness',
+    label: 'Set Sky Brightness',
+    category: 'Sky',
+    description: 'The Sky\'s brightness against the sun\'s (2.5 by default). Client only',
+    kinds: ['logic'],
+    inputs: {
+      run: { type: 'exec', label: '' },
+      brightness: { type: 'float', label: 'Brightness', default: 2.5 },
+    },
+    outputs: {
+      then: { type: 'exec', label: '' },
+    },
+    run: (inputs, context) => {
+      const sky = skySystem.get<Sky>('sky')
+      if (sky)
+        sky.setBrightness(asFloat(inputs.brightness))
+      else
+        context.log('There is no Sky in the scene')
+    },
+  })
 }
 
 /**
- * The sky's prefabs (Sun, Sky, Atmosphere, Wind, Clouds) in the editor's asset list, and their scene object types, so a
- * scene saves their settings and loads them in a game. See skySystem for how they work together
+ * The sky's prefabs (Sun, Sky, Atmosphere, Wind, Clouds) in the editor's asset list, their scene object types, so a
+ * scene saves their settings and loads them in a game, and their logic graph nodes. See skySystem for how they work
+ * together, skyState for what the server shares
  */
 export function registerSkyPrefabs(): void {
+  registerSkyNodes()
+  registerClientSkyNodes()
   for (const prefab of PREFABS) {
     registerPrefab({
       name: prefab.name,

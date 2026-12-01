@@ -1,10 +1,14 @@
 import type { Camera, DirectionalLight } from 'three'
+import type NetworkManager from '../../Networking/Client/NetworkManager'
+import type { SkySnapshot } from './skyState'
 import { renderGroup, uniform } from 'three/tsl'
 import { Color, MathUtils, Matrix4, Vector3 } from 'three/webgpu'
 import Game from '../../Game'
 import EventEmitter from '../../Utils/EventEmitter'
 import WaterManager from '../Water/WaterManager'
 import { AirLuts } from './air'
+import { SKY_STATE_REQUEST } from './skyProtocol'
+import { SKY_STATE_EVENT, skyState } from './skyState'
 
 /*
  * What the sky's prefabs share, so each works on its own and they build on each other when several are in the scene:
@@ -16,7 +20,10 @@ import { AirLuts } from './air'
  * - Wind: the air's velocity, which the clouds drift with. Without it there is none
  * - Clouds: a volumetric cloud layer, lit by the sun or the moon, hazed by the Atmosphere, shading the ground
  *
- * At most one of each. The parts are advanced here every rendered frame, in that order, so each sees this frame's sun
+ * At most one of each. The parts are advanced here every rendered frame, in that order, so each sees this frame's sun.
+ *
+ * The time of day, the wind and the cloud layer are game state (skyState), the same on the server: the client runs it
+ * itself (single player, the editor) until a server sends it, and follows the server from then on
  */
 
 export type SkyPartName = 'sun' | 'wind' | 'atmosphere' | 'sky' | 'clouds'
@@ -58,8 +65,11 @@ export class SkySystem extends EventEmitter {
   daylight = 1
   /** World directions to the star field's own */
   readonly starRotation = new Matrix4()
-  /** The air's velocity (m/s) */
-  readonly windVelocity = new Vector3()
+  /** The air's velocity (m/s), skyState's */
+  get windVelocity(): Vector3 {
+    return skyState.windVelocity
+  }
+
   /** The sky's brightness against the sun's, 1 as the air scatters it (the Sky's setting) */
   skyLuminance = 1
   /** The Sky lights the scene with an environment map of itself: the Sun's own ambient light stands down */
@@ -88,6 +98,8 @@ export class SkySystem extends EventEmitter {
   /** Frames left of the sun light's shadow being rebuilt (rebuildSunShadow) */
   private shadowRebuild = 0
   private castShadowAfter = false
+  /** The connection to the server this listens to for the sky's state */
+  private network?: NetworkManager
 
   /** The part of that name in the scene, if there is one */
   get<T extends SkyPart>(name: SkyPartName): T | undefined {
@@ -150,7 +162,6 @@ export class SkySystem extends EventEmitter {
 
   /** Everything back to where it starts, once the last part has gone */
   private reset() {
-    this.windVelocity.set(0, 0, 0)
     this.skyLightsScene = false
     this.skyLuminance = 1
   }
@@ -175,17 +186,45 @@ export class SkySystem extends EventEmitter {
     this.starRotation.identity()
   }
 
+  /**
+   * Listen to the game's server for the sky's state, once it has a connection: it decides from then on. Asks for it
+   * too, in case it was sent before this listened. The editor previews its own instead
+   */
+  private followServer() {
+    const game = Game.instance() as Game & { network?: NetworkManager }
+    if (game.editor)
+      skyState.authority = 'local'
+    const network = game.network
+    if (!network || network === this.network)
+      return
+    this.network = network
+    network.socket.on(SKY_STATE_EVENT, (data) => {
+      if (!Game.instance().editor && this.network === network)
+        skyState.applySnapshot(data as unknown as SkySnapshot)
+    })
+    network.on('disconnect', () => {
+      if (this.network === network)
+        skyState.authority = 'local'
+    })
+    if (network.connected)
+      network.socket.emit(SKY_STATE_REQUEST, {}, { reliable: true })
+    else
+      network.socket.onConnect(() => network.socket.emit(SKY_STATE_REQUEST, {}, { reliable: true }))
+  }
+
   private frame(delta: number) {
     const camera = Game.instance().camera.instance
     camera.updateMatrixWorld()
+
+    this.followServer()
+    // Also while following a server: the clock and the gusts carry on between its snapshots
+    skyState.advance(delta)
 
     if (this.parts.has('sun'))
       this.parts.get('sun')!.frame(delta, camera)
     else
       this.sunFromLight()
     this.holdShadow()
-    if (!this.parts.has('wind'))
-      this.windVelocity.set(0, 0, 0)
 
     const u = this.uniforms
     u.sunDirection.value.copy(this.sunDirection)

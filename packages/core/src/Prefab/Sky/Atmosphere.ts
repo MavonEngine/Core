@@ -97,6 +97,12 @@ export default class Atmosphere extends WithEditorHelper(GameObject) implements 
       skySystem.luts?.drawAerial(camera)
   }
 
+  /** How hazy the air is (see AirSettings.haze) */
+  setHaze(haze: number): void {
+    this.props.haze = Math.max(0, haze)
+    this.apply()
+  }
+
   private properties(): PropertyField[] {
     const p = this.props
     const set = (key: 'haze' | 'rayleigh' | 'groundLevel' | 'distanceScale') => (v: number) => {
