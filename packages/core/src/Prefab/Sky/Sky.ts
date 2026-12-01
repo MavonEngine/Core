@@ -31,6 +31,7 @@ const {
   normalize,
   positionLocal,
   positionWorld,
+  select,
   sin,
   smoothstep,
   sqrt,
@@ -192,7 +193,13 @@ export default class Sky extends WithEditorHelper(GameObject) implements SkyPart
     const { sunDirection, moonDirection, daylight, starRotation } = skySystem.uniforms as N
     material.fragmentNode = Fn(() => {
       const rd = normalize(positionWorld.sub(cameraPosition)).toVar()
-      const L = skyRadiance(rd).toVar()
+      // Below the horizon the air's model shows the planet's ground, one flat colour out to a hard line, past the
+      // scene's edge. On screen the horizon's sky carries on down instead, a little darker the lower, so the scene's
+      // edge fades into the haze. The environment map (captured without the discs) keeps the ground: light from below
+      // stays dimmer than from above
+      const onScreen = showDiscs.greaterThan(0.5)
+      const horizonward = normalize(vec3(rd.x, max(rd.y, 0.004), rd.z))
+      const L = select(onScreen, skyRadiance(horizonward).mul(mix(float(1), float(0.6), smoothstep(0, -0.5, rd.y))), skyRadiance(rd)).toVar()
       const above = smoothstep(-0.03, 0.02, rd.y).toVar()
       const through = transmittanceFromCamera(rd).toVar()
       const night = float(1).sub(daylight).toVar()
