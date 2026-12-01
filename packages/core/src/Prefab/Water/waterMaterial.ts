@@ -67,6 +67,10 @@ export function createWaterUniforms() {
      * jumps (with the Wind's gusts, every frame)
      */
     phases: Array.from({ length: WAVE_COUNT }, () => uniform(0)),
+    /** Per wave: how fast its phase moves (rad/s), to know where the waves were a moment ago */
+    speeds: Array.from({ length: WAVE_COUNT }, () => uniform(0)),
+    /** The calm surface's height (m) */
+    level: uniform(0),
     /** How sharp the crests are, 0 – 1 */
     choppiness: uniform(0.6),
     /** Small ripples on top, 0 – 1 */
@@ -129,6 +133,38 @@ function gerstner(u: WaterUniforms, xz: N, spacing?: N) {
     offset,
     normal: vec3(nx, ny, nz),
   }
+}
+
+/** The outline's points as the shaders read them, one array per water's uniforms */
+const outlines = new WeakMap<WaterUniforms, N>()
+
+/**
+ * Whether world (x, z) is in the water: inside its outline (even-odd: how many of its edges a ray along +x crosses),
+ * or anywhere for an ocean
+ */
+export function insideOutline(u: WaterUniforms, xz: N): N {
+  let shape = outlines.get(u)
+  if (!shape) {
+    shape = uniformArray(u.shapePoints, 'vec2')
+    outlines.set(u, shape)
+  }
+  const points = shape
+  return Fn(() => {
+    const p = vec2(xz).toVar()
+    const inside = int(0).toVar()
+    Loop(MAX_SHAPE_POINTS, ({ i }: { i: N }) => {
+      If(i.greaterThanEqual(u.shapeCount), () => {
+        tsl.Break()
+      })
+      const a = points.element(i).toVar()
+      const b = points.element(select(i.equal(int(u.shapeCount).sub(1)), int(0), i.add(1))).toVar()
+      const crosses = a.y.greaterThan(p.y).notEqual(b.y.greaterThan(p.y))
+      If(crosses.and(p.x.lessThan(b.x.sub(a.x).mul(p.y.sub(a.y)).div(b.y.sub(a.y)).add(a.x))), () => {
+        inside.assign(int(1).sub(inside))
+      })
+    })
+    return u.bounded.lessThan(0.5).or(inside.equal(1))
+  })()
 }
 
 /**
@@ -208,23 +244,7 @@ export function createWaterMaterial(u: WaterUniforms, push: PushPoints, reversed
   const fromBelow = screenUV.sub(surfaceNormal.xz.mul(u.refraction).mul(2))
 
   // Outside the outline: no water. Even-odd: how many of its edges a ray along +x from here crosses
-  const shape = uniformArray(u.shapePoints, 'vec2')
-  const outside = Fn(() => {
-    const xz = vBase.toVar()
-    const inside = int(0).toVar()
-    Loop(MAX_SHAPE_POINTS, ({ i }: { i: N }) => {
-      If(i.greaterThanEqual(u.shapeCount), () => {
-        tsl.Break()
-      })
-      const a = shape.element(i).toVar()
-      const b = shape.element(select(i.equal(int(u.shapeCount).sub(1)), int(0), i.add(1))).toVar()
-      const crosses = a.y.greaterThan(xz.y).notEqual(b.y.greaterThan(xz.y))
-      If(crosses.and(xz.x.lessThan(b.x.sub(a.x).mul(xz.y.sub(a.y)).div(b.y.sub(a.y)).add(a.x))), () => {
-        inside.assign(int(1).sub(inside))
-      })
-    })
-    return u.bounded.greaterThan(0.5).and(inside.equal(0))
-  })()
+  const outside = insideOutline(u, vBase).not()
 
   // What it mirrors besides the sky (which it reflects as any physical material does): the clouds, along each
   // pixel's reflected ray, and with `terrainReflection` (a mirror pass of the terrains alone) the terrain. Where they

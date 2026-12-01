@@ -1,11 +1,12 @@
 import type { DataTexture, Texture } from 'three'
 import type { TslNode } from '../Graph/Material/tslNodes'
 import type { TerrainLayer } from './terrainData'
-import { dot, float, normalize, normalView, pow, texture, uniform, uv, vec3 } from 'three/tsl'
+import { color, dot, float, normalize, normalView, pow, texture, uniform, uv, vec3 } from 'three/tsl'
 import { MeshStandardNodeMaterial } from 'three/webgpu'
 import Game from '../Game'
 import { compileMaterialGraph } from '../Graph/Material/compileMaterialGraph'
 import { materialGraphs } from '../Graph/Material/MaterialGraphs'
+import { terrainSurfaceEffects } from './terrainSurface'
 
 /*
  * A terrain's material: each layer's material graph compiled on its own (with the layer's tiling), mixed by the
@@ -72,8 +73,10 @@ async function layerNodes(layer: TerrainLayer): Promise<LayerNodes> {
 export async function buildTerrainMaterial(layers: TerrainLayer[], splatTextures: DataTexture[], uniforms: TerrainMaterialUniforms): Promise<MeshStandardNodeMaterial> {
   const material = new MeshStandardNodeMaterial({ color: BARE_COLOR, roughness: 1, metalness: 0 })
   material.name = 'Terrain'
-  if (!layers.length)
+  if (!layers.length) {
+    applySurfaceEffects(material, color(BARE_COLOR), float(1))
     return material
+  }
 
   const nodes = await Promise.all(layers.map(layerNodes))
   const splat = splatTextures.map(map => texture(map, uv()))
@@ -93,10 +96,18 @@ export async function buildTerrainMaterial(layers: TerrainLayer[], splatTextures
     .reduce((sum: TslNode, v: TslNode) => sum.add(v))
     .div(total)
 
-  material.colorNode = mixed(layer => vec3(layer.color))
-  material.roughnessNode = mixed(layer => float(layer.roughness))
+  applySurfaceEffects(material, mixed(layer => vec3(layer.color)), mixed(layer => float(layer.roughness)))
   material.metalnessNode = mixed(layer => float(layer.metalness))
   if (nodes.some(layer => layer.normal))
     material.normalNode = normalize(mixed(layer => layer.normal ?? normalView))
   return material
+}
+
+/** The colour and roughness through the scene's terrain surface effects (terrainSurface), onto `material` */
+function applySurfaceEffects(material: MeshStandardNodeMaterial, color: TslNode, roughness: TslNode) {
+  let surface = { color, roughness }
+  for (const effect of terrainSurfaceEffects())
+    surface = effect.apply(surface)
+  material.colorNode = surface.color
+  material.roughnessNode = surface.roughness
 }

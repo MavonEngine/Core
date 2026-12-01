@@ -4,11 +4,12 @@ import type { PropertyField } from '../../Editor/EditorHelper'
 import type { SceneObjectData } from '../../Scene/types'
 import type { ShapePoint } from './waterShape'
 import { Color, MathUtils, Mesh, Vector3 } from 'three'
-import { reflector } from 'three/tsl'
+import { positionWorld, reflector } from 'three/tsl'
 import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
 import { collectPushPoints, PushPoints } from '../../Shaders/Nodes/pushPoints'
 import { worldTerrains } from '../../Terrain/ground'
+import { registerTerrainSurfaceEffect } from '../../Terrain/terrainSurface'
 import GameObject from '../../World/GameObject'
 import { readProps } from '../Sky/props'
 import { skyState } from '../Sky/skyState'
@@ -17,6 +18,7 @@ import { waterRingGeometry } from './waterGeometry'
 import { createWaterMaterial, createWaterUniforms, GRAVITY } from './waterMaterial'
 import { addShapePoint, insideShape, longestEdge, shapeBounds, shapeFrom, squareShape } from './waterShape'
 import { ShapeHandles } from './waterShapeHandles'
+import { shoreWetness, wetSurface } from './waterShore'
 
 export const WATER_TYPE = 'prefab:Water'
 
@@ -97,6 +99,8 @@ const SPECTRUM: [number, number, number][] = [
 /** How far the mesh reaches from the camera (m): past this the water isn't drawn */
 const MAX_RADIUS = 30000
 const MAX_PUSH_POINTS = 32
+/** For each water's own id among the terrain surface effects */
+let waterCount = 0
 /**
  * The layer terrains are put on (as well as their own) for the terrain reflection's mirror pass, which sees only it. 31
  * is the engine's minimap
@@ -116,7 +120,8 @@ const SEA_EASE = 3
  *   - the Sun and the Sky: it reflects the scene's environment (the Sky's light of itself) and the sun light, as any
  *     physical material does; the Atmosphere hazes it in the distance
  *   - anything in the world with `getPushPoints()` (PushSource), and `setPushPoints()`: rings spread around them
- *   - a Terrain or any other mesh: the shore shows where they meet the water, from the scene's depth
+ *   - a Terrain or any other mesh: the shore shows where they meet the water, from the scene's depth. A Terrain gets
+ *     wet (darker, glossier) where the waves wash over it, the wet band following each wave back down
  * Under it, the picture blurs and fades into the water's colour (underwater.ts), and the surface above shows the sky
  * through a bright window overhead, the water's own colour further out
  */
@@ -134,6 +139,7 @@ export default class Water extends WithEditorHelper(GameObject) {
   private reflection?: ReturnType<typeof reflector>
   private terrainScan = 0
   private stopUnderwater: () => void
+  private stopShore: () => void
   /** The waves as they are, easing towards what the props or the Wind ask for */
   private sea = {
     started: false,
@@ -160,6 +166,11 @@ export default class Water extends WithEditorHelper(GameObject) {
     Game.instance().scene.add(this.mesh)
     Game.instance().on('beforeRender', this.onFrame)
     this.stopUnderwater = watchUnderwater(this)
+    // The ground its waves wash over gets wet
+    this.stopShore = registerTerrainSurfaceEffect({
+      id: `water:${++waterCount}`,
+      apply: surface => wetSurface(surface, shoreWetness(this.uniforms, positionWorld)),
+    })
 
     this.registerEditorHelper(position, 'Water', {
       onMove: (delta) => {
@@ -358,7 +369,9 @@ export default class Water extends WithEditorHelper(GameObject) {
       const k = 2 * Math.PI / Math.max(sea.length * lengthShare, 0.05)
       this.uniforms.waves[i]!.value.set(Math.sin(towards), -Math.cos(towards), sea.height * heightShare / 2, k)
       const phase = this.uniforms.phases[i]!
-      phase.value = (phase.value + Math.sqrt(GRAVITY * k) * p.waveSpeed * delta) % (Math.PI * 2000)
+      const speed = Math.sqrt(GRAVITY * k) * p.waveSpeed
+      this.uniforms.speeds[i]!.value = speed
+      phase.value = (phase.value + speed * delta) % (Math.PI * 2000)
     })
   }
 
@@ -391,6 +404,7 @@ export default class Water extends WithEditorHelper(GameObject) {
     u.extentMax.value.set(this.position.x + maxX, this.position.z + maxZ)
     p.shape.forEach(([x, z], i) => u.shapePoints[i]!.set(this.position.x + x, this.position.z + z))
     u.shapeCount.value = p.shape.length
+    u.level.value = this.position.y
     u.bounded.value = p.followCamera
       ? 0
       : 1
@@ -499,6 +513,7 @@ export default class Water extends WithEditorHelper(GameObject) {
   destroy(): void {
     Game.instance().off('beforeRender', this.onFrame)
     this.stopUnderwater()
+    this.stopShore()
     this.handles?.dispose()
     this.dropReflection()
     this.mesh.removeFromParent()

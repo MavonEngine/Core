@@ -30,6 +30,7 @@ import {
 } from './terrainData'
 import { buildTerrainMaterial } from './terrainMaterial'
 import { canSimplify, TerrainMesh } from './terrainMesh'
+import { subscribeTerrainSurfaceEffects } from './terrainSurface'
 
 export interface TerrainHit {
   /** World position */
@@ -72,6 +73,7 @@ export default class Terrain extends WithEditorHelper(GameObject) {
   private encoded: { heights?: string | null, splat?: string[] } = {}
   private materialVersion = 0
   private unsubscribeGraphs?: () => void
+  private unsubscribeSurface?: () => void
   private colliderState?: { position: Vector3, quaternion: Quaternion, scale: Vector3, version: number }
   private heightsVersion = 0
   /** Painted, or loaded painted: until then the splatmap is all first layer and isn't saved */
@@ -109,6 +111,8 @@ export default class Terrain extends WithEditorHelper(GameObject) {
 
     // The editor changing one of the layers' graphs
     this.unsubscribeGraphs = materialGraphs.subscribe(() => void this.rebuildMaterial())
+    // Water coming or going changes the ground's surface (the wet shore)
+    this.unsubscribeSurface = subscribeTerrainSurfaceEffects(() => void this.rebuildMaterial())
 
     this.registerEditorHelper(position, 'Terrain', {
       onMove: delta => this.instance.position.add(delta),
@@ -606,6 +610,7 @@ export default class Terrain extends WithEditorHelper(GameObject) {
 
   destroy(): void {
     this.unsubscribeGraphs?.()
+    this.unsubscribeSurface?.()
     this.materialVersion++
     this.instance.geometry.dispose()
     ;(this.instance.material as Material).dispose()
