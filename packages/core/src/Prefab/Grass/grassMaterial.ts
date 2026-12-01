@@ -1,6 +1,6 @@
 import type { PushPoints } from '../../Shaders/Nodes/pushPoints'
 import * as tsl from 'three/tsl'
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, MeshLambertNodeMaterial, Vector3 } from 'three/webgpu'
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, MeshLambertNodeMaterial, Vector2, Vector3 } from 'three/webgpu'
 import { valueNoise2D } from '../../Shaders/Nodes/noise'
 
 // TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
@@ -32,8 +32,13 @@ type N = any
 export function createGrassUniforms() {
   return {
     time: uniform(0),
-    /** The air's velocity (m/s): the Wind's while there is one, none without */
+    /** The air's velocity (m/s): the Wind's while there is one (eased, see Grass), none without */
     windVelocity: uniform(new Vector3()),
+    /**
+     * How far the gusts have rolled (world x, z m), added up frame by frame: not direction × time, which jumps the whole
+     * pattern whenever the wind turns a little
+     */
+    gustOffset: uniform(new Vector2()),
     windResponse: uniform(1),
     sway: uniform(0.25),
     maxDistance: uniform(70),
@@ -100,7 +105,8 @@ export function createGrassMaterial(u: GrassUniforms, push: PushPoints, widthSca
     const wind = u.windVelocity.xz.toVar()
     const speed = length(wind).toVar()
     const dir = select(speed.greaterThan(0.01), wind.div(max(speed, 0.01)), vec2(1, 0)).toVar()
-    const gust = valueNoise2D(offset.xz.mul(0.06).sub(dir.mul(u.time.mul(speed.mul(0.12).add(0.6)))))
+    // Gusts: patches about 25 m across, rolling over the field with the wind
+    const gust = valueNoise2D(offset.xz.sub(u.gustOffset).mul(0.04))
     const windBend = clamp(speed.div(14), 0, 1.2).mul(u.windResponse).mul(gust.mul(0.75).add(0.45))
     // Each blade's own lean and sway, in its own direction
     const ownAngle = params.w.mul(Math.PI * 2)

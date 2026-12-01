@@ -17,6 +17,10 @@ import { DensityMap, densityResolution, GRASS_DEFAULTS, grassPropsFrom } from '.
 import { bladeGeometry, createGrassMaterial, createGrassUniforms } from './grassMaterial'
 
 const MAX_PUSH_POINTS = 32
+/** Seconds the grass takes to follow (about two thirds of the way) a change of the wind */
+const WIND_EASE = 1.5
+/** The gusts roll across the field at this share of the wind's speed */
+const GUST_TRAVEL = 0.7
 
 /** A water surface, as grass sees it */
 interface WaterSurface {
@@ -90,6 +94,8 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
   private farMaterial: MeshLambertNodeMaterial
   private chunks = new Map<string, Chunk>()
   private extraPushPoints: { position: Vector3, radius: number }[] = []
+  /** The wind as the grass feels it, easing after the Wind's */
+  private wind = new Vector3()
   private ground?: GroundSampler
   /** The water in the world, which grass doesn't grow under */
   private waters: WaterSurface[] = []
@@ -233,7 +239,11 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
     const u = this.uniforms
     u.time.value += delta
     // The Wind's, while there is one; none without
-    u.windVelocity.value.copy(skyState.windVelocity)
+    // Grass doesn't snap to each change of the wind: it eases into it, and the gusts roll on at about its speed
+    this.wind.lerp(skyState.windVelocity, 1 - Math.exp(-delta / WIND_EASE))
+    u.windVelocity.value.copy(this.wind)
+    u.gustOffset.value.x += this.wind.x * delta * GUST_TRAVEL
+    u.gustOffset.value.y += this.wind.z * delta * GUST_TRAVEL
     const world = Game.instance().world?.entities.items.values() ?? []
     this.pushPoints.set(collectPushPoints(world, this.extraPushPoints, MAX_PUSH_POINTS))
 
