@@ -9,18 +9,20 @@ type N = any
 
 /**
  * Seconds back the waves are looked at, and how wet what they reached then still is: the ground stays wet over
- * several waves and dries back slowly, about ten seconds after the water last reached it
+ * several waves and dries back slowly, over about 25 seconds after the water last reached it
  */
 const TRAIL: [number, number][] = [
   [0, 1],
-  [0.7, 0.95],
-  [1.5, 0.88],
-  [2.5, 0.8],
-  [3.6, 0.7],
-  [4.9, 0.6],
-  [6.4, 0.48],
-  [8, 0.35],
-  [9.8, 0.22],
+  [1, 0.97],
+  [2.2, 0.93],
+  [3.6, 0.88],
+  [5.3, 0.82],
+  [7.4, 0.74],
+  [10, 0.64],
+  [13, 0.52],
+  [16.5, 0.38],
+  [20, 0.24],
+  [24, 0.1],
 ]
 
 /**
