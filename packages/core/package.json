@@ -66,6 +66,9 @@
       "optional": true
     }
   },
+  "dependencies": {
+    "meshoptimizer": "^1.1.1"
+  },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
     "@geckos.io/server": "^3.0.0",
@@ -84,8 +87,5 @@
     "vite": "^8.4.0",
     "vite-plugin-glsl": "^1.6.4",
     "vitest": "^5.1.2"
-  },
-  "dependencies": {
-    "meshoptimizer": "^1.1.1"
   }
 }
