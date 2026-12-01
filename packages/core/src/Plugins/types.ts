@@ -506,6 +506,12 @@ export interface PluginInfoList {
 /** Dev server endpoint the editor saves scenes to: POST { name, scene } */
 export const SCENE_SAVE_PATH = '/__mavonengine/scene-save'
 
+/**
+ * Dev server endpoint that saves a model's Auto LOD clusters next to it: POST the `.lod.bin` bytes to
+ * `?model=<the model's path>`, a `.glb` or `.gltf` in the public directory
+ */
+export const AUTO_LOD_SAVE_PATH = '/__mavonengine/auto-lod'
+
 /** Dev server endpoint the editor saves graphs to: POST { name, graph } */
 export const GRAPH_SAVE_PATH = '/__mavonengine/graph-save'
 

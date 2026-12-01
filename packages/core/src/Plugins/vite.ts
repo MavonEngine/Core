@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 import type { EnabledPlugin } from './ProjectConfig.js'
 import type { ReleaseFile } from './release.js'
-import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { graphFilePath, readGraphFile, resolveGraphFile, writeGraphFile } from '../Graph/loadGraphFile.js'
@@ -15,13 +15,13 @@ import { sceneFilePath, writeSceneFile } from '../Scene/loadSceneFile.js'
 import { SCENE_NAME_RE, SCENES_DIR } from '../Scene/types.js'
 import { DevBridgeHub, handleBridgeRequest } from './devBridge.js'
 import { DevPluginHost, pluginFilesDir } from './DevPluginHost.js'
-import { fromLocalhost, fromThisPage, readBody } from './devRequest.js'
+import { fromLocalhost, fromThisPage, readBinaryBody, readBody } from './devRequest.js'
 import { DEV_CONTROL_TOKEN_ENV, DEV_CONTROL_TOKEN_HEADER, DEV_CONTROL_URL_ENV, invalidPackages, PLUGIN_INSTALL_PATH } from './install.js'
 import { assetsDir, CONFIG_FILE, enabledPlugins, findConfigRoot, pluginGraphDirs, pluginInfos, readConfig, recordPrefabUsage, releaseAssets, resolveInside } from './ProjectConfig.js'
 import { pluginReleaseFiles } from './release.js'
-import { BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, pluginAssetBase, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH, VEGETATION_PATH } from './types.js'
+import { AUTO_LOD_SAVE_PATH, BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, pluginAssetBase, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH, VEGETATION_PATH } from './types.js'
 
-export { BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, PLUGIN_INSTALL_PATH, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH, VEGETATION_PATH }
+export { AUTO_LOD_SAVE_PATH, BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, PLUGIN_INSTALL_PATH, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH, VEGETATION_PATH }
 
 export const VIRTUAL_PLUGINS_ID = 'virtual:mavonengine/plugins'
 const RESOLVED_VIRTUAL_PLUGINS_ID = `\0${VIRTUAL_PLUGINS_ID}`
@@ -43,6 +43,10 @@ if (import.meta.hot)
 
 const MAX_BODY_BYTES = 4096
 const MAX_SCENE_BYTES = 20 * 1024 * 1024
+const MAX_AUTO_LOD_BYTES = 512 * 1024 * 1024
+const MODEL_RE = /\.(?:glb|gltf)$/i
+/** 'MLOD', the first bytes of a `.lod.bin` */
+const AUTO_LOD_MAGIC = 0x444F4C4D
 const SCENE_URL_RE = new RegExp(`^/${SCENES_DIR}/([\\w-]+)\\.json$`)
 const GRAPH_EXT = '.graph.json'
 // `/graphs/<name>.graph.json` for the project's, `/graphs/<package>/<name>.graph.json` for a plugin's
@@ -317,6 +321,11 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
 
         if ((req.method === 'GET' || req.method === 'HEAD') && SCENE_URL_RE.test(url) && serveScene(url, req, res))
           return
+
+        if (req.method === 'POST' && url === AUTO_LOD_SAVE_PATH) {
+          handleAutoLodSave(req, res)
+          return
+        }
 
         if (req.method === 'POST' && url === GRAPH_SAVE_PATH) {
           handleGraphSave(req, res)
@@ -843,6 +852,50 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       }
       catch (err) {
         reply(400, { error: (err as Error).message })
+      }
+    }, (err: Error) => reply(413, { error: err.message }))
+  }
+
+  /** POST ?model=<path>: saves the body, a model's Auto LOD clusters, as `<model>.lod.bin` next to it in the public directory */
+  function handleAutoLodSave(req: IncomingMessage, res: ServerResponse) {
+    const reply = (status: number, body: object) => {
+      res.statusCode = status
+      res.setHeader('Content-Type', 'application/json')
+      res.end(JSON.stringify(body))
+    }
+
+    if (!fromLocalhost(req) || !fromThisPage(req)) {
+      reply(403, { error: 'Only available from this dev server\'s pages' })
+      return
+    }
+
+    const model = new URL(req.url ?? '', 'http://localhost').searchParams.get('model') ?? ''
+    // The model's path as the game loads it: from the page, maybe under the base
+    let path = new URL(model, `http://localhost${config.base}`).pathname
+    if (path.startsWith(config.base))
+      path = path.slice(config.base.length)
+    path = decodeURIComponent(path).replace(/^\/+/, '')
+    const publicDir = resolve(config.publicDir || join(config.root, 'public'))
+    const file = MODEL_RE.test(path)
+      ? resolveInside(publicDir, path)
+      : undefined
+    if (!file || !existsSync(file)) {
+      reply(400, { error: `Expected ?model= a .glb or .gltf in the public directory, got "${model}"` })
+      return
+    }
+
+    readBinaryBody(req, MAX_AUTO_LOD_BYTES).then((body) => {
+      if (body.length < 12 || body.length % 4 !== 0 || body.readUInt32LE(0) !== AUTO_LOD_MAGIC) {
+        reply(400, { error: 'Expected the bytes of a .lod.bin' })
+        return
+      }
+      try {
+        writeFileSync(`${file}.lod.bin`, body)
+        config.logger.info(`[mavonengine] Saved Auto LOD clusters of ${path} (${Math.round(body.length / 1024)} KB)`)
+        reply(200, { saved: true, file: `${file}.lod.bin` })
+      }
+      catch (err) {
+        reply(500, { error: (err as Error).message })
       }
     }, (err: Error) => reply(413, { error: err.message }))
   }

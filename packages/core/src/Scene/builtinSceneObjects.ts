@@ -1,5 +1,6 @@
 import type { Group, Light, LightShadow } from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import type { EditorHelperAttachment, PropertyField } from '../Editor/EditorHelper'
 import type { LogicGraphProps, LogicGraphSide } from '../Graph/Logic/logicGraphObject'
 import type { GraphValue } from '../Graph/types'
 import type { ParticleEffectProps } from '../Particles/ParticleEffectObject'
@@ -9,6 +10,8 @@ import type GameScene from './GameScene'
 import type { SceneObjectData } from './types'
 import { Mesh, MeshStandardMaterial, OrthographicCamera, Vector3 } from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
+import { AutoLodMesh } from '../AutoLod/AutoLodMesh'
+import { autoLodUnsupported, loadAutoLod, modelMeshes } from '../AutoLod/autoLodModel'
 import { WithEditorHelper } from '../Editor/WithEditorHelper'
 import Game from '../Game'
 import { LOGIC_GRAPH_TYPE, LogicGraphObject, runsOn } from '../Graph/Logic/logicGraphObject'
@@ -48,7 +51,7 @@ import '../Particles/Effects/Sparks'
  *   Missing params use their defaults, a missing pivot is 'center', collision is on unless false.
  *   The server builds their colliders, see primitiveSceneObjects
  * - `Light:<AmbientLight|DirectionalLight|…>` props: color, intensity, castShadow, shadowMapSize (+ shadowArea, shadowFar for directional lights)
- * - `Model` props: resource (name of a loaded gltfModel), castShadow, receiveShadow
+ * - `Model` props: resource (name of a loaded gltfModel), castShadow, receiveShadow, autoLod, lodErrorPixels
  * - `prefab:<key>` any prefab of the prefab registry, by its key. The sky's (`prefab:Sun`, `prefab:Sky`, `prefab:Atmosphere`,
  *   `prefab:Wind`, `prefab:Clouds`) save their settings as props, see Prefab/Sky/skySystem
  * - `ParticleEffect` props: effect (a registered particle effect's name, e.g. `Smoke`), playing (false waits for a
@@ -197,16 +200,30 @@ function applyLightProps(light: LightPrimitive, props: Props = {}) {
   }
 }
 
+/** Where a model's Auto LOD is at */
+export type AutoLodStatus = 'off' | 'loading' | 'on' | 'failed'
+
 /**
- * A loaded GLTF model placed in the scene
+ * A loaded GLTF model placed in the scene. With `autoLod`, its meshes draw only as much detail as the camera can see
+ * (see `AutoLodMesh`)
  */
-export class ModelObject extends GameObject {
+export class ModelObject extends GameObject implements EditorHelperAttachment {
   instance: Group
   readonly resource: string
+  private gltf: GLTF
+  private lods: AutoLodMesh[] = []
+  private _autoLod = false
+  private _lodErrorPixels = 1
+  /** Bumped on every Auto LOD change, so a load that finishes after a newer one is dropped */
+  private lodRequest = 0
+  autoLodStatus: AutoLodStatus = 'off'
+  /** Why Auto LOD failed, or how far a build has come */
+  autoLodMessage = ''
 
   constructor(resource: string, gltf: GLTF) {
     super()
     this.resource = resource
+    this.gltf = gltf
     this.instance = clone(gltf.scene) as Group
     Game.instance().scene.add(this.instance)
   }
@@ -232,9 +249,130 @@ export class ModelObject extends GameObject {
     return receive
   }
 
+  /** Whether the meshes draw only as much detail as the camera can see, Nanite-style */
+  get autoLod(): boolean {
+    return this._autoLod
+  }
+
+  set autoLod(value: boolean) {
+    if (value === this._autoLod)
+      return
+    this._autoLod = value
+    if (value)
+      void this.enableAutoLod()
+    else
+      this.disableAutoLod()
+  }
+
+  /** The most pixels Auto LOD may move the surface on screen: higher draws fewer triangles */
+  get lodErrorPixels(): number {
+    return this._lodErrorPixels
+  }
+
+  set lodErrorPixels(value: number) {
+    this._lodErrorPixels = value
+    for (const lod of this.lods)
+      lod.errorPixels = value
+  }
+
+  /** The Auto LOD triangles drawn the last frame, and how many the meshes have */
+  get autoLodTriangles(): { drawn: number, total: number } {
+    let drawn = 0
+    let total = 0
+    for (const lod of this.lods) {
+      drawn += lod.triangles
+      total += lod.sourceTriangles
+    }
+    return { drawn, total }
+  }
+
+  private async enableAutoLod() {
+    const request = ++this.lodRequest
+    this.autoLodStatus = 'loading'
+    this.autoLodMessage = ''
+    const source = Game.instance().resources.sources.find(s => s.name === this.resource)
+    const path = source && [source.path].flat()[0]
+    try {
+      const data = await loadAutoLod(path, this.gltf.scene, (done, total) => {
+        if (request === this.lodRequest)
+          this.autoLodMessage = `building ${done}/${total} meshes`
+      })
+      // Turned off, again, or destroyed meanwhile
+      if (request !== this.lodRequest)
+        return
+      const meshes = modelMeshes(this.instance)
+      this.lods = meshes.flatMap((mesh, i) => {
+        const dag = data.meshes[i]
+        if (!dag || autoLodUnsupported(mesh))
+          return []
+        const lod = new AutoLodMesh(mesh, dag)
+        lod.errorPixels = this._lodErrorPixels
+        return [lod]
+      })
+      this.autoLodStatus = 'on'
+      this.autoLodMessage = this.lods.length
+        ? ''
+        : 'no mesh it can take: skinned, morphing, multi-material and small ones stay as they are'
+    }
+    catch (err) {
+      if (request !== this.lodRequest)
+        return
+      this.autoLodStatus = 'failed'
+      this.autoLodMessage = (err as Error).message
+      console.error(`Auto LOD of ${this.resource} failed:`, err)
+    }
+  }
+
+  private disableAutoLod() {
+    this.lodRequest++
+    for (const lod of this.lods)
+      lod.dispose()
+    this.lods = []
+    this.autoLodStatus = 'off'
+    this.autoLodMessage = ''
+  }
+
+  /** The Properties panel's Auto LOD fields */
+  properties = (): PropertyField[] => [
+    {
+      type: 'checkbox',
+      label: 'Auto LOD',
+      getValue: () => this.autoLod,
+      setValue: (v) => { this.autoLod = v },
+    },
+    ...(this.autoLod
+      ? [
+        {
+          type: 'slider',
+          label: 'LOD error (px)',
+          min: 0.25,
+          max: 8,
+          step: 0.25,
+          getValue: () => this.lodErrorPixels,
+          setValue: (v: number) => { this.lodErrorPixels = v },
+        },
+        {
+          type: 'info',
+          label: 'LOD status',
+          getValue: () => this.autoLodInfo(),
+        },
+      ] satisfies PropertyField[]
+      : []),
+  ]
+
+  private autoLodInfo(): string {
+    if (this.autoLodStatus !== 'on')
+      return [this.autoLodStatus, this.autoLodMessage].filter(Boolean).join(': ')
+    if (this.autoLodMessage)
+      return this.autoLodMessage
+    const { drawn, total } = this.autoLodTriangles
+    return `${drawn.toLocaleString()} of ${total.toLocaleString()} triangles`
+  }
+
   update(_delta: number): void {}
 
   destroy(): void {
+    this.disableAutoLod()
     Game.instance().scene.remove(this.instance)
     super.destroy()
   }
@@ -451,9 +589,19 @@ export function registerBuiltinSceneObjects() {
 
       const model = new ModelObject(resource, gltf as GLTF)
       model.setShadows(bool(data.props?.castShadow) ?? true, bool(data.props?.receiveShadow) ?? true)
+      model.lodErrorPixels = num(data.props?.lodErrorPixels) ?? 1
+      model.autoLod = bool(data.props?.autoLod) ?? false
       return model
     },
-    serialize: model => ({ resource: model.resource, castShadow: model.castShadow, receiveShadow: model.receiveShadow }),
+    serialize: model => ({
+      resource: model.resource,
+      castShadow: model.castShadow,
+      receiveShadow: model.receiveShadow,
+      // Left out when off, so scenes without it stay as they were
+      ...(model.autoLod
+        ? { autoLod: true, lodErrorPixels: model.lodErrorPixels }
+        : {}),
+    }),
   })
 
   registerSceneObject<ClientLogicGraph>({

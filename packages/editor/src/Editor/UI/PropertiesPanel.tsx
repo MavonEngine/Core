@@ -1,3 +1,4 @@
+import type { EditorHelperAttachment, PropertyField } from '@mavonengine/core/Editor/EditorHelper'
 import type { SceneEntry } from '@mavonengine/core/Scene/GameScene'
 import type { ContainerApi } from '@tweakpane/core'
 import type { Object3D } from 'three'
@@ -269,6 +270,20 @@ function PrefabPane({ config }: { config: PrefabPaneConfig }) {
   return <div className={styles.prefabSection} ref={containerRef} />
 }
 
+/**
+ * The fields the Properties panel shows for `object`: its editor helper's, or those of the scene object it is the
+ * instance of (e.g. a Model's Auto LOD)
+ */
+function propertiesOf(object: Object3D): PropertyField[] | null {
+  const helper = EditorHelper.from(object)?.attachment
+  if (helper)
+    return attachmentProperties(helper)
+  const sceneObject = window.Game.activeScene?.entryOfObject3D(object)?.object as EditorHelperAttachment | undefined
+  return attachmentProperties(sceneObject && 'properties' in sceneObject
+    ? sceneObject
+    : undefined)
+}
+
 /* ── Selected object header ──────────────────────── */
 
 /** What the editor knows of where the selection comes from: its scene entry, or the live entity it belongs to */
@@ -398,7 +413,9 @@ export default function PropertiesPanel() {
     prevTransformRef.current = ''
     const id = setInterval(() => {
       // The helper's fields can change on their own, e.g. a material graph's parameters once it has loaded
-      const fields = attachmentProperties(EditorHelper.from(object)?.attachment)?.map(field => field.label).join() ?? ''
+      const fields = propertiesOf(object)?.map(field => field.type === 'info'
+        ? `${field.label}=${field.getValue()}`
+        : field.label).join() ?? ''
       const key = `${object.position.x},${object.position.y},${object.position.z},${object.rotation.x},${object.rotation.y},${object.rotation.z},${object.scale.x},${object.scale.y},${object.scale.z}|${fields}`
       if (key !== prevTransformRef.current) {
         prevTransformRef.current = key
@@ -418,7 +435,7 @@ export default function PropertiesPanel() {
         ? object.material
         : [object.material])
     : []
-  const helperProperties = attachmentProperties(EditorHelper.from(object)?.attachment)
+  const helperProperties = propertiesOf(object)
   let section = 0
 
   return (
@@ -617,6 +634,8 @@ export default function PropertiesPanel() {
                       )
                     : null
                 }
+                if (field.type === 'info')
+                  return <ReadonlyRow key={field.label} label={field.label} value={field.getValue()} />
                 if (field.type === 'checkbox') {
                   return (
                     <CheckboxRow

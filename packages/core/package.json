@@ -84,5 +84,8 @@
     "vite": "^8.4.0",
     "vite-plugin-glsl": "^1.6.4",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "meshoptimizer": "^1.1.1"
   }
 }

@@ -3,6 +3,7 @@ import type { Node, Object3D, WebGPURendererParameters } from 'three/webgpu'
 import { Inspector } from 'three/examples/jsm/inspector/Inspector.js'
 import { pass } from 'three/tsl'
 import { InspectorBase, Mesh, PCFShadowMap, RenderPipeline, SkeletonHelper, SkinnedMesh, WebGPURenderer } from 'three/webgpu'
+import { autoLodDebug, autoLodStats, updateAutoLod } from './AutoLod/AutoLodMesh'
 import Game from './Game'
 import FrameLimiter from './Utils/FrameLimiter'
 import SkeletonAxesHelper from './Utils/SkeletonAxesHelper'
@@ -28,6 +29,9 @@ export default class Renderer {
     perf: false,
     armature: false,
   }
+
+  /** What Auto LOD meshes drew the last frame, for the debug panel */
+  private autoLodInfo = { triangles: '' }
 
   /** three.js's inspector (frame timings, draw calls, memory), while one is attached. See `attachInspector()` */
   inspector?: Inspector
@@ -94,6 +98,10 @@ export default class Renderer {
           }
         })
       })
+
+      const autoLod = renderDebug.addFolder({ title: 'Auto LOD', expanded: false })
+      autoLod.addBinding(autoLodDebug, 'showClusters', { label: 'show clusters' })
+      autoLod.addBinding(this.autoLodInfo, 'triangles', { readonly: true, interval: 500 })
 
       renderDebug.addBinding(this.options, 'armature').on('change', () => {
         if (this.options.armature) {
@@ -247,6 +255,8 @@ export default class Renderer {
     this.instance.info.reset()
     // Before rendering so uniforms holding it (rain, smoke) see this frame's camera
     Game.instance().camera.updateWorldPosition()
+    // Auto LOD meshes pick their clusters for this frame's camera
+    updateAutoLod(Game.instance().camera.instance, Game.instance().sizes.height)
     this.render()
     Game.instance().camera.afterRender()
 
@@ -254,6 +264,10 @@ export default class Renderer {
     this._fpsElapsed += delta
     if (this._fpsElapsed >= 0.5) {
       this.fps = Math.round(this._fpsFrameCount / this._fpsElapsed)
+      const stats = autoLodStats()
+      this.autoLodInfo.triangles = stats.meshes
+        ? `${stats.triangles.toLocaleString()} / ${stats.sourceTriangles.toLocaleString()}`
+        : 'no meshes'
       this._fpsFrameCount = 0
       this._fpsElapsed = 0
     }
