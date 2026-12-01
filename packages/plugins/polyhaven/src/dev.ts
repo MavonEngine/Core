@@ -336,7 +336,8 @@ export class PolyHaven {
       catch {
         throw new HttpError(502, `Poly Haven's glTF of ${id} isn't JSON`)
       }
-      const alpha = alphaImages(json, id, entry.resolution)
+      // An asset with an Alpha map is cut out, whatever its glTF says
+      const alpha = alphaImages(json, id, entry.resolution, !!tree.Alpha)
       for (const image of alpha) {
         // A model of one part lists its base color as `Diffuse`, like a texture, though its file says `diff`
         const png = (tree[image.map] ?? (image.map === 'diff'

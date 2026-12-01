@@ -63,9 +63,20 @@ describe('alphaImages', () => {
       },
     ])
   })
+
+  it('takes opaque materials as cut out when the asset has an Alpha map', () => {
+    expect(alphaImages(tree(), 'tree', '1k', true).map(i => i.image)).toEqual([0, 1, 2])
+  })
 })
 
 describe('withAlphaImages', () => {
+  it('cuts out an opaque material whose base color it points at the PNG', () => {
+    const gltf = tree()
+    const patched = withAlphaImages(gltf, alphaImages(gltf, 'tree', '1k', true))
+    expect(patched.images![0]!.uri).toBe('textures/tree_trunk_diff_1k.png')
+    expect(patched.materials![0]).toMatchObject({ alphaMode: 'MASK', alphaCutoff: 0.5 })
+  })
+
   it('points the images at the PNGs and cuts blended materials out', () => {
     const gltf = tree()
     const patched = withAlphaImages(gltf, alphaImages(gltf, 'tree', '1k'))
