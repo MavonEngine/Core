@@ -29,7 +29,7 @@ interface WaterSurface {
 interface WaterLike {
   surfaceAt?(x: number, z: number): number | undefined
   position?: Vector3
-  props?: { width?: number, length?: number, followCamera?: boolean }
+  props?: { shape?: unknown, followCamera?: boolean }
   garbageCollect?: boolean
 }
 
@@ -42,7 +42,7 @@ function worldWaters(): WaterSurface[] {
       const p = water.props
       out.push({
         surfaceAt: water.surfaceAt.bind(object),
-        signature: `${water.position?.toArray().join(',')}:${p?.width}:${p?.length}:${p?.followCamera}`,
+        signature: `${water.position?.toArray().join(',')}:${JSON.stringify(p?.shape)}:${p?.followCamera}`,
       })
     }
   }

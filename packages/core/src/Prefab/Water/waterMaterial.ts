@@ -2,11 +2,18 @@ import type { PushPoints } from '../../Shaders/Nodes/pushPoints'
 import * as tsl from 'three/tsl'
 import { Color, DoubleSide, MeshStandardNodeMaterial, Vector2, Vector3, Vector4 } from 'three/webgpu'
 import { valueNoise2D } from '../../Shaders/Nodes/noise'
+import { cloudReflection } from '../Sky/Clouds'
 import { RING_GROWTH } from './waterGeometry'
+import { MAX_SHAPE_POINTS } from './waterShape'
 
 // TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
 const {
   abs,
+  Discard,
+  If,
+  Loop,
+  int,
+  uniformArray,
   cameraFar,
   cameraPosition,
   faceDirection,
@@ -22,6 +29,7 @@ const {
   max,
   mix,
   normalize,
+  reflect,
   perspectiveDepthToViewZ,
   positionLocal,
   positionView,
@@ -74,10 +82,15 @@ export function createWaterUniforms() {
     /** The ring mesh's centre (under the camera) and its spacing there (m) */
     center: uniform(new Vector3()),
     spacing: uniform(0.5),
-    /** The water's extent in world x and z, which the mesh is clipped to while `bounded` is 1 (0: an ocean) */
+    /** The outline's bounds in world x and z, which the mesh is clamped to while `bounded` is 1 (0: an ocean) */
     extentMin: uniform(new Vector2(-1, -1)),
     extentMax: uniform(new Vector2(1, 1)),
     bounded: uniform(1),
+    /** The outline's points (world x, z), `shapeCount` of them: the surface is cut to it per pixel */
+    shapePoints: Array.from({ length: MAX_SHAPE_POINTS }, () => new Vector2()),
+    shapeCount: uniform(4),
+    /** 1: the clouds show in it, while there are Clouds */
+    reflectClouds: uniform(1),
   }
 }
 
@@ -124,7 +137,7 @@ function gerstner(u: WaterUniforms, xz: N, spacing?: N) {
  * Behind it, the scene shows through bent by the waves and tinted by how deep the water is there (from the scene's
  * depth), fading to the deep colour; where it meets the ground or anything standing in it, foam
  */
-export function createWaterMaterial(u: WaterUniforms, push: PushPoints, reversedDepth: boolean): MeshStandardNodeMaterial {
+export function createWaterMaterial(u: WaterUniforms, push: PushPoints, reversedDepth: boolean, terrainReflection?: N): MeshStandardNodeMaterial {
   // Both sides: from under the water its surface shows too
   const material = new MeshStandardNodeMaterial({
     transparent: true,
@@ -194,8 +207,52 @@ export function createWaterMaterial(u: WaterUniforms, push: PushPoints, reversed
   const snell = smoothstep(0.64, 0.72, abs(dot(view, surfaceNormal))).toVar()
   const fromBelow = screenUV.sub(surfaceNormal.xz.mul(u.refraction).mul(2))
 
+  // Outside the outline: no water. Even-odd: how many of its edges a ray along +x from here crosses
+  const shape = uniformArray(u.shapePoints, 'vec2')
+  const outside = Fn(() => {
+    const xz = vBase.toVar()
+    const inside = int(0).toVar()
+    Loop(MAX_SHAPE_POINTS, ({ i }: { i: N }) => {
+      If(i.greaterThanEqual(u.shapeCount), () => {
+        tsl.Break()
+      })
+      const a = shape.element(i).toVar()
+      const b = shape.element(select(i.equal(int(u.shapeCount).sub(1)), int(0), i.add(1))).toVar()
+      const crosses = a.y.greaterThan(xz.y).notEqual(b.y.greaterThan(xz.y))
+      If(crosses.and(xz.x.lessThan(b.x.sub(a.x).mul(xz.y.sub(a.y)).div(b.y.sub(a.y)).add(a.x))), () => {
+        inside.assign(int(1).sub(inside))
+      })
+    })
+    return u.bounded.greaterThan(0.5).and(inside.equal(0))
+  })()
+
+  // What it mirrors besides the sky (which it reflects as any physical material does): the clouds, along each
+  // pixel's reflected ray, and with `terrainReflection` (a mirror pass of the terrains alone) the terrain. Where they
+  // cover the sky they take the sky's reflection's place, as strong as the Fresnel term says
+  // Along a calmer normal than the light's: the waves' detail would scatter each pixel's ray over the sky, and what's
+  // mirrored would break into speckles; real water mirrors the clouds and the banks as broad wavering shapes
+  const calm = normalize(mix(vec3(0, 1, 0), surfaceNormal, 0.3))
+  const reflected = reflect(view.negate(), calm).toVar()
+  const clouds = select(u.reflectClouds.greaterThan(0.5), cloudReflection(positionWorld, reflected), vec4(0)).toVar()
+  let mirrored = clouds.rgb
+  let cover = clouds.a
+  if (terrainReflection) {
+    terrainReflection.uvNode = terrainReflection.uvNode.add(calm.xz.mul(0.05))
+    mirrored = mix(clouds.rgb, terrainReflection.rgb, terrainReflection.a)
+    cover = max(clouds.a, terrainReflection.a)
+  }
+  const fresnel = float(0.02).add(pow(float(1).sub(max(dot(calm, view), 0)), 5).mul(0.98))
+  material.emissiveNode = select(frontFacing, mirrored.mul(cover).mul(fresnel), vec3(0))
+  // The sky's reflection (the environment's) goes where something else is mirrored instead
+  material.aoNode = select(frontFacing, float(1).sub(cover.mul(0.9)), float(1))
+
   // The body of the water, lit as a surface: deep colour, white foam
-  material.colorNode = vec4(select(frontFacing, mix(u.deepColor, vec3(0.9), foam), u.deepColor.mul(0.6)), 1)
+  material.colorNode = Fn(() => {
+    If(outside, () => {
+      Discard()
+    })
+    return vec4(select(frontFacing, mix(u.deepColor, vec3(0.9), foam), u.deepColor.mul(0.6)), 1)
+  })()
   // What shows through it: the scene behind, tinted the more water there is
   material.backdropNode = select(frontFacing, viewportSharedTexture(seen).rgb.mul(mix(u.shallowColor, vec3(1), pow(through, 0.5))), viewportSharedTexture(fromBelow).rgb.mul(mix(u.shallowColor, vec3(1), 0.7)).mul(1.8))
   material.backdropAlphaNode = select(frontFacing, through.mul(float(1).sub(foam)), snell)

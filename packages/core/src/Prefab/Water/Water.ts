@@ -1,25 +1,35 @@
 import type { BufferGeometry } from 'three'
-import type { MeshStandardNodeMaterial } from 'three/webgpu'
+import type { Camera, MeshStandardNodeMaterial, WebGPURenderer } from 'three/webgpu'
 import type { PropertyField } from '../../Editor/EditorHelper'
 import type { SceneObjectData } from '../../Scene/types'
-import { MathUtils, Mesh, Vector3 } from 'three'
+import type { ShapePoint } from './waterShape'
+import { Color, MathUtils, Mesh, Vector3 } from 'three'
+import { reflector } from 'three/tsl'
 import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
 import { collectPushPoints, PushPoints } from '../../Shaders/Nodes/pushPoints'
+import { worldTerrains } from '../../Terrain/ground'
 import GameObject from '../../World/GameObject'
 import { readProps } from '../Sky/props'
 import { skyState } from '../Sky/skyState'
 import { watchUnderwater } from './underwater'
 import { waterRingGeometry } from './waterGeometry'
 import { createWaterMaterial, createWaterUniforms, GRAVITY } from './waterMaterial'
+import { addShapePoint, insideShape, longestEdge, shapeBounds, shapeFrom, squareShape } from './waterShape'
+import { ShapeHandles } from './waterShapeHandles'
 
 export const WATER_TYPE = 'prefab:Water'
 
+/** What of three's ReflectorBaseNode the terrain reflection wraps */
+interface ReflectorInternals {
+  getVirtualCamera(camera: Camera): Camera
+  updateBefore(frame: { renderer: WebGPURenderer }): unknown
+}
+
 export interface WaterProps {
-  /** Its extent (m) along x and z, centred on its position */
-  width: number
-  length: number
-  /** Goes on to the horizon (an ocean) rather than ending at its width and length */
+  /** Its outline: points on its plane (x, z, m from its position), in order around it. Edited in the editor */
+  shape: ShapePoint[]
+  /** Goes on to the horizon (an ocean) rather than ending at its outline */
   followCamera: boolean
   /**
    * How far apart the mesh's vertices are next to the camera (m). Further out they're further apart, the waves' shape
@@ -49,11 +59,14 @@ export interface WaterProps {
   roughness: number
   /** How far the waves bend what's seen through the water */
   refraction: number
+  /** The clouds show in it, while there are Clouds in the scene */
+  reflectClouds: boolean
+  /** The terrain shows in it: a mirror pass that draws the terrains again (at half resolution) */
+  reflectTerrain: boolean
 }
 
 export const WATER_DEFAULTS: WaterProps = {
-  width: 40,
-  length: 40,
+  shape: squareShape(40),
   followCamera: false,
   detail: 0.5,
   deepColor: '#0a3346',
@@ -70,6 +83,8 @@ export const WATER_DEFAULTS: WaterProps = {
   foamWidth: 0.5,
   roughness: 0.05,
   refraction: 0.03,
+  reflectClouds: true,
+  reflectTerrain: false,
 }
 
 /** The waves added up, against the biggest: length, direction (degrees) and height */
@@ -82,6 +97,13 @@ const SPECTRUM: [number, number, number][] = [
 /** How far the mesh reaches from the camera (m): past this the water isn't drawn */
 const MAX_RADIUS = 30000
 const MAX_PUSH_POINTS = 32
+/**
+ * The layer terrains are put on (as well as their own) for the terrain reflection's mirror pass, which sees only it. 31
+ * is the engine's minimap
+ */
+export const WATER_REFLECTION_LAYER = 29
+/** Seconds between looks for terrains to put on the reflection's layer */
+const TERRAIN_SCAN = 0.5
 /** Seconds the sea takes to settle (about two thirds of the way) into a new wind or setting */
 const SEA_EASE = 3
 
@@ -104,6 +126,13 @@ export default class Water extends WithEditorHelper(GameObject) {
   readonly uniforms = createWaterUniforms()
   readonly pushPoints = new PushPoints(MAX_PUSH_POINTS)
   private extraPushPoints: { position: Vector3, radius: number }[] = []
+  /** The outline's handles in the editor */
+  private handles?: ShapeHandles
+  /** Goes up when the outline changes */
+  shapeVersion = 0
+  /** The terrain mirror pass, while `reflectTerrain` */
+  private reflection?: ReturnType<typeof reflector>
+  private terrainScan = 0
   private stopUnderwater: () => void
   /** The waves as they are, easing towards what the props or the Wind ask for */
   private sea = {
@@ -118,10 +147,10 @@ export default class Water extends WithEditorHelper(GameObject) {
   constructor(data: Pick<SceneObjectData, 'transform' | 'props'>) {
     const position = new Vector3(...data.transform.position)
     super(undefined, position)
-    this.props = readProps(WATER_DEFAULTS, data.props)
+    this.props = readProps({ ...WATER_DEFAULTS, shape: [] }, data.props)
+    this.props.shape = shapeFrom(data.props?.shape) ?? squareShape(40)
 
-    const renderer = Game.instance().renderer.instance
-    this.mesh = new Mesh(this.geometry(), createWaterMaterial(this.uniforms, this.pushPoints, renderer.reversedDepthBuffer))
+    this.mesh = new Mesh(this.geometry(), this.material())
     this.mesh.name = 'Water'
     this.mesh.position.copy(position)
     this.mesh.receiveShadow = true
@@ -133,15 +162,24 @@ export default class Water extends WithEditorHelper(GameObject) {
     this.stopUnderwater = watchUnderwater(this)
 
     this.registerEditorHelper(position, 'Water', {
-      onMove: delta => this.position.add(delta),
+      onMove: (delta) => {
+        this.position.add(delta)
+        this.handles?.moved(delta)
+      },
       properties: this.properties(),
     })
     this.tagWithHelper(this.mesh)
+    // The outline's points, to drag in the editor
+    if (Game.instance().editor)
+      this.handles = new ShapeHandles(this)
   }
 
   /** The props to save */
   sceneProps(): Record<string, unknown> {
-    return { ...this.props }
+    return {
+      ...this.props,
+      shape: this.props.shape.map(p => [...p]),
+    }
   }
 
   /** What logging it shows: its settings, not its GPU resources */
@@ -182,9 +220,66 @@ export default class Water extends WithEditorHelper(GameObject) {
   surfaceAt(x: number, z: number): number | undefined {
     if (this.props.followCamera)
       return this.position.y
-    return Math.abs(x - this.position.x) <= this.props.width / 2 && Math.abs(z - this.position.z) <= this.props.length / 2
+    return insideShape(this.props.shape, x - this.position.x, z - this.position.z)
       ? this.position.y
       : undefined
+  }
+
+  /** The outline changed (the editor): it's saved with the scene, and drawn from the next frame */
+  shapeChanged(): void {
+    this.shapeVersion++
+  }
+
+  /** The surface's material, with a terrain mirror pass when `reflectTerrain` (made anew when that changes) */
+  private material(): MeshStandardNodeMaterial {
+    this.dropReflection()
+    let terrain: ReturnType<typeof reflector> | undefined
+    if (this.props.reflectTerrain) {
+      terrain = reflector({ resolutionScale: 0.5, bounces: false })
+      const base = (terrain as unknown as { reflector: ReflectorInternals }).reflector
+      // It sees the terrains alone, over nothing (alpha 0), so the sky's reflection stays where there's no terrain
+      const camera = base.getVirtualCamera.bind(base)
+      base.getVirtualCamera = (c: Camera) => {
+        const virtual = camera(c)
+        virtual.layers.set(WATER_REFLECTION_LAYER)
+        return virtual
+      }
+      const update = base.updateBefore.bind(base)
+      base.updateBefore = (frame: { renderer: WebGPURenderer }) => {
+        const r = frame.renderer
+        const color = r.getClearColor(new Color())
+        const alpha = r.getClearAlpha()
+        r.setClearColor(color, 0)
+        try {
+          return update(frame)
+        }
+        finally {
+          r.setClearColor(color, alpha)
+        }
+      }
+      // The mirror's plane: the water's, facing up
+      terrain.target.rotateX(-Math.PI / 2)
+      Game.instance().scene.add(terrain.target)
+      this.reflection = terrain
+    }
+    const renderer = Game.instance().renderer.instance
+    return createWaterMaterial(this.uniforms, this.pushPoints, renderer.reversedDepthBuffer, terrain)
+  }
+
+  private dropReflection() {
+    if (!this.reflection)
+      return
+    this.reflection.target.removeFromParent()
+    this.reflection.dispose()
+    this.reflection = undefined
+  }
+
+  /** `reflectTerrain` changed: a new material, with or without the mirror pass */
+  private remakeMaterial() {
+    const old = this.mesh.material
+    this.mesh.material = this.material()
+    old.dispose()
+    this.applyLook()
   }
 
   /** Rings around the camera, finest next to it: the same mesh whatever the water's size */
@@ -210,6 +305,9 @@ export default class Water extends WithEditorHelper(GameObject) {
       : 0
     u.foamWidth.value = p.foamWidth
     u.refraction.value = p.refraction
+    u.reflectClouds.value = p.reflectClouds
+      ? 1
+      : 0
     this.mesh.material.roughness = p.roughness
   }
 
@@ -257,6 +355,16 @@ export default class Water extends WithEditorHelper(GameObject) {
 
   private frame(delta: number) {
     this.uniforms.time.value += delta
+    if (this.reflection) {
+      this.reflection.target.position.set(this.position.x, this.position.y, this.position.z)
+      // Terrains come and go: each put on the reflection's layer too
+      this.terrainScan -= delta
+      if (this.terrainScan <= 0) {
+        this.terrainScan = TERRAIN_SCAN
+        for (const terrain of worldTerrains())
+          terrain.instance.layers.enable(WATER_REFLECTION_LAYER)
+      }
+    }
     this.updateWaves(delta)
     const world = Game.instance().world?.entities.items.values() ?? []
     this.pushPoints.set(collectPushPoints(world, this.extraPushPoints, MAX_PUSH_POINTS))
@@ -269,8 +377,11 @@ export default class Water extends WithEditorHelper(GameObject) {
     const u = this.uniforms
     u.center.value.copy(this.mesh.position)
     u.spacing.value = step
-    u.extentMin.value.set(this.position.x - p.width / 2, this.position.z - p.length / 2)
-    u.extentMax.value.set(this.position.x + p.width / 2, this.position.z + p.length / 2)
+    const [minX, minZ, maxX, maxZ] = shapeBounds(p.shape)
+    u.extentMin.value.set(this.position.x + minX, this.position.z + minZ)
+    u.extentMax.value.set(this.position.x + maxX, this.position.z + maxZ)
+    p.shape.forEach(([x, z], i) => u.shapePoints[i]!.set(this.position.x + x, this.position.z + z))
+    u.shapeCount.value = p.shape.length
     u.bounded.value = p.followCamera
       ? 0
       : 1
@@ -292,12 +403,26 @@ export default class Water extends WithEditorHelper(GameObject) {
       this.applyLook()
     }
     return [
-      slider('width (m)', 1, 40000, 1, () => p.width, (v) => {
-        p.width = v
-      }),
-      slider('length (m)', 1, 40000, 1, () => p.length, (v) => {
-        p.length = v
-      }),
+      {
+        type: 'select',
+        label: 'outline',
+        options: () => [
+          { value: '', label: `${p.shape.length} points: drag them, Delete one…` },
+          { value: 'add', label: 'Add a point (on the longest edge)' },
+          { value: 'square', label: 'Reset to a square' },
+        ],
+        getValue: () => '',
+        setValue: (v) => {
+          if (v === 'add')
+            addShapePoint(p.shape, longestEdge(p.shape))
+          else if (v === 'square')
+            p.shape = squareShape(Math.max(...shapeBounds(p.shape).map(Math.abs)) * 2 || 40)
+          else
+            return
+          this.shapeChanged()
+          this.handles?.rebuild()
+        },
+      },
       slider('detail near the camera (m)', 0.1, 4, 0.05, () => p.detail, (v) => {
         p.detail = v
         this.rebuild()
@@ -342,6 +467,21 @@ export default class Water extends WithEditorHelper(GameObject) {
       slider('foam width (m)', 0, 3, 0.01, () => p.foamWidth, v => look(() => p.foamWidth = v)),
       slider('roughness', 0, 1, 0.01, () => p.roughness, v => look(() => p.roughness = v)),
       slider('refraction', 0, 0.2, 0.001, () => p.refraction, v => look(() => p.refraction = v)),
+      {
+        type: 'checkbox',
+        label: 'reflect clouds',
+        getValue: () => p.reflectClouds,
+        setValue: v => look(() => p.reflectClouds = v),
+      },
+      {
+        type: 'checkbox',
+        label: 'reflect terrain (costs a pass)',
+        getValue: () => p.reflectTerrain,
+        setValue: (v) => {
+          p.reflectTerrain = v
+          this.remakeMaterial()
+        },
+      },
     ]
   }
 
@@ -350,6 +490,8 @@ export default class Water extends WithEditorHelper(GameObject) {
   destroy(): void {
     Game.instance().off('beforeRender', this.onFrame)
     this.stopUnderwater()
+    this.handles?.dispose()
+    this.dropReflection()
     this.mesh.removeFromParent()
     this.mesh.geometry.dispose()
     this.mesh.material.dispose()

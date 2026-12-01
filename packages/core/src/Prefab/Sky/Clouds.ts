@@ -294,6 +294,32 @@ function haze(p: N) {
   return select(skySystem.uniforms.aerialOn.greaterThan(0.5), aerialPerspective(p), vec4(0, 0, 0, 1))
 }
 
+/** 1 while there are Clouds in the scene and they're drawn: what reflects them (Water) reads it */
+export const cloudsShown = uniform(0).setGroup(renderGroup)
+
+/**
+ * The clouds seen from `origin` along `dir` (world), as a mirror sees them: their light (rgb) and how much they cover
+ * (a), from their sheet at mid-layer, lit and faded with distance as the layer is. Nothing while there are no Clouds.
+ * For reflections (Water), which only need them roughly
+ */
+export function cloudReflection(origin: N, dir: N): Node<'vec4'> {
+  return Fn(() => {
+    const result = vec4(0).toVar()
+    const t = field.flatHeight.sub(origin.y).div(max(dir.y, 1e-4)).toVar()
+    If(cloudsShown.greaterThan(0.5).and(dir.y.greaterThan(0.01)).and(t.greaterThan(0)).and(t.lessThan(view.maxDistance)), () => {
+      const p = origin.add(dir.mul(t))
+      const d = density2D(p.xz).toVar()
+      const cosLight = dot(dir, skySystem.uniforms.lightDirection)
+      const phase = mix(hg(cosLight, 0.6), hg(cosLight, -0.25), 0.3).mul(4 * 3.14159)
+      // From below: the thick middle of a cloud is its shaded underside
+      const lit = skySystem.uniforms.lightColor.mul(LIGHT_GAIN).mul(exp(d.mul(-2.5))).mul(phase).mul(0.6).add(mix(AMBIENT_LOW.mul(0.55), AMBIENT_HIGH, 0.6).mul(view.skyLight).mul(0.5))
+      const a = float(1).sub(exp(d.mul(-SIGMA * FLAT.thickness))).mul(exp(max(t.sub(config.fadeStart), 0).negate().div(config.fadeLength)))
+      result.assign(vec4(lit, a))
+    })
+    return result
+  })() as Node<'vec4'>
+}
+
 /**
  * The cloud layer's passes: the shadow map every SHADOW.interval frames, the march (or the flat sheet) at its resolution
  * and its blur, each frame before the composite reads them. The scene's depth is read after the scene pass has drawn it:
@@ -688,6 +714,9 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
         ? [flat, flat + 1]
         : [-1e5, -1e5 + 1]
     cloudShadowUniforms.slab.value.set(from, to)
+    cloudsShown.value = p.mode === 'off'
+      ? 0
+      : 1
     cloudShadowUniforms.strength.value = p.shadows && p.mode !== 'off'
       ? 1
       : 0
@@ -814,6 +843,7 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
     this.removeEffect = undefined
     skyState.useClouds(undefined)
     skySystem.remove('clouds', this)
+    cloudsShown.value = 0
     this.pass.dispose()
     super.destroy()
   }
