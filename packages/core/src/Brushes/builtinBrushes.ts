@@ -10,10 +10,11 @@ import { pickEntry, placeInstance, targetCount } from '../Scatter/scatterBrush'
 import { restoreHeights, sculpt, snapshotHeights, unionRegion } from '../Terrain/sculpt'
 import { Heightmap } from '../Terrain/terrainData'
 import { registerBrush } from './BrushRegistry'
+import { vegetationBrushes } from './vegetationBrushes'
 
 /*
  * The brushes that come with the editor: sculpting and painting a terrain's layers, and painting, erasing and placing
- * single assets with a scatter brush. Registered like plugins register theirs.
+ * single assets with a scatter brush, and painting vegetation (grass). Registered like plugins register theirs.
  */
 
 const SCULPT = 0x4A9EFF
@@ -370,6 +371,7 @@ export function registerBuiltinBrushes(): void {
     scatterPaint,
     scatterErase,
     scatterSingle,
+    ...vegetationBrushes(),
   ])
     registerBrush(brush)
 }

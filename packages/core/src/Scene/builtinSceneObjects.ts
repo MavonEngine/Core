@@ -15,6 +15,7 @@ import { materialGraphs } from '../Graph/Material/MaterialGraphs'
 import { LIGHT_REGISTRY } from '../Prefab/Lights/index'
 import { getPrefab, spawnPrefab } from '../Prefab/PrefabRegistry'
 import { PRIMITIVE_REGISTRY } from '../Prefab/Primitives/index'
+import { registerWorldPrefabs } from '../Prefab/registerWorldPrefabs'
 import { registerSkyPrefabs } from '../Prefab/Sky/registerSkyPrefabs'
 import { SCATTER_TYPE } from '../Scatter/scatterData'
 import ScatterLayer from '../Scatter/ScatterLayer'
@@ -355,6 +356,7 @@ export function registerBuiltinSceneObjects() {
   })
 
   registerSkyPrefabs()
+  registerWorldPrefabs()
 
   registerSceneObjectResolver((type) => {
     if (!type.startsWith('prefab:'))

@@ -19,26 +19,28 @@ export class PushPoints {
     this.radiiNode = uniformArray(this.radii, 'float')
   }
 
-  /** Copy in up to `count` points. Slots past the given points keep what they held */
+  /** Copy in up to `count` points. The slots past them are emptied */
   set(points: { position: Vector3, radius: number }[]) {
     const n = Math.min(points.length, this.count)
     for (let i = 0; i < n; i++) {
       this.positions[i]!.copy(points[i]!.position)
       this.radii[i] = points[i]!.radius
     }
+    this.radii.fill(0, n)
   }
 
   /**
    * Calls `each(influence, dist)` for every point, where influence is 1 at the point and 0 at its radius, measured on
    * the xz plane from `worldPos`
    */
-  forEach(worldPos: Node<'vec3'>, each: (influence: Node<'float'>, dist: Node<'float'>) => void) {
+  forEach(worldPos: Node<'vec3'>, each: (influence: Node<'float'>, dist: Node<'float'>, point: Node<'vec3'>) => void) {
     Loop(this.count, ({ i }: { i: Node<'int'> }) => {
       const radius = this.radiiNode.element(i) as unknown as Node<'float'>
-      const dist = distance(worldPos.xz, (this.positionsNode.element(i) as unknown as Node<'vec3'>).xz)
+      const point = this.positionsNode.element(i) as unknown as Node<'vec3'>
+      const dist = distance(worldPos.xz, point.xz)
       // An unused slot (radius 0) has none: smoothstep with both edges at 0 divides by zero, which GPUs read as 1
       const influence = select(radius.greaterThan(0), smoothstep(radius, 0, dist), float(0))
-      each(influence, dist)
+      each(influence, dist, point)
     })
   }
 
@@ -48,4 +50,36 @@ export class PushPoints {
     this.forEach(worldPos, influence => total.assign(max(total, influence)))
     return total
   }
+}
+
+/**
+ * Anything that pushes into grass and water: a player, an NPC, a boat. Game objects in the world with this method are
+ * found by the Grass and Water prefabs every frame, so nothing needs to tell them
+ */
+export interface PushSource {
+  getPushPoints(): { position: Vector3, radius: number }[]
+}
+
+export function isPushSource(object: unknown): object is PushSource {
+  return typeof (object as Partial<PushSource> | null)?.getPushPoints === 'function'
+}
+
+/** The push points of `objects` that implement PushSource, then `extra`, up to `max` */
+export function collectPushPoints(objects: Iterable<unknown>, extra: { position: Vector3, radius: number }[] = [], max = Infinity): { position: Vector3, radius: number }[] {
+  const points: { position: Vector3, radius: number }[] = []
+  for (const object of objects) {
+    if (!isPushSource(object))
+      continue
+    for (const point of object.getPushPoints()) {
+      if (points.length >= max)
+        return points
+      points.push(point)
+    }
+  }
+  for (const point of extra) {
+    if (points.length >= max)
+      break
+    points.push(point)
+  }
+  return points
 }

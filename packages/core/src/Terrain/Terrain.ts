@@ -117,6 +117,11 @@ export default class Terrain extends WithEditorHelper(GameObject) {
     this.tagWithHelper(this.instance)
   }
 
+  /** Goes up whenever the heights change (a stroke committed, a new size or resolution): for what sits on the ground */
+  get version(): number {
+    return this.heightsVersion
+  }
+
   get size(): number {
     return this._size
   }

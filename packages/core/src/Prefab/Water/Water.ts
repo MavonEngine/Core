@@ -1,252 +1,301 @@
-import type { Vector3 } from 'three'
-import type { MeshBasicNodeMaterial } from 'three/webgpu'
-import type { WaterUniforms } from './waterMaterial'
-import { Mesh, PlaneGeometry } from 'three'
+import type { MeshStandardNodeMaterial } from 'three/webgpu'
+import type { PropertyField } from '../../Editor/EditorHelper'
+import type { SceneObjectData } from '../../Scene/types'
+import { MathUtils, Mesh, PlaneGeometry, Vector3 } from 'three'
 import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
-import { PushPoints } from '../../Shaders/Nodes/pushPoints'
+import { collectPushPoints, PushPoints } from '../../Shaders/Nodes/pushPoints'
 import GameObject from '../../World/GameObject'
-import WaterManager from './WaterManager'
+import { readProps } from '../Sky/props'
+import { skyState } from '../Sky/skyState'
 import { createWaterMaterial, createWaterUniforms } from './waterMaterial'
 
-const MAX_PUSH_POINTS = 150
+export const WATER_TYPE = 'prefab:Water'
 
-export interface WaterLODConfig {
-  segments: [close: number, medium: number, far: number]
-  distances: [closeToMedium: number, mediumToFar: number]
+export interface WaterProps {
+  /** Its extent (m) along x and z, centred on its position */
+  width: number
+  length: number
+  /** Stays centred under the camera: an ocean to the horizon rather than a pond */
+  followCamera: boolean
+  deepColor: string
+  shallowColor: string
+  /** Metres of water through which most of the light behind it is gone: small is murky, large is clear */
+  clarity: number
+  /** Crest to trough of the biggest waves (m), and their length (m) */
+  waveHeight: number
+  waveLength: number
+  waveSpeed: number
+  /** The bearing the waves come from (degrees, 0 from -z, 90 from +x) */
+  waveDirection: number
+  /** How sharp the crests are, 0 – 1 */
+  choppiness: number
+  /** Small ripples on top, 0 – 1 */
+  ripples: number
+  /** With a Wind in the scene, the waves come from its direction and grow with its speed */
+  followWind: boolean
+  foam: boolean
+  /** How far from the shore the foam reaches (m of water) */
+  foamWidth: number
+  /** 0 a mirror, 1 matt */
+  roughness: number
+  /** How far the waves bend what's seen through the water */
+  refraction: number
 }
 
-interface WaterSection {
-  mesh: Mesh
-  sectionSize: number
-  currentLOD: number
+export const WATER_DEFAULTS: WaterProps = {
+  width: 40,
+  length: 40,
+  followCamera: false,
+  deepColor: '#0a3346',
+  shallowColor: '#3f9a98',
+  clarity: 3,
+  waveHeight: 0.2,
+  waveLength: 6,
+  waveSpeed: 1,
+  waveDirection: 240,
+  choppiness: 0.5,
+  ripples: 0.5,
+  followWind: true,
+  foam: true,
+  foamWidth: 0.5,
+  roughness: 0.05,
+  refraction: 0.03,
 }
 
-const DEFAULT_LOD: WaterLODConfig = {
-  segments: [512, 128, 32],
-  distances: [40, 60],
-}
+/** The waves added up, against the biggest: length, direction (degrees) and height */
+const SPECTRUM: [number, number, number][] = [
+  [1, 0, 1],
+  [0.61, 28, 0.55],
+  [0.38, -37, 0.35],
+  [0.23, 63, 0.2],
+]
+/** Vertices along the longer side at most: the waves' light is worked out per pixel, so this only shapes the swell */
+const MAX_SEGMENTS = 256
+const MAX_PUSH_POINTS = 32
 
 /**
- * https://threejs-journey.com/lessons/raging-sea
+ * Water: a surface of waves, see-through where it's shallow and deep-coloured where it's deep, with foam where it meets
+ * the ground or anything standing in it.
+ *
+ * It works on its own, and with the other systems when they're in the scene:
+ *   - the Wind (with `followWind`): the waves come from its direction and grow with its speed
+ *   - the Sun and the Sky: it reflects the scene's environment (the Sky's light of itself) and the sun light, as any
+ *     physical material does; the Atmosphere hazes it in the distance
+ *   - anything in the world with `getPushPoints()` (PushSource), and `setPushPoints()`: rings spread around them
+ *   - a Terrain or any other mesh: the shore shows where they meet the water, from the scene's depth
  */
 export default class Water extends WithEditorHelper(GameObject) {
-  material: MeshBasicNodeMaterial
-  /** The material's settings, e.g. `water.uniforms.uBigWavesElevation.value = 0.5` */
-  readonly uniforms: WaterUniforms = createWaterUniforms()
+  readonly props: WaterProps
+  readonly mesh: Mesh<PlaneGeometry, MeshStandardNodeMaterial>
+  readonly uniforms = createWaterUniforms()
   readonly pushPoints = new PushPoints(MAX_PUSH_POINTS)
-  private sections: WaterSection[] = []
-  private lodConfig: WaterLODConfig
-  private sectionCount: number
-  private cullHeight?: (worldX: number, worldZ: number) => number
-  private cullPadding = 0
+  private extraPushPoints: { position: Vector3, radius: number }[] = []
+  private onFrame = (delta: number) => this.frame(delta)
 
-  constructor(
-    position: Vector3,
-    size: number,
-    sectionCount: number = 1,
-    lod: WaterLODConfig = DEFAULT_LOD,
-  ) {
+  constructor(data: Pick<SceneObjectData, 'transform' | 'props'>) {
+    const position = new Vector3(...data.transform.position)
     super(undefined, position)
-    this.lodConfig = lod
-    this.sectionCount = sectionCount
+    this.props = readProps(WATER_DEFAULTS, data.props)
 
-    this.material = createWaterMaterial(this.uniforms, this.pushPoints)
-
-    const sectionSize = size / sectionCount
-
-    for (let gx = 0; gx < sectionCount; gx++) {
-      for (let gz = 0; gz < sectionCount; gz++) {
-        const offsetX = (gx - (sectionCount - 1) / 2) * sectionSize
-        const offsetZ = (gz - (sectionCount - 1) / 2) * sectionSize
-
-        const farSegments = Math.max(1, Math.round(lod.segments[2] / sectionCount))
-        const geoSize = sectionSize * 1.02
-        const geometry = new PlaneGeometry(geoSize, geoSize, farSegments, farSegments)
-        const mesh = new Mesh(geometry, this.material)
-        mesh.position.set(
-          this.position.x + offsetX,
-          this.position.y,
-          this.position.z + offsetZ,
-        )
-        mesh.rotation.x = -Math.PI * 0.5
-
-        this.sections.push({ mesh, sectionSize, currentLOD: 2 })
-        Game.instance().scene.add(mesh)
-      }
-    }
+    const renderer = Game.instance().renderer.instance
+    this.mesh = new Mesh(this.geometry(), createWaterMaterial(this.uniforms, this.pushPoints, renderer.reversedDepthBuffer))
+    this.mesh.name = 'Water'
+    this.mesh.position.copy(position)
+    this.mesh.receiveShadow = true
+    // Its bounds don't know the waves
+    this.mesh.frustumCulled = false
+    this.applyLook()
+    Game.instance().scene.add(this.mesh)
+    Game.instance().on('beforeRender', this.onFrame)
 
     this.registerEditorHelper(position, 'Water', {
-      addBindings: folder => WaterManager.instance?.addBindings(folder),
+      onMove: (delta) => {
+        this.position.add(delta)
+        this.mesh.position.add(delta)
+      },
+      properties: this.properties(),
     })
-    for (const section of this.sections)
-      this.tagWithHelper(section.mesh)
-    this.addDebugTools()
+    this.tagWithHelper(this.mesh)
   }
 
-  private addDebugTools() {
-    if (!Game.instance().debug.active || !WaterManager.instance)
-      return
-
-    WaterManager.instance.uBigWavesElevationController?.on('change', (ev) => {
-      this.uniforms.uBigWavesElevation.value = ev.value
-    })
-
-    WaterManager.instance.uBigWavesFrequencyControllerX?.on('change', (ev) => {
-      this.uniforms.uBigWavesFrequency.value.setX(ev.value)
-    })
-
-    WaterManager.instance.uBigWavesFrequencyControllerY?.on('change', (ev) => {
-      this.uniforms.uBigWavesFrequency.value.setY(ev.value)
-    })
-
-    WaterManager.instance.uBigWavesSpeedController?.on('change', (ev) => {
-      this.uniforms.uBigWavesSpeed.value = ev.value
-    })
-
-    WaterManager.instance.uDepthColorController?.on('change', (ev) => {
-      this.uniforms.uDepthColor.value.set(ev.value)
-    })
-
-    WaterManager.instance.uSurfaceColorController?.on('change', (ev) => {
-      this.uniforms.uSurfaceColor.value.set(ev.value)
-    })
-
-    WaterManager.instance.uColorOffsetController?.on('change', (ev) => {
-      this.uniforms.uColorOffset.value = ev.value
-    })
-
-    WaterManager.instance.uColorMultiplierController?.on('change', (ev) => {
-      this.uniforms.uColorMultiplier.value = ev.value
-    })
-
-    WaterManager.instance.uSunReflectionStrengthController?.on('change', (ev) => {
-      this.uniforms.uSunReflectionStrength.value = ev.value
-    })
+  /** The props to save */
+  sceneProps(): Record<string, unknown> {
+    return { ...this.props }
   }
 
-  private swapGeometry(section: WaterSection, targetLOD: number) {
-    const segments = Math.max(1, Math.round(this.lodConfig.segments[targetLOD] / this.sectionCount))
-    const oldGeometry = section.mesh.geometry
-
-    const geoSize = section.sectionSize * 1.05
-    const newGeometry = new PlaneGeometry(
-      geoSize,
-      geoSize,
-      segments,
-      segments,
-    )
-
-    if (this.cullHeight) {
-      this.cullGeometry(newGeometry, section.mesh, this.cullHeight, this.cullPadding)
-    }
-
-    section.mesh.geometry = newGeometry
-    section.currentLOD = targetLOD
-    oldGeometry.dispose()
+  /** What logging it shows: its settings, not its GPU resources */
+  toJSON(): Record<string, unknown> {
+    return { prefab: 'Water', props: this.props }
   }
 
-  private cullGeometry(
-    geometry: PlaneGeometry,
-    mesh: Mesh,
-    getHeight: (worldX: number, worldZ: number) => number,
-    padding: number,
-  ) {
-    const position = geometry.attributes.position
-    const index = geometry.index
-    if (!index)
-      return
+  /** Push points of your own, besides those of the PushSources in the world */
+  setPushPoints(points: { position: Vector3, radius: number }[]): void {
+    this.extraPushPoints = points
+  }
 
-    const culled = new Uint8Array(position.count)
-
-    for (let i = 0; i < position.count; i++) {
-      const worldX = position.getX(i) + mesh.position.x
-      const worldZ = -position.getY(i) + mesh.position.z
-      const terrainHeight = getHeight(worldX, worldZ)
-
-      if (terrainHeight - padding > mesh.position.y) {
-        culled[i] = 1
-      }
-    }
-
-    const oldIndices = index.array
-    const newIndices: number[] = []
-
-    for (let i = 0; i < oldIndices.length; i += 3) {
-      const a = oldIndices[i]
-      const b = oldIndices[i + 1]
-      const c = oldIndices[i + 2]
-
-      if (!culled[a] || !culled[b] || !culled[c]) {
-        newIndices.push(a, b, c)
-      }
-    }
-
-    geometry.setIndex(newIndices)
+  /** The surface's height at world (x, z) on a calm sea (m): its position's. For floating things, add the waves' */
+  get level(): number {
+    return this.position.y
   }
 
   /**
-   * Removes triangles where all 3 vertices are beneath the surface returned by
-   * `getHeight`. The callback is stored so culling is automatically re-applied
-   * whenever a section swaps LOD.
+   * The calm surface's height where world (x, z) is under this water, undefined where it isn't: e.g. so grass doesn't
+   * grow below it
    */
-  cullVertices(
-    getHeight: (worldX: number, worldZ: number) => number,
-    padding: number = 0,
-  ): void {
-    this.cullHeight = getHeight
-    this.cullPadding = padding
+  surfaceAt(x: number, z: number): number | undefined {
+    if (this.props.followCamera)
+      return this.position.y
+    return Math.abs(x - this.position.x) <= this.props.width / 2 && Math.abs(z - this.position.z) <= this.props.length / 2
+      ? this.position.y
+      : undefined
+  }
 
-    for (const section of this.sections) {
-      this.cullGeometry(
-        section.mesh.geometry as PlaneGeometry,
-        section.mesh,
-        getHeight,
-        padding,
-      )
+  private geometry(): PlaneGeometry {
+    const { width, length } = this.props
+    const spacing = Math.max(width, length) / MAX_SEGMENTS
+    const geometry = new PlaneGeometry(width, length, Math.max(1, Math.ceil(width / spacing)), Math.max(1, Math.ceil(length / spacing)))
+    geometry.rotateX(-Math.PI / 2)
+    return geometry
+  }
+
+  private resize() {
+    this.mesh.geometry.dispose()
+    this.mesh.geometry = this.geometry()
+  }
+
+  private applyLook() {
+    const u = this.uniforms
+    const p = this.props
+    u.deepColor.value.set(p.deepColor)
+    u.shallowColor.value.set(p.shallowColor)
+    u.clarity.value = p.clarity
+    u.choppiness.value = p.choppiness
+    u.waveSpeed.value = p.waveSpeed
+    u.ripples.value = p.ripples
+    u.foam.value = p.foam
+      ? 1
+      : 0
+    u.foamWidth.value = p.foamWidth
+    u.refraction.value = p.refraction
+    this.mesh.material.roughness = p.roughness
+  }
+
+  /** The waves for now: the props', or the Wind's direction and strength while there is one and `followWind` */
+  private updateWaves() {
+    const p = this.props
+    let from = p.waveDirection
+    let height = p.waveHeight
+    let length = p.waveLength
+    const wind = skyState.wind && p.followWind
+      ? skyState.windVelocity
+      : undefined
+    if (wind) {
+      const speed = Math.hypot(wind.x, wind.z)
+      if (speed > 0.01)
+        from = MathUtils.radToDeg(Math.atan2(-wind.x, wind.z))
+      // Higher and longer in a stronger wind: the props' are for about 6 m/s
+      height *= MathUtils.clamp(speed / 6, 0.15, 3)
+      length *= MathUtils.clamp(0.6 + speed / 15, 0.6, 2.5)
+    }
+    SPECTRUM.forEach(([lengthShare, turn, heightShare], i) => {
+      // Travelling away from the bearing they come from
+      const towards = MathUtils.degToRad(from + 180 + turn)
+      const k = 2 * Math.PI / Math.max(length * lengthShare, 0.05)
+      this.uniforms.waves[i]!.value.set(Math.sin(towards), -Math.cos(towards), height * heightShare / 2, k)
+    })
+  }
+
+  private frame(delta: number) {
+    this.uniforms.time.value += delta
+    this.updateWaves()
+    const world = Game.instance().world?.entities.items.values() ?? []
+    this.pushPoints.set(collectPushPoints(world, this.extraPushPoints, MAX_PUSH_POINTS))
+    if (this.props.followCamera) {
+      // Moved in whole steps of the waves' longest length, so the mesh's vertices don't swim through them
+      const camera = Game.instance().camera.worldPosition
+      const step = Math.max(this.props.waveLength, 1)
+      this.mesh.position.set(Math.round(camera.x / step) * step, this.position.y, Math.round(camera.z / step) * step)
+    }
+    else {
+      this.mesh.position.copy(this.position)
     }
   }
 
-  setPushPoints(points: { position: Vector3, radius: number }[]) {
-    this.pushPoints.set(points)
+  private properties(): PropertyField[] {
+    const p = this.props
+    const slider = (label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void): PropertyField => ({
+      type: 'slider',
+      label,
+      min,
+      max,
+      step,
+      getValue: get,
+      setValue: set,
+    })
+    const look = (apply: () => void) => {
+      apply()
+      this.applyLook()
+    }
+    return [
+      slider('width (m)', 1, 4000, 1, () => p.width, (v) => {
+        p.width = v
+        this.resize()
+      }),
+      slider('length (m)', 1, 4000, 1, () => p.length, (v) => {
+        p.length = v
+        this.resize()
+      }),
+      {
+        type: 'checkbox',
+        label: 'follow camera (ocean)',
+        getValue: () => p.followCamera,
+        setValue: (v) => { p.followCamera = v },
+      },
+      {
+        type: 'color',
+        label: 'deep colour',
+        getValue: () => p.deepColor,
+        setValue: v => look(() => p.deepColor = v),
+      },
+      {
+        type: 'color',
+        label: 'shallow colour',
+        getValue: () => p.shallowColor,
+        setValue: v => look(() => p.shallowColor = v),
+      },
+      slider('clarity (m)', 0.1, 30, 0.1, () => p.clarity, v => look(() => p.clarity = v)),
+      slider('wave height (m)', 0, 5, 0.01, () => p.waveHeight, (v) => { p.waveHeight = v }),
+      slider('wave length (m)', 0.5, 100, 0.1, () => p.waveLength, (v) => { p.waveLength = v }),
+      slider('wave speed', 0, 3, 0.01, () => p.waveSpeed, v => look(() => p.waveSpeed = v)),
+      slider('waves from (deg)', 0, 360, 1, () => p.waveDirection, (v) => { p.waveDirection = v }),
+      slider('choppiness', 0, 1, 0.01, () => p.choppiness, v => look(() => p.choppiness = v)),
+      slider('ripples', 0, 1, 0.01, () => p.ripples, v => look(() => p.ripples = v)),
+      {
+        type: 'checkbox',
+        label: 'follow the Wind',
+        getValue: () => p.followWind,
+        setValue: (v) => { p.followWind = v },
+      },
+      {
+        type: 'checkbox',
+        label: 'foam',
+        getValue: () => p.foam,
+        setValue: v => look(() => p.foam = v),
+      },
+      slider('foam width (m)', 0, 3, 0.01, () => p.foamWidth, v => look(() => p.foamWidth = v)),
+      slider('roughness', 0, 1, 0.01, () => p.roughness, v => look(() => p.roughness = v)),
+      slider('refraction', 0, 0.2, 0.001, () => p.refraction, v => look(() => p.refraction = v)),
+    ]
   }
 
-  update(_delta: number): void {
-    this.uniforms.uTime.value = Game.instance().clock.getElapsed()
-
-    if (WaterManager.instance) {
-      this.uniforms.uSunDirection.value.copy(WaterManager.instance.sunPosition)
-    }
-
-    const cameraPos = Game.instance().camera.worldPosition
-
-    for (const section of this.sections) {
-      const distance = cameraPos.distanceTo(section.mesh.position)
-
-      let targetLOD: number
-      if (distance < this.lodConfig.distances[0]) {
-        targetLOD = 0
-      }
-      else if (distance < this.lodConfig.distances[1]) {
-        targetLOD = 1
-      }
-      else {
-        targetLOD = 2
-      }
-
-      if (targetLOD !== section.currentLOD) {
-        this.swapGeometry(section, targetLOD)
-      }
-    }
-  }
+  update(_delta: number): void {}
 
   destroy(): void {
-    for (const section of this.sections) {
-      section.mesh.geometry.dispose()
-      Game.instance().scene.remove(section.mesh)
-    }
-    this.material.dispose()
-
+    Game.instance().off('beforeRender', this.onFrame)
+    this.mesh.removeFromParent()
+    this.mesh.geometry.dispose()
+    this.mesh.material.dispose()
     super.destroy()
   }
 }

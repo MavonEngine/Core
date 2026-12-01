@@ -5,7 +5,6 @@ import { renderGroup, uniform } from 'three/tsl'
 import { Color, MathUtils, Matrix4, Vector3 } from 'three/webgpu'
 import Game from '../../Game'
 import EventEmitter from '../../Utils/EventEmitter'
-import WaterManager from '../Water/WaterManager'
 import { AirLuts } from './air'
 import { SKY_STATE_REQUEST } from './skyProtocol'
 import { SKY_STATE_EVENT, skyState } from './skyState'
@@ -239,9 +238,6 @@ export class SkySystem extends EventEmitter {
       this.luts.setSun(this.sunDirection, this.sunIntensity, this.skyLuminance)
       this.luts.setCamera(camera)
     }
-    // The water's sun glint follows the light that's up
-    if (WaterManager.instance)
-      WaterManager.instance.sunPosition.copy(this.lightDirection)
 
     for (const name of ORDER) {
       if (name === 'sun')

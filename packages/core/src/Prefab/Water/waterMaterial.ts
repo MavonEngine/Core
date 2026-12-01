@@ -1,127 +1,165 @@
-import type { Node } from 'three/webgpu'
 import type { PushPoints } from '../../Shaders/Nodes/pushPoints'
-import {
-  abs,
-  cameraPosition,
-  cross,
-  dFdx,
-  dFdy,
+import * as tsl from 'three/tsl'
+import { Color, MeshStandardNodeMaterial, Vector4 } from 'three/webgpu'
+import { valueNoise2D } from '../../Shaders/Nodes/noise'
+
+// TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
+const {
+  cameraFar,
+  cameraNear,
+  clamp,
+  cos,
   dot,
+  exp,
   float,
   Fn,
-  Loop,
   max,
   mix,
-  modelWorldMatrix,
-  modelWorldMatrixInverse,
   normalize,
+  perspectiveDepthToViewZ,
   positionLocal,
+  positionView,
+  positionWorld,
   pow,
+  screenUV,
+  select,
   sin,
+  smoothstep,
+  sqrt,
+  transformNormalToView,
   uniform,
   varying,
+  vec2,
   vec3,
   vec4,
-} from 'three/tsl'
-import { Color, EqualStencilFunc, IncrementStencilOp, MeshBasicNodeMaterial, Vector2, Vector3 } from 'three/webgpu'
-import { perlinNoise3D } from '../../Shaders/Nodes/noise'
+  viewportDepthTexture,
+  viewportSharedTexture,
+  modelWorldMatrix,
+} = tsl as any
+type N = any
+
+/** Waves summed for the surface */
+export const WAVE_COUNT = 4
+const GRAVITY = 9.81
 
 export function createWaterUniforms() {
   return {
-    uTime: uniform(0),
-
-    uBigWavesElevation: uniform(0.380),
-    uBigWavesFrequency: uniform(new Vector2(0.326, 0.978)),
-    uBigWavesSpeed: uniform(1.0),
-
-    uDepthColor: uniform(new Color('#186691')),
-    uSurfaceColor: uniform(new Color('#9bd8ff')),
-    uColorOffset: uniform(0.380),
-    uColorMultiplier: uniform(0.761),
-
-    uSunDirection: uniform(new Vector3(0, 1, 0)),
-    uSunReflectionStrength: uniform(1.0),
+    time: uniform(0),
+    /** Per wave: direction x, direction z, amplitude (m), wavenumber (rad/m) */
+    waves: Array.from({ length: WAVE_COUNT }, () => uniform(new Vector4(1, 0, 0, 1))),
+    /** How sharp the crests are, 0 – 1 */
+    choppiness: uniform(0.6),
+    waveSpeed: uniform(1),
+    /** Small ripples on top, 0 – 1 */
+    ripples: uniform(0.4),
+    deepColor: uniform(new Color()),
+    shallowColor: uniform(new Color()),
+    /** Metres of water through which most of the light behind it is gone */
+    clarity: uniform(4),
+    /** How far the water bends what's seen through it */
+    refraction: uniform(0.03),
+    foamWidth: uniform(0.6),
+    foam: uniform(1),
   }
 }
 
 export type WaterUniforms = ReturnType<typeof createWaterUniforms>
 
 /**
- * The sea: two crossing sine waves with Perlin noise chop and ripples around the push points, colored by height and
- * lit by the sun (Blinn-Phong and Fresnel).
- * https://threejs-journey.com/lessons/raging-sea
+ * The sea's surface at world (x, z): how far it's lifted and pushed (Gerstner waves), and its normal from the same sum.
+ * Evaluated at the vertices for the shape, and again per pixel for the light, so it looks as fine-grained as the
+ * waves are whatever the mesh's resolution
  */
-export function createWaterMaterial(u: WaterUniforms, push: PushPoints): MeshBasicNodeMaterial {
-  const material = new MeshBasicNodeMaterial({
-    transparent: true,
-    fog: false,
-    stencilWrite: true,
-    stencilFunc: EqualStencilFunc,
-    stencilRef: 0,
-    stencilZPass: IncrementStencilOp,
-  })
+function gerstner(u: WaterUniforms, xz: N) {
+  const offset = vec3(0).toVar()
+  const nx = float(0).toVar()
+  const nz = float(0).toVar()
+  const ny = float(1).toVar()
+  for (const wave of u.waves) {
+    const dir = wave.xy
+    const amplitude = wave.z
+    const k = wave.w
+    const omega = sqrt(k.mul(GRAVITY)).mul(u.waveSpeed)
+    const theta = k.mul(dot(dir, xz)).sub(omega.mul(u.time))
+    // Steepness: sharper crests with choppiness, never looping over themselves
+    const q = clamp(u.choppiness.div(max(k.mul(amplitude).mul(WAVE_COUNT), 1e-4)), 0, 1)
+    const c = cos(theta)
+    const s = sin(theta)
+    offset.addAssign(vec3(dir.x.mul(q).mul(amplitude).mul(c), amplitude.mul(s), dir.y.mul(q).mul(amplitude).mul(c)))
+    const wa = k.mul(amplitude)
+    nx.subAssign(dir.x.mul(wa).mul(c))
+    nz.subAssign(dir.y.mul(wa).mul(c))
+    ny.subAssign(q.mul(wa).mul(s))
+  }
+  return {
+    offset,
+    normal: vec3(nx, ny, nz),
+  }
+}
 
-  const ripple = (worldPos: Node<'vec3'>) => {
-    const total = float(0).toVar()
-    push.forEach(worldPos, (influence, dist) => {
-      // Expanding ring ripple pattern
-      total.addAssign(sin(dist.mul(8).sub(u.uTime.mul(4))).mul(influence))
+/**
+ * The water: Gerstner waves (from the Wind while there is one), small ripples and rings around the push points on top.
+ * A physical surface: it reflects the scene's environment (the Sky's light of itself, when there is one) and the sun.
+ * Behind it, the scene shows through bent by the waves and tinted by how deep the water is there (from the scene's
+ * depth), fading to the deep colour; where it meets the ground or anything standing in it, foam
+ */
+export function createWaterMaterial(u: WaterUniforms, push: PushPoints, reversedDepth: boolean): MeshStandardNodeMaterial {
+  const material = new MeshStandardNodeMaterial({ transparent: true, metalness: 0, roughness: 0.04 })
+
+  // Where each vertex would be on a calm sea: the waves are sampled there
+  const base = modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz
+  const vBase = varying(base.xz)
+  material.positionNode = Fn(() => {
+    const { offset } = gerstner(u, base.xz)
+    return positionLocal.add(offset)
+  })()
+
+  const surfaceNormal = Fn(() => {
+    const xz = vBase
+    const normal = gerstner(u, xz).normal.toVar()
+    // Ripples: two layers of noise drifting apart, as a slope
+    const ripple = (scale: number, speed: number, dir: [number, number]) => {
+      const p = xz.mul(scale).add(vec2(...dir).mul(u.time.mul(speed)))
+      const e = 0.15
+      const h = valueNoise2D(p)
+      return vec2(valueNoise2D(p.add(vec2(e, 0))).sub(h), valueNoise2D(p.add(vec2(0, e))).sub(h)).div(e)
+    }
+    const slope = ripple(0.9, 0.35, [1, 0.4]).add(ripple(2.3, 0.6, [-0.5, 1])).mul(u.ripples.mul(0.12))
+    // Rings spreading from the push points
+    push.forEach(vec3(xz.x, 0, xz.y), (influence: N, dist: N, point: N) => {
+      const away = xz.sub(point.xz).div(max(dist, 0.001))
+      slope.addAssign(away.mul(cos(dist.mul(8).sub(u.time.mul(4)))).mul(influence).mul(0.35))
     })
-    return total
+    return normalize(vec3(normal.x.sub(slope.x), normal.y, normal.z.sub(slope.y)))
+  })().toVar()
+
+  material.normalNode = transformNormalToView(surfaceNormal)
+
+  /** How much water lies between the surface and the scene behind it, along the view, at screen point `at` */
+  const thicknessAt = (at: N) => {
+    const raw = viewportDepthTexture(at).x
+    const depth = reversedDepth
+      ? float(1).sub(raw)
+      : raw
+    const sceneZ = perspectiveDepthToViewZ(depth, cameraNear, cameraFar)
+    return positionView.z.sub(sceneZ)
   }
 
-  const elevation = Fn(() => {
-    const modelPosition = modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz.toVar()
+  const thickness = max(thicknessAt(screenUV), 0).toVar()
+  // Bent by the waves, unless what would be seen there is in front of the water
+  const bent = screenUV.add(surfaceNormal.xz.mul(u.refraction).mul(clamp(thickness, 0, 1))).toVar()
+  const seen = select(thicknessAt(bent).greaterThan(0), bent, screenUV)
+  const through = exp(thickness.negate().div(max(u.clarity, 0.01))).toVar()
 
-    const result = sin(modelPosition.x.mul(u.uBigWavesFrequency.x).add(u.uTime.mul(u.uBigWavesSpeed)))
-      .mul(sin(modelPosition.z.mul(u.uBigWavesFrequency.y).add(u.uTime.mul(u.uBigWavesSpeed))))
-      .mul(u.uBigWavesElevation)
-      .toVar()
+  // Foam where the water meets something, broken up by noise
+  const foamNoise = valueNoise2D(positionWorld.xz.mul(1.7).add(u.time.mul(0.3)))
+  const foam = float(1).sub(smoothstep(0, max(u.foamWidth, 0.01), thickness.add(foamNoise.mul(u.foamWidth).mul(0.6)))).mul(u.foam).toVar()
 
-    Loop({
-      start: 1,
-      end: 4,
-      type: 'float',
-      condition: '<=',
-    }, ({ i }: { i: Node<'float'> }) => {
-      const noise = perlinNoise3D(vec3(modelPosition.xz.mul(3).mul(i), u.uTime.mul(0.2)))
-      result.subAssign(abs(noise).mul(0.15).div(i))
-    })
-
-    // Player ripples
-    result.addAssign(ripple(modelPosition).mul(0.2))
-    return result
-  })()
-
-  // Computed once per vertex, read per pixel
-  const vElevation = varying(elevation)
-  const worldPosition = modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz.add(vec3(0, elevation, 0))
-  const vWorldPosition = varying(worldPosition)
-
-  // The elevation is in world space (y up), so it's lifted there and taken back into the mesh's space
-  material.positionNode = modelWorldMatrixInverse.mul(vec4(worldPosition, 1)).xyz
-
-  material.colorNode = Fn(() => {
-    const mixStrength = vElevation.add(u.uColorOffset).mul(u.uColorMultiplier)
-    const color = mix(u.uDepthColor, u.uSurfaceColor, mixStrength).toVar()
-
-    // Sun reflection, with the normal from the surface's slope on screen
-    const normal = normalize(cross(dFdx(vWorldPosition), dFdy(vWorldPosition)))
-    const viewDir = normalize(cameraPosition.sub(vWorldPosition))
-    const sunDir = normalize(u.uSunDirection)
-
-    // Specular highlight (Blinn-Phong)
-    const halfDir = normalize(sunDir.add(viewDir))
-    const spec = pow(max(dot(normal, halfDir), 0), 128)
-
-    // Fresnel: stronger reflections at grazing angles
-    const fresnel = pow(float(1).sub(max(dot(normal, viewDir), 0)), 3)
-
-    const sunColor = vec3(1.0, 0.95, 0.8)
-    color.addAssign(sunColor.mul(spec).mul(fresnel.mul(0.5).add(0.5)).mul(u.uSunReflectionStrength))
-
-    return vec4(color, 0.9)
-  })()
+  // The body of the water, lit as a surface: deep colour, white foam
+  material.colorNode = vec4(mix(u.deepColor, vec3(0.9), foam), 1)
+  // What shows through it: the scene behind, tinted the more water there is
+  material.backdropNode = viewportSharedTexture(seen).rgb.mul(mix(u.shallowColor, vec3(1), pow(through, 0.5)))
+  material.backdropAlphaNode = through.mul(float(1).sub(foam))
 
   return material
 }
