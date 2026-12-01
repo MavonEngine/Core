@@ -12,7 +12,7 @@ import { collectPushPoints, PushPoints } from '../../Shaders/Nodes/pushPoints'
 import { GroundSampler, groundSignature } from '../../Terrain/ground'
 import GameObject from '../../World/GameObject'
 import { skyState } from '../Sky/skyState'
-import { windFieldTexture } from '../Sky/windFieldNode'
+import { retainWindField } from '../Sky/windFieldNode'
 import { buildBladeChunk, CHUNK_SIZE, chunksPerSide } from './grassBlades'
 import { DensityMap, densityResolution, GRASS_DEFAULTS, grassPropsFrom } from './grassData'
 import { bladeGeometry, createGrassMaterial, createGrassUniforms } from './grassMaterial'
@@ -100,6 +100,7 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
   private groundCheck = 0
   private encoded?: string | null
   private onFrame = (delta: number) => this.frame(delta)
+  private releaseWind: () => void
 
   constructor(data: Pick<SceneObjectData, 'transform' | 'props'>) {
     const position = new Vector3(...data.transform.position)
@@ -121,6 +122,7 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
     this.group.name = 'Grass'
     Game.instance().scene.add(this.group)
     Game.instance().on('beforeRender', this.onFrame)
+    this.releaseWind = retainWindField()
 
     this.registerEditorHelper(position, 'Grass', {
       onMove: (delta) => {
@@ -237,8 +239,6 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
     u.time.value += delta
     // The wind, place by place, drawn around the camera once a frame for every grass layer. The grass eases into a Wind
     // coming or going rather than snapping to it
-    const game = Game.instance()
-    windFieldTexture().update(game.renderer.instance, game.renderer.frames, game.camera.worldPosition)
     u.windShare.value += ((skyState.wind ? 1 : 0) - u.windShare.value) * (1 - Math.exp(-delta / WIND_EASE))
     const world = Game.instance().world?.entities.items.values() ?? []
     this.pushPoints.set(collectPushPoints(world, this.extraPushPoints, MAX_PUSH_POINTS))
@@ -477,6 +477,7 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
 
   destroy(): void {
     Game.instance().off('beforeRender', this.onFrame)
+    this.releaseWind()
     this.dropChunks()
     this.group.removeFromParent()
     this.nearMaterial.dispose()

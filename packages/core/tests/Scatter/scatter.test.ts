@@ -73,6 +73,24 @@ describe('scatter data', () => {
     expect(loaded.groups[0].collider?.shape).toBe('box')
   })
 
+  it('saves a group\'s wind only when it sways', () => {
+    const props = layerWith([
+      [1, 0, 2],
+    ])
+    expect(serializeScatterProps(props).groups).toMatchObject([
+      { asset: props.groups[0].asset },
+    ])
+    expect((serializeScatterProps(props).groups as Record<string, unknown>[])[0]).not.toHaveProperty('wind')
+    props.groups[0].wind = 0.8
+    const loaded = scatterPropsFrom(JSON.parse(JSON.stringify(serializeScatterProps(props))))
+    expect(loaded.groups[0].wind).toBe(0.8)
+    expect(scatterPropsFrom({
+      groups: [
+        { asset: 'a', instances: [], wind: -2 },
+      ],
+    }).groups[0].wind).toBe(0)
+  })
+
   it('keeps a group with broken instances, without them', () => {
     const loaded = scatterPropsFrom({
       groups: [
@@ -122,6 +140,17 @@ describe('scatter brush', () => {
     expect(brush.entries[0].scale).toEqual({ min: 1, max: 2, mode: 'uniform' })
     expect(brush.entries[0].collision).toBe(true)
     expect(() => parseScatterBrush({ kind: 'other' })).toThrow()
+  })
+
+  it('parses an entry\'s wind, clamped, none by default', () => {
+    const brush = parseScatterBrush({
+      entries: [
+        { asset: 'tree', wind: 1.5 },
+        { asset: 'rock' },
+        { asset: 'reed', wind: 9 },
+      ],
+    })
+    expect(brush.entries.map(e => e.wind)).toEqual([1.5, 0, 3])
   })
 
   it('picks entries by weight', () => {

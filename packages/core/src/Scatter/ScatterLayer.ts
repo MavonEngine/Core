@@ -8,6 +8,7 @@ import type { ScatterGroup, ScatterInstance, ScatterLayerProps } from './scatter
 import { Box3, Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3 } from 'three'
 import { WithEditorHelper } from '../Editor/WithEditorHelper'
 import Game from '../Game'
+import { retainWindField } from '../Prefab/Sky/windFieldNode'
 import GameObject from '../World/GameObject'
 import {
   buildScatterColliders,
@@ -20,6 +21,7 @@ import {
   scatterPropsFrom,
   serializeScatterProps,
 } from './scatterData'
+import { swayingMaterial } from './scatterWind'
 
 interface Part {
   geometry: BufferGeometry
@@ -32,6 +34,9 @@ interface Part {
 interface Render {
   meshes: InstancedMesh[]
   capacity: number
+  /** The wind its materials were made for: 0 the model's own, else swaying copies (made here, freed with it) */
+  wind: number
+  ownMaterials: Material[]
 }
 
 /** Marks the meshes of scatter layers, so brushes don't paint onto the instances they painted */
@@ -54,6 +59,8 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
   /** What the groups encode to, kept until they change */
   private encoded?: Record<string, unknown>
   private pendingRefresh = new Set<string>()
+  /** Keeps the wind texture drawn while vegetation here sways */
+  private releaseWind?: () => void
 
   constructor(data: SceneObjectData) {
     super(undefined, new Vector3(...data.transform.position))
@@ -131,6 +138,7 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
         : undefined,
       castShadow: entry.castShadow,
       receiveShadow: entry.receiveShadow,
+      wind: entry.wind ?? 0,
     }
   }
 
@@ -167,6 +175,7 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
     const same = group.collision === next.collision
       && group.castShadow === next.castShadow
       && group.receiveShadow === next.receiveShadow
+      && group.wind === next.wind
       && JSON.stringify(group.collider) === JSON.stringify(next.collider)
     if (same)
       return false
@@ -363,9 +372,10 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
       : 0
     if (!group || !count) {
       if (render) {
-        render.meshes.forEach(mesh => this.disposeMesh(mesh))
+        this.disposeRender(render)
         this.renders.delete(asset)
       }
+      this.syncWind()
       return
     }
 
@@ -374,13 +384,39 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
       return
 
     let current = render
-    if (!current || current.capacity < count) {
-      current?.meshes.forEach(mesh => this.disposeMesh(mesh))
+    const wind = group.wind ?? 0
+    if (!current || current.capacity < count || current.wind !== wind) {
+      if (current)
+        this.disposeRender(current)
       const capacity = Math.max(16, 2 ** Math.ceil(Math.log2(count)))
+      const ownMaterials: Material[] = []
+      const bounds = this.boundsOf(asset)
+      // Vegetation: its parts in materials that bend in the wind
+      const materialOf = (part: Part): Material | Material[] => {
+        if (!wind || !bounds)
+          return part.material
+        const sway = (m: Material) => {
+          const copy = swayingMaterial(m, {
+            partMatrix: part.matrix,
+            bottom: bounds[0][1],
+            height: bounds[1][1] - bounds[0][1],
+            wind,
+          })
+          if (!copy)
+            return m
+          ownMaterials.push(copy)
+          return copy
+        }
+        return Array.isArray(part.material)
+          ? part.material.map(sway)
+          : sway(part.material)
+      }
       current = {
         capacity,
+        wind,
+        ownMaterials,
         meshes: parts.map((part) => {
-          const mesh = new InstancedMesh(part.geometry, part.material, capacity)
+          const mesh = new InstancedMesh(part.geometry, materialOf(part), capacity)
           mesh.userData[SCATTER_MESH_FLAG] = true
           mesh.userData.partMatrix = part.matrix
           mesh.frustumCulled = false
@@ -411,6 +447,27 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
       mesh.instanceMatrix.needsUpdate = true
       mesh.computeBoundingSphere()
       mesh.computeBoundingBox()
+    }
+    this.syncWind()
+  }
+
+  /** An asset's instanced meshes and the materials made for them gone */
+  private disposeRender(render: Render): void {
+    render.meshes.forEach(mesh => this.disposeMesh(mesh))
+    render.ownMaterials.forEach(material => material.dispose())
+  }
+
+  /** The wind texture kept drawn while any of the layer's groups sway */
+  private syncWind(): void {
+    const swaying = [
+      ...this.renders.values(),
+    ].some(render => render.wind > 0)
+    if (swaying && !this.releaseWind) {
+      this.releaseWind = retainWindField()
+    }
+    else if (!swaying && this.releaseWind) {
+      this.releaseWind()
+      this.releaseWind = undefined
     }
   }
 
@@ -467,8 +524,10 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
 
   destroy(): void {
     this.offAssets?.()
-    this.renders.forEach(render => render.meshes.forEach(mesh => this.disposeMesh(mesh)))
+    this.renders.forEach(render => this.disposeRender(render))
     this.renders.clear()
+    this.releaseWind?.()
+    this.releaseWind = undefined
     const world = Game.instance().physicsWorld
     if (world)
       removeColliders(world, this.colliders)

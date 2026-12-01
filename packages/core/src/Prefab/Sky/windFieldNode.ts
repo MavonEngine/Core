@@ -1,5 +1,6 @@
 import * as tsl from 'three/tsl'
 import { HalfFloatType, LinearFilter, RenderTarget, Vector2 } from 'three/webgpu'
+import Game from '../../Game'
 import { drawQuad, quadMaterial } from './quad'
 import { skyState } from './skyState'
 import { LATTICE_SHIFT, WIND_FIELD } from './windField'
@@ -168,4 +169,27 @@ export function windHeatmap(xz: N, time: N): N {
   const across = xz.x.mul(dir.y.negate()).add(xz.y.mul(dir.x))
   const streak = float(1).sub(clamp(sin(across.mul(1.3)).abs().mul(8), 0, 1)).mul(sin(along.mul(0.4).sub(time.mul(local.length().mul(0.4)))).max(0))
   return color.mul(float(0.8).add(streak.mul(0.6)))
+}
+
+let users = 0
+function drawEachFrame() {
+  const game = Game.instance()
+  windFieldTexture().update(game.renderer.instance, game.renderer.frames, game.camera.worldPosition)
+}
+
+/**
+ * Keep the wind texture drawn every frame while something reads it (grass, swaying vegetation, the Wind's debug view).
+ * Returns the release
+ */
+export function retainWindField(): () => void {
+  if (users++ === 0)
+    Game.instance().on('beforeRender', drawEachFrame)
+  let released = false
+  return () => {
+    if (released)
+      return
+    released = true
+    if (--users === 0)
+      Game.instance().off('beforeRender', drawEachFrame)
+  }
 }

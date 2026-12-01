@@ -32,6 +32,8 @@ export interface ScatterGroup {
   collider?: ScatterCollider
   castShadow: boolean
   receiveShadow: boolean
+  /** How much its instances bend in the wind, 0 not at all (see ScatterBrushEntry.wind) */
+  wind: number
   /** The instances, INSTANCE_STRIDE floats each */
   instances: number[]
 }
@@ -93,6 +95,9 @@ export function scatterPropsFrom(props: Record<string, unknown> = {}): ScatterLa
             collider: colliderFrom(g.collider),
             castShadow: g.castShadow !== false,
             receiveShadow: g.receiveShadow !== false,
+            wind: typeof g.wind === 'number' && Number.isFinite(g.wind)
+              ? Math.min(3, Math.max(0, g.wind))
+              : 0,
             instances,
           },
         ]
@@ -113,6 +118,9 @@ export function serializeScatterProps(props: ScatterLayerProps): Record<string, 
         : {}),
       castShadow: g.castShadow,
       receiveShadow: g.receiveShadow,
+      ...(g.wind
+        ? { wind: g.wind }
+        : {}),
       instances: encodeFloat32(Float32Array.from(g.instances)),
     })),
   }

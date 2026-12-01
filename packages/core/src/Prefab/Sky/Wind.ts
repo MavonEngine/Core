@@ -12,7 +12,7 @@ import GameObject from '../../World/GameObject'
 import { readProps, slider } from './props'
 import { skyState, WIND_DEFAULTS } from './skyState'
 import { skySystem } from './skySystem'
-import { windFieldTexture, windHeatmap } from './windFieldNode'
+import { retainWindField, windHeatmap } from './windFieldNode'
 
 export type WindProps = WindSettings
 
@@ -31,6 +31,7 @@ export default class Wind extends WithEditorHelper(GameObject) implements SkyPar
   private arrow?: ArrowHelper
   /** The heatmap of the wind field, while debugging: on the terrains (a surface effect) or on a plane */
   private debugView?: { onTerrain: boolean, stop(): void, plane?: Mesh }
+  private releaseWind?: () => void
   private debugTime = uniform(0)
   private debugCheck = 0
 
@@ -78,8 +79,11 @@ export default class Wind extends WithEditorHelper(GameObject) implements SkyPar
   setDebug(on: boolean): void {
     this.debugView?.stop()
     this.debugView = undefined
+    this.releaseWind?.()
+    this.releaseWind = undefined
     if (!on)
       return
+    this.releaseWind = retainWindField()
     const heat = windHeatmap(positionWorld.xz, this.debugTime)
     if (worldTerrains().length) {
       const stop = registerTerrainSurfaceEffect({
@@ -116,7 +120,6 @@ export default class Wind extends WithEditorHelper(GameObject) implements SkyPar
     const debug = this.debugView
     if (debug) {
       const game = Game.instance()
-      windFieldTexture().update(game.renderer.instance, game.renderer.frames, game.camera.worldPosition)
       this.debugTime.value += delta
       const camera = game.camera.worldPosition
       debug.plane?.position.set(camera.x, this.position.y, camera.z)

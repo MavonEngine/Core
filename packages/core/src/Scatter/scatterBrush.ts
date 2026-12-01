@@ -40,6 +40,11 @@ export interface ScatterBrushEntry {
   collider: { shape: ScatterColliderShape, fit: number }
   castShadow: boolean
   receiveShadow: boolean
+  /**
+   * How much it bends in the wind: 0 rigid (rocks), up to 1 for stiff trees, more for floppy plants. Vegetation: its
+   * painted instances sway with the wind field, more the higher up the model
+   */
+  wind: number
 }
 
 export interface ScatterBrush {
@@ -66,6 +71,7 @@ export function defaultBrushEntry(asset: string): ScatterBrushEntry {
     collider: { shape: 'box', fit: 0.9 },
     castShadow: true,
     receiveShadow: true,
+    wind: 0,
   }
 }
 
@@ -130,6 +136,7 @@ function entryFrom(value: unknown): ScatterBrushEntry | undefined {
     },
     castShadow: raw.castShadow !== false,
     receiveShadow: raw.receiveShadow !== false,
+    wind: num(raw.wind, d.wind, 0, 3),
   }
 }
 

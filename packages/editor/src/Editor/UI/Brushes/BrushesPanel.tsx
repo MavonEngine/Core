@@ -359,6 +359,7 @@ function EntryEditor({ entry, layerGraphs, readOnly, onChange, onRemove }: {
           <Check label="random yaw" checked={entry.randomYaw} onChange={v => set({ randomYaw: v })} />
           <Slider label="random pitch °" value={entry.randomPitch} min={0} max={90} step={1} onChange={v => set({ randomPitch: v })} />
           <Slider label="align to normal" value={entry.alignToNormal} min={0} max={1} step={0.05} onChange={v => set({ alignToNormal: v })} />
+          <Slider label="wind (vegetation)" value={entry.wind ?? 0} min={0} max={3} step={0.05} onChange={v => set({ wind: v })} />
           <RangeRow label="slope °" value={entry.slope} step={1} onChange={v => set({ slope: v })} />
           <RangeRow label="height (m)" value={entry.height} onChange={v => set({ height: v })} />
           <RangeRow label="z offset (m)" value={entry.zOffset} step={0.05} onChange={v => set({ zOffset: v })} />
