@@ -611,7 +611,7 @@ function GraphEditor({ initial, onSaved, onCopied }: { initial: GraphData, onSav
                 nodesConnectable={!readOnly}
                 edgesReconnectable={!readOnly}
                 deleteKeyCode={null}
-                colorMode="dark"
+                className="dark"
                 fitView
                 fitViewOptions={{ maxZoom: 1 }}
                 onPaneClick={() => setPalette(undefined)}
