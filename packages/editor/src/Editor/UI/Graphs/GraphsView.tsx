@@ -15,6 +15,7 @@ import { registerBuiltinNodes } from '@mavonengine/core/Graph/Nodes/builtin'
 import { isFunctionGraph, SubgraphError, subgraphType } from '@mavonengine/core/Graph/Nodes/subgraph'
 import { GRAPH_COMMENT, GRAPH_GROUP, GRAPH_NAME_RE, parseGraphName } from '@mavonengine/core/Graph/types'
 import { analyzeGraph } from '@mavonengine/core/Graph/validate'
+import { usesParticleNodes } from '@mavonengine/core/Particles/particleNodes'
 import { GRAPH_SAVE_PATH } from '@mavonengine/core/Plugins/types'
 import { Background, Controls, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow } from '@xyflow/react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -641,8 +642,8 @@ function GraphEditor({ initial, onSaved, onCopied }: { initial: GraphData, onSav
               </div>
             </div>
           )
-          // A logic graph: it runs by itself over the top half, the nodes under it
-          if (graph.kind === 'logic' && !isFunction) {
+          // A logic graph with particle nodes: it runs by itself over the top half, the nodes under it
+          if (graph.kind === 'logic' && !isFunction && usesParticleNodes(graph)) {
             return (
               <Group orientation="vertical" className={styles.split}>
                 <Panel id="preview" defaultSize="40%" minSize="15%">

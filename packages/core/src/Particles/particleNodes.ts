@@ -1,7 +1,7 @@
 import type { NodeDefinition, NodeEvalContext, NodeRunContext, PortSpec } from '../Graph/NodeRegistry'
-import type { GraphKind, GraphValue } from '../Graph/types'
+import type { GraphData, GraphKind, GraphValue } from '../Graph/types'
 import type { ParticleEffectObject, ParticleHost } from './ParticleEffectObject'
-import { registerNode } from '../Graph/NodeRegistry'
+import { getNode, registerNode } from '../Graph/NodeRegistry'
 import { asFloat, asVector } from '../Graph/Nodes/values'
 import { PARTICLES_FINISHED, sceneParticles } from './ParticleEffectObject'
 
@@ -12,6 +12,8 @@ import { PARTICLES_FINISHED, sceneParticles } from './ParticleEffectObject'
  */
 
 const LOGIC: GraphKind[] = ['logic']
+/** The nodes' category in the editor's node list */
+export const PARTICLES = 'Particles'
 const exec: PortSpec = { type: 'exec', label: '' }
 const run = { run: exec }
 const then = { then: exec }
@@ -35,7 +37,7 @@ function action(type: string, label: string, description: string, inputs: Record
   return {
     type: `particles.${type}`,
     label,
-    category: 'Particles',
+    category: PARTICLES,
     description: `${description}. Client only`,
     kinds: LOGIC,
     inputs: {
@@ -58,7 +60,7 @@ export const PARTICLE_NODES: NodeDefinition[] = [
   {
     type: 'particles.spawn',
     label: 'Spawn Effect',
-    category: 'Particles',
+    category: PARTICLES,
     description: 'Start a particle effect at a position, not part of the scene. Burst 0 plays it until Stop Effect or Remove Effect; more lets out that many particles once and removes it when they are gone. Client only',
     kinds: LOGIC,
     settings: {
@@ -103,7 +105,7 @@ export const PARTICLE_NODES: NodeDefinition[] = [
   {
     type: 'particles.state',
     label: 'Effect State',
-    category: 'Particles',
+    category: PARTICLES,
     description: 'Whether a particle effect is playing, and whether any of its particles are still out. Client only',
     kinds: LOGIC,
     inputs: { effect: effectInput },
@@ -119,7 +121,7 @@ export const PARTICLE_NODES: NodeDefinition[] = [
   {
     type: 'particles.onFinished',
     label: 'On Effect Finished',
-    category: 'Particles',
+    category: PARTICLES,
     description: 'When a stopped or bursting particle effect\'s last particle is gone: the one picked, or any with none picked. Client only',
     kinds: LOGIC,
     trigger: PARTICLES_FINISHED,
@@ -141,6 +143,11 @@ export const PARTICLE_NODES: NodeDefinition[] = [
     },
   },
 ]
+
+/** Whether a graph uses any node of the Particles category, the engine's or a plugin's */
+export function usesParticleNodes(graph: Pick<GraphData, 'nodes'>): boolean {
+  return graph.nodes.some(node => getNode(node.type)?.category === PARTICLES)
+}
 
 /** Registering again replaces them */
 export function registerParticleNodes() {

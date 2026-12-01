@@ -4,7 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GraphPreview, PREVIEW_SELF } from '../../src/Graph/Logic/GraphPreview'
 import { parseGraphData } from '../../src/Graph/types'
 import { ParticleEffectObject, sceneParticles } from '../../src/Particles/ParticleEffectObject'
-import { registerParticleNodes } from '../../src/Particles/particleNodes'
+import { registerParticleNodes, usesParticleNodes } from '../../src/Particles/particleNodes'
 import ParticleEffect from '../../src/Particles/System/ParticleEffect'
 import { registerParticle } from '../../src/Particles/System/ParticlePreviewRegistry'
 
@@ -174,6 +174,17 @@ describe('particle nodes in the scene', () => {
       object.update(0.1)
     expect(object.garbageCollect).toBe(true)
     expect(sceneParticles.find(object.id)).toBeUndefined()
+  })
+})
+
+describe('usesParticleNodes', () => {
+  it('finds a node of the Particles category', () => {
+    expect(usesParticleNodes(graph([
+      { id: 'start', type: 'event.start' },
+    ], []))).toBe(false)
+    expect(usesParticleNodes(graph([
+      { id: 'burst', type: 'particles.burst' },
+    ], []))).toBe(true)
   })
 })
 
