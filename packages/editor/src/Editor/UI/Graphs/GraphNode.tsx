@@ -5,6 +5,7 @@ import type { NodeProps } from '@xyflow/react'
 import type { FlowNode } from './graphModel'
 import { getNode } from '@mavonengine/core/Graph/NodeRegistry'
 import { GRAPH_COMMENT, GRAPH_GROUP } from '@mavonengine/core/Graph/types'
+import { getParticleNames } from '@mavonengine/core/Particles/System/ParticlePreviewRegistry'
 import { Handle, NodeResizer, Position } from '@xyflow/react'
 import { createContext, memo, useContext } from 'react'
 import { Color } from 'three'
@@ -270,6 +271,11 @@ function GraphNode({ id, data, selected }: NodeProps<FlowNode>) {
               return pick(SUBGRAPH_PORT_TYPES, false)
             if (key === 'id' && data.type === 'entity.byId')
               return pick(entities)
+            if (key === 'kind' && data.type === 'particles.spawn')
+              return pick(getParticleNames(), false)
+            // An event's filter: empty takes any
+            if (spec.type === 'entity')
+              return pick(entities, 'Any')
             return <ValueField type={spec.type} value={value(key, spec)} onChange={v => setValue(id, key, v)} />
           })()}
         </div>

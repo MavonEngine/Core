@@ -28,7 +28,15 @@ async function findParticleFiles(projectRoot) {
   const results = await Promise.all(
     searchRoots.map(cwd => glob('**/*.ts', {
       cwd,
-      ignore: ['**/node_modules/**', '**/*.d.ts'],
+      // Not tests: their fake effects aren't the project's
+      ignore: [
+        '**/node_modules/**',
+        '**/dist/**',
+        '**/*.d.ts',
+        '**/tests/**',
+        '**/*.test.ts',
+        '**/*.spec.ts',
+      ],
       absolute: true,
     })),
   )

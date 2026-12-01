@@ -363,3 +363,33 @@
     font-family: var(--font-mono);
     font-size: 11px;
 }
+
+.buttonGroup {
+    display: flex;
+    flex: 1;
+    gap: 4px;
+    min-width: 0;
+}
+
+.actionButton {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-md);
+    background-color: var(--bg);
+    color: var(--text);
+    font-size: 11px;
+}
+
+.actionButton:hover {
+    border-color: var(--accent);
+}
+
+.previewBox {
+    height: 160px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    overflow: hidden;
+}

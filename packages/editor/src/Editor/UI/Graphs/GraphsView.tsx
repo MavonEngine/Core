@@ -23,6 +23,7 @@ import { Color, Texture } from 'three'
 import { commentLayout, defaultLogicGraph, defaultMaterialGraph, defaultSubgraph, defaultValue, edgeId, fromFlow, graphKey, groupLayout, groupsFirst, newNodeId, PIN_COLORS, toFlow } from './graphModel'
 import GraphNode, { GraphContext } from './GraphNode'
 import styles from './Graphs.module.css'
+import LogicPreview from './LogicPreview'
 import MaterialPreview from './MaterialPreview'
 import '@xyflow/react/dist/style.css'
 
@@ -640,6 +641,20 @@ function GraphEditor({ initial, onSaved, onCopied }: { initial: GraphData, onSav
               </div>
             </div>
           )
+          // A logic graph: it runs by itself over the top half, the nodes under it
+          if (graph.kind === 'logic' && !isFunction) {
+            return (
+              <Group orientation="vertical" className={styles.split}>
+                <Panel id="preview" defaultSize="40%" minSize="15%">
+                  <LogicPreview graph={graph} version={key} broken={issues.length > 0} />
+                </Panel>
+                <Separator className={styles.splitHandle} />
+                <Panel id="nodes" minSize="20%">
+                  {canvas}
+                </Panel>
+              </Group>
+            )
+          }
           // A material: its preview over the top half, the nodes under it
           return graph.kind === 'material' && !isFunction
             ? (

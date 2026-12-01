@@ -6,6 +6,7 @@ import type { SVGResult } from 'three/examples/jsm/loaders/SVGLoader.js'
 import type { RawImage } from './TextureViewer'
 import EditorHelper from '@mavonengine/core/Editor/EditorHelper'
 import Game from '@mavonengine/core/Game'
+import { PARTICLE_EFFECT_TYPE } from '@mavonengine/core/Particles/ParticleEffectObject'
 import { getPreviewMap, spawnParticle } from '@mavonengine/core/Particles/System/ParticlePreviewRegistry'
 import { LIGHT_REGISTRY } from '@mavonengine/core/Prefab/Lights/index'
 import { getPrefabs, spawnPrefab } from '@mavonengine/core/Prefab/PrefabRegistry'
@@ -221,6 +222,15 @@ export default () => {
       const groundPlane = new Plane(new Vector3(0, 1, 0), 0)
       const dropPos = new Vector3()
       window.Game.rayCaster.ray.intersectPlane(groundPlane, dropPos)
+
+      // Part of the scene: saved with it, and logic graphs can drive it
+      if (window.Game.activeScene) {
+        if (placeInScene(PARTICLE_EFFECT_TYPE, dropPos, { effect: particleName })) {
+          window.Game.editor?.trigger('assetDropped')
+          window.Game.logger?.info(`Placed ${particleName} particle effect at ${dropPos.toArray()}`)
+        }
+        return
+      }
 
       const effect = spawnParticle(particleName, dropPos)
       if (effect) {

@@ -1,7 +1,6 @@
 import type { Vector3 } from 'three'
 import type { EmitterPreviewConfig } from './Emitter'
 import type ParticleEffect from './ParticleEffect'
-import Logger from '../../Utils/Logger'
 
 export interface ParticleRegistryEntry {
   preview: EmitterPreviewConfig
@@ -9,22 +8,28 @@ export interface ParticleRegistryEntry {
 }
 
 const registry: Record<string, ParticleRegistryEntry> = {}
-// eslint-disable-next-line node/prefer-global/process
-const logger = new Logger(process.env.NODE_ENV === 'production'
-  ? 'error'
-  : 'debug')
-
+/** Register an effect by name. Effects register as their modules load, so this must not need the game yet */
 export function registerParticle(name: string, entry: ParticleRegistryEntry) {
   registry[name] = entry
-  logger.info(`Particle registered: ${name}`)
 }
 
 export function getPreviewMap(): Record<string, EmitterPreviewConfig> {
   return Object.fromEntries(Object.entries(registry).map(([k, v]) => [k, v.preview]))
 }
 
+/** The names of the registered particle effects */
+export function getParticleNames(): string[] {
+  return Object.keys(registry)
+}
+
+/** A new effect of a registered kind at `position`, nothing else done with it. Null for a name that isn't one */
+export function createParticleEffect(name: string, position: Vector3): ParticleEffect | null {
+  return registry[name]?.spawn(position) ?? null
+}
+
+/** A new effect with an editor helper of its own, not part of the scene. Place a `ParticleEffect` scene object to save it */
 export function spawnParticle(name: string, position: Vector3): ParticleEffect | null {
-  const effect = registry[name]?.spawn(position) ?? null
+  const effect = createParticleEffect(name, position)
   if (effect) {
     effect.persistent = true
     effect.registerEditorHelper(position, name, effect)

@@ -45,6 +45,11 @@ export interface NodeEvalContext {
   entity?(id: string): GraphEntity | undefined
   /** The graph's variables, in a logic graph */
   variables?: Map<string, GraphValue>
+  /**
+   * What the side running a logic graph offers its nodes, by name (e.g. `particles`). Unset in the scene, where nodes
+   * use the game's own; a preview sets its own so the graph acts on the preview's world instead
+   */
+  services?: Record<string, unknown>
 }
 
 /** What a `run` implementation (a step of a logic graph) gets besides its inputs */

@@ -2,6 +2,7 @@ import type { Group, Light, LightShadow } from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { LogicGraphProps, LogicGraphSide } from '../Graph/Logic/logicGraphObject'
 import type { GraphValue } from '../Graph/types'
+import type { ParticleEffectProps } from '../Particles/ParticleEffectObject'
 import type { LightPrimitive } from '../Prefab/Lights/index'
 import type { Primitive } from '../Prefab/Primitives/index'
 import type GameScene from './GameScene'
@@ -12,6 +13,9 @@ import { WithEditorHelper } from '../Editor/WithEditorHelper'
 import Game from '../Game'
 import { LOGIC_GRAPH_TYPE, LogicGraphObject, runsOn } from '../Graph/Logic/logicGraphObject'
 import { materialGraphs } from '../Graph/Material/MaterialGraphs'
+import { PARTICLE_EFFECT_TYPE, ParticleEffectObject } from '../Particles/ParticleEffectObject'
+import { registerParticleNodes } from '../Particles/particleNodes'
+import { getParticleNames } from '../Particles/System/ParticlePreviewRegistry'
 import { LIGHT_REGISTRY } from '../Prefab/Lights/index'
 import { getPrefab, spawnPrefab } from '../Prefab/PrefabRegistry'
 import { PRIMITIVE_REGISTRY } from '../Prefab/Primitives/index'
@@ -24,6 +28,9 @@ import { TERRAIN_TYPE } from '../Terrain/terrainData'
 import GameObject from '../World/GameObject'
 import { primitiveOptionsFromProps, primitiveType } from './primitiveSceneObjects'
 import { registerSceneObject, registerSceneObjectResolver } from './SceneObjectRegistry'
+// The effects that come with the engine register themselves
+import '../Particles/Effects/Rain'
+import '../Particles/Effects/Smoke'
 
 /**
  * The client side of the scene object types that come with the engine. None of them exist on the server,
@@ -38,6 +45,8 @@ import { registerSceneObject, registerSceneObjectResolver } from './SceneObjectR
  * - `Model` props: resource (name of a loaded gltfModel), castShadow, receiveShadow
  * - `prefab:<key>` any prefab of the prefab registry, by its key. The sky's (`prefab:Sun`, `prefab:Sky`, `prefab:Atmosphere`,
  *   `prefab:Wind`, `prefab:Clouds`) save their settings as props, see Prefab/Sky/skySystem
+ * - `ParticleEffect` props: effect (a registered particle effect's name, e.g. `Smoke`), playing (false waits for a
+ *   graph or code to play it), wind (false: a Wind in the scene doesn't move it). See Particles/ParticleEffectObject; logic graphs drive it with the Particles nodes
  * - `LogicGraph` props: graph, side ('client' | 'server' | 'both'), target, parameters. Runs a logic graph, see
  *   Graph/Logic/logicGraphObject (which the server registers too)
  * - `Terrain` props: see TerrainProps. A heightmap with painted material layers; the server builds its heightfield
@@ -282,6 +291,96 @@ class ClientLogicGraph extends WithEditorHelper(LogicGraphObject) {
   }
 }
 
+/**
+ * A particle effect in the scene, with an editor helper to select, move, set up and try it by
+ */
+class ClientParticleEffect extends ParticleEffectObject {
+  /** Where the helper was last put: when the group is elsewhere, something else (a graph) moved it */
+  private readonly synced = new Vector3()
+
+  constructor(data: SceneObjectData, scene: GameScene | undefined) {
+    super(data.id, data.props as ParticleEffectProps | undefined, new Vector3(...data.transform.position))
+    this.synced.copy(this.instance.position)
+
+    const setProp = (changes: Partial<ParticleEffectProps>) => scene?.setProps(this.id, {
+      ...this.props,
+      ...changes,
+    })
+    this.registerEditorHelper(this.instance.position.clone(), `Particles: ${this.props.effect || 'none'}`, {
+      onMove: () => {
+        if (!this.editorHelper)
+          return
+        this.instance.position.copy(this.editorHelper.mesh.position)
+        this.synced.copy(this.instance.position)
+      },
+      properties: [
+        {
+          type: 'particlePreview',
+          label: 'preview',
+          getValue: () => this.props.effect ?? '',
+        },
+        {
+          type: 'select',
+          label: 'effect',
+          options: () => [
+            { value: '', label: 'None' },
+            ...getParticleNames().map(name => ({ value: name, label: name })),
+          ],
+          getValue: () => this.props.effect ?? '',
+          setValue: v => setProp({ effect: v || undefined }),
+        },
+        {
+          type: 'checkbox',
+          label: 'plays on start',
+          getValue: () => this.props.playing !== false,
+          setValue: v => setProp({
+            playing: v
+              ? undefined
+              : false,
+          }),
+        },
+        {
+          type: 'checkbox',
+          label: 'wind',
+          getValue: () => this.wind,
+          setValue: v => setProp({
+            wind: v
+              ? undefined
+              : false,
+          }),
+        },
+        {
+          type: 'buttons',
+          label: 'try',
+          buttons: [
+            {
+              label: 'Play',
+              onClick: () => this.play(),
+            },
+            {
+              label: 'Stop',
+              onClick: () => this.stop(),
+            },
+            {
+              label: 'Burst',
+              onClick: () => this.burst(10),
+            },
+          ],
+        },
+      ],
+    })
+  }
+
+  update(delta: number): void {
+    super.update(delta)
+    // The helper follows the group when a graph moves it
+    if (this.editorHelper && !this.instance.position.equals(this.synced)) {
+      this.editorHelper.mesh.position.copy(this.instance.position)
+      this.synced.copy(this.instance.position)
+    }
+  }
+}
+
 let registered = false
 
 export function registerBuiltinSceneObjects() {
@@ -340,6 +439,15 @@ export function registerBuiltinSceneObjects() {
     client: (data, { scene }) => new ClientLogicGraph(data, scene),
     serialize: object => ({ ...object.props }),
   })
+
+  registerSceneObject<ClientParticleEffect>({
+    type: PARTICLE_EFFECT_TYPE,
+    label: 'Particle Effect',
+    client: (data, { scene }) => new ClientParticleEffect(data, scene),
+    serialize: object => ({ ...object.props }),
+    transformTarget: object => object.instance,
+  })
+  registerParticleNodes()
 
   registerSceneObject<Terrain>({
     type: TERRAIN_TYPE,

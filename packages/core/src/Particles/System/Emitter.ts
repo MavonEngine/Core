@@ -1,10 +1,14 @@
-import type { Vector3 } from 'three'
 import type { Node, PointsNodeMaterial } from 'three/webgpu'
 import type Particle from './Particle'
+import { Quaternion, Vector3 } from 'three'
 import { instancedBufferAttribute } from 'three/tsl'
 import { BufferGeometry, InstancedBufferAttribute, Sprite } from 'three/webgpu'
 import Game from '../../Game'
+import { skyState } from '../../Prefab/Sky/skyState'
 import GameObject from '../../World/GameObject'
+
+const _at = new Vector3()
+const _turn = new Quaternion()
 
 export interface EmitterPreviewConfig {
   cameraPosition: [number, number, number]
@@ -30,6 +34,21 @@ export default abstract class Emitter extends GameObject {
    * Mark for garbage collection
    */
   garbageCollect = false
+
+  /**
+   * Whether it lets out new particles. Stopped, the ones already out keep going until they decay. An emitter whose
+   * particles don't decay (like Rain's) fades out instead
+   */
+  emitting = true
+
+  /**
+   * How much a Wind in the scene carries its particles: 1 with the air, 0 not at all. Read it in `update()` through
+   * `windVelocity()`, which is zero without a Wind
+   */
+  windInfluence = 1
+
+  /** Whether the wind moves it at all: a switch for whoever uses the effect, beside the effect's own `windInfluence` */
+  windEnabled = true
 
   material: PointsNodeMaterial
   /** Holds the particle attributes as `position`, `aScale` and `aAlpha` */
@@ -85,12 +104,43 @@ export default abstract class Emitter extends GameObject {
   }
 
   /**
-   * Remove everything from the scene
+   * The air's velocity at the emitter (m/s, see skyState.windAt) times `windInfluence`, turned into the emitter's own
+   * space like its particles' positions. Zero without a Wind in the scene
+   */
+  windVelocity(out = new Vector3()): Vector3 {
+    if (!this.windEnabled || !this.windInfluence || !skyState.wind)
+      return out.set(0, 0, 0)
+    this.mesh.getWorldPosition(_at)
+    skyState.windAt(_at.x, _at.z, out).multiplyScalar(this.windInfluence)
+    return out.applyQuaternion(this.mesh.getWorldQuaternion(_turn).invert())
+  }
+
+  /** Whether any of its particles are still out */
+  get alive(): boolean {
+    return this.particles.some(particle => particle.age < particle.decay)
+  }
+
+  /** Let out up to `count` particles at once, emitting or not. Does nothing for an emitter that can't */
+  burst(_count: number): void {}
+
+  /** Take the particles that are out away at once */
+  clear(): void {
+    for (const particle of this.particles)
+      particle.age = particle.decay
+    this.alphas.fill(0)
+    this.geometry.attributes.aAlpha.needsUpdate = true
+  }
+
+  /**
+   * Remove everything from the scene. Only the first call does anything
    */
   destroy() {
+    if (this.garbageCollect && !this.mesh.parent)
+      return
     super.destroy()
 
-    Game.instance().scene.remove(this.mesh)
+    // Wherever it was put: the game's scene, an effect's group or a preview's scene
+    this.mesh.removeFromParent()
     this.geometry.dispose()
     this.material.dispose()
   }
@@ -98,9 +148,10 @@ export default abstract class Emitter extends GameObject {
   update(_delta: number): void {
     // Mark attribute as needing update
     this.geometry.attributes.aScale.needsUpdate = true
+    this.geometry.attributes.aAlpha.needsUpdate = true
     this.geometry.attributes.position.needsUpdate = true
 
-    if (!this.continoues && !this.particles.some(particle => particle.age < particle.decay)) {
+    if (!this.continoues && !this.alive) {
       this.destroy()
     }
   }

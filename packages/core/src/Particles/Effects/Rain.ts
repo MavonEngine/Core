@@ -1,9 +1,12 @@
 import { float, mod, uniform, vec3, vec4 } from 'three/tsl'
-import { PointsNodeMaterial } from 'three/webgpu'
+import { PointsNodeMaterial, Vector3 } from 'three/webgpu'
 import Game from '../../Game'
 import Emitter from '../System/Emitter'
 import ParticleEffect from '../System/ParticleEffect'
 import { registerParticle } from '../System/ParticlePreviewRegistry'
+
+/** How fast the drops fall (m/s) */
+const FALL_SPEED = 7
 
 export class RainEmitter extends Emitter {
   static preview = {
@@ -14,6 +17,10 @@ export class RainEmitter extends Emitter {
 
   readonly uniforms = {
     uTime: uniform(0),
+    /** 1 raining, 0 gone: the drops don't decay, so stopping fades them out */
+    uFade: uniform(1),
+    /** The wind (m/s) in the emitter's space, see windVelocity() */
+    uWind: uniform(new Vector3()),
   }
 
   constructor() {
@@ -33,14 +40,31 @@ export class RainEmitter extends Emitter {
 
     // Falling, and back to the top once below the 20 unit box
     const start = this.positionNode
-    const y = mod(start.y.sub(this.uniforms.uTime.mul(7)).add(20), 20).sub(10)
-    this.material.positionNode = vec3(start.x, y, start.z)
+    const y = mod(start.y.sub(this.uniforms.uTime.mul(FALL_SPEED)).add(20), 20).sub(10)
+    // Blown sideways by the wind for as long as it has been falling: slanted rain
+    const falling = float(10).sub(y).div(FALL_SPEED)
+    const blown = this.uniforms.uWind.mul(falling)
+    this.material.positionNode = vec3(start.x.add(blown.x), y, start.z.add(blown.z))
     this.material.sizeNode = float(2)
-    this.material.colorNode = vec4(1, 1, 1, 0.8)
+    this.material.colorNode = vec4(1, 1, 1, this.uniforms.uFade.mul(0.8))
+  }
+
+  get alive(): boolean {
+    return this.uniforms.uFade.value > 0
+  }
+
+  clear(): void {
+    this.uniforms.uFade.value = 0
   }
 
   update(delta: number): void {
     this.uniforms.uTime.value += delta
+    this.windVelocity(this.uniforms.uWind.value)
+    // In or out over a second
+    const fade = this.uniforms.uFade.value + (this.emitting
+      ? delta
+      : -delta)
+    this.uniforms.uFade.value = Math.min(1, Math.max(0, fade))
   }
 }
 
