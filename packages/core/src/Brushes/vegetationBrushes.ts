@@ -44,7 +44,8 @@ interface Touched {
 
 /** A stroke painting (or erasing) the picked kind of vegetation, undone by putting back the layers' density */
 function vegetationStroke(firstHit: BrushHit, context: BrushContext, erase: boolean): BrushStroke | undefined {
-  const kind = getVegetation(String(context.options.kind ?? '') || undefined)
+  // The one picked, or the first there is when it's gone
+  const kind = getVegetation(String(context.options.kind ?? '') || undefined) ?? getVegetation()
   if (!kind) {
     context.logger?.warn('There is no vegetation to paint: add a vegetation prefab such as Grass')
     return undefined
@@ -130,7 +131,7 @@ export function vegetationBrushes(): BrushDefinition[] {
       label: 'Paint',
       group: 'Vegetation',
       icon: ICONS.paint,
-      description: 'Paint vegetation (grass) where you drag: thicker the longer you paint. Shift thins it out',
+      description: 'Paint vegetation (grass, models marked as vegetation) where you drag: thicker the longer you paint. Shift thins it out',
       target: 'surface',
       color: VEGETATION,
       options: [

@@ -77,7 +77,7 @@ export function densityResolution(size: number, cellSize: number): number {
   return Math.min(2048, Math.max(2, Math.round(size / cellSize)))
 }
 
-/** How thick the grass grows across the layer's square, `resolution` cells per side */
+/** How thick vegetation (grass, foliage) grows across a layer's square, `resolution` cells per side */
 export class DensityMap {
   readonly data: Uint8Array
 
@@ -88,7 +88,7 @@ export class DensityMap {
   }
 
   /** From the props, or empty when they have none (or a broken one) */
-  static fromProps(props: GrassProps): DensityMap {
+  static fromProps(props: Pick<GrassProps, 'size' | 'cellSize' | 'density'>): DensityMap {
     const resolution = densityResolution(props.size, props.cellSize)
     let data: Uint8Array | undefined
     if (props.density) {

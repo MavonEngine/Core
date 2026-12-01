@@ -131,6 +131,11 @@
     min-height: 28px;
 }
 
+.row > .select {
+    flex: 1;
+    min-width: 0;
+}
+
 .label {
     width: 88px;
     flex-shrink: 0;
@@ -349,6 +354,8 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    /* A fieldset is as wide as its content otherwise, past the panel's edge */
+    min-width: 0;
     margin: 0;
     padding: 8px;
     border: none;
@@ -372,4 +379,19 @@
     margin: 0;
     color: var(--danger);
     font-size: 11px;
+}
+
+.dropZone {
+    padding: 10px 8px;
+    border: 1px dashed var(--line-control);
+    border-radius: var(--r-lg);
+    color: var(--text-muted);
+    font-size: 11px;
+    text-align: center;
+}
+
+.dropZoneActive {
+    border-color: #6fdcae;
+    color: var(--text);
+    background: var(--hover);
 }

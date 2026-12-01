@@ -6,6 +6,7 @@ import type Terrain from '../Terrain/Terrain'
 import type { GridRegion } from '../Terrain/terrainData'
 import type { BrushContext, BrushDefinition, BrushHit, BrushStroke } from './BrushRegistry'
 import { Vector3 } from 'three'
+import { subscribeVegetation } from '../Prefab/vegetation'
 import { pickEntry, placeInstance, targetCount } from '../Scatter/scatterBrush'
 import { restoreHeights, sculpt, snapshotHeights, unionRegion } from '../Terrain/sculpt'
 import { Heightmap } from '../Terrain/terrainData'
@@ -374,4 +375,6 @@ export function registerBuiltinBrushes(): void {
     ...vegetationBrushes(),
   ])
     registerBrush(brush)
+  // Their list of vegetation follows the kinds there are, e.g. models marked as vegetation
+  subscribeVegetation(() => vegetationBrushes().forEach(registerBrush))
 }

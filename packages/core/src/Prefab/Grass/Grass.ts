@@ -3,6 +3,7 @@ import type { MeshLambertNodeMaterial } from 'three/webgpu'
 import type { PropertyField } from '../../Editor/EditorHelper'
 import type { SceneObjectData } from '../../Scene/types'
 import type { VegetationLayer } from '../vegetation'
+import type { WaterSurface } from '../waterSurfaces'
 import type { BladeChunk } from './grassBlades'
 import type { GrassProps } from './grassData'
 import { Box3, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, Sphere, Vector3 } from 'three'
@@ -13,6 +14,7 @@ import { GroundSampler, groundSignature } from '../../Terrain/ground'
 import GameObject from '../../World/GameObject'
 import { skyState } from '../Sky/skyState'
 import { retainWindField } from '../Sky/windFieldNode'
+import { worldWaters } from '../waterSurfaces'
 import { buildBladeChunk, CHUNK_SIZE, chunksPerSide } from './grassBlades'
 import { DensityMap, densityResolution, GRASS_DEFAULTS, grassPropsFrom } from './grassData'
 import { bladeGeometry, createGrassMaterial, createGrassUniforms } from './grassMaterial'
@@ -21,36 +23,6 @@ const MAX_PUSH_POINTS = 32
 /** Seconds the grass takes to feel (about two thirds of the way) a Wind coming or going */
 const WIND_EASE = 1.5
 
-/** A water surface, as grass sees it */
-interface WaterSurface {
-  surfaceAt(x: number, z: number): number | undefined
-  /** Changes when the water moves or changes size */
-  signature: string
-}
-
-/** What Water has that grass reads, by duck type, so grass only knows of water that's there */
-interface WaterLike {
-  surfaceAt?(x: number, z: number): number | undefined
-  position?: Vector3
-  props?: { shape?: unknown, followCamera?: boolean }
-  garbageCollect?: boolean
-}
-
-/** The water surfaces in the world */
-function worldWaters(): WaterSurface[] {
-  const out: WaterSurface[] = []
-  for (const object of Game.instance().world?.entities.items.values() ?? []) {
-    const water = object as WaterLike
-    if (typeof water.surfaceAt === 'function' && !water.garbageCollect) {
-      const p = water.props
-      out.push({
-        surfaceAt: water.surfaceAt.bind(object),
-        signature: `${water.position?.toArray().join(',')}:${JSON.stringify(p?.shape)}:${p?.followCamera}`,
-      })
-    }
-  }
-  return out
-}
 /** Chunks built per frame at most, so walking into a field doesn't stall a frame */
 const BUILDS_PER_FRAME = 4
 /** Share of the blades the far chunks draw */

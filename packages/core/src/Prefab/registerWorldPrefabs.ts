@@ -3,6 +3,8 @@ import type GameScene from '../Scene/GameScene'
 import type { VegetationLayer } from './vegetation'
 import { Vector3 } from 'three'
 import { registerSceneObject } from '../Scene/SceneObjectRegistry'
+import Foliage from './Foliage/Foliage'
+import { FOLIAGE_TYPE } from './Foliage/foliageData'
 import Grass from './Grass/Grass'
 import { GRASS_DEFAULTS, GRASS_TYPE } from './Grass/grassData'
 import { registerPrefab } from './PrefabRegistry'
@@ -45,8 +47,9 @@ function createGrassLayer(scene: GameScene, hit: BrushHit): VegetationLayer | un
 }
 
 /**
- * The world's prefabs besides the sky's: Grass (vegetation, painted with the Vegetation brushes) and Water. Each a scene
- * object type that saves its settings, and a prefab in the editor's asset list
+ * The world's prefabs besides the sky's: Grass (vegetation, painted with the Vegetation brushes) and Water, each a
+ * scene object type that saves its settings and a prefab in the editor's asset list. And Foliage, the layers models
+ * marked as vegetation grow in
  */
 export function registerWorldPrefabs(): void {
   registerPrefab({
@@ -73,6 +76,13 @@ export function registerWorldPrefabs(): void {
     name: 'Grass',
     layers: grassLayers,
     create: createGrassLayer,
+  })
+  // Models marked as vegetation grow in these: made by the Vegetation brushes, not from the asset list
+  registerSceneObject<Foliage>({
+    type: FOLIAGE_TYPE,
+    label: 'Foliage',
+    client: data => new Foliage(data),
+    serialize: foliage => foliage.sceneProps(),
   })
 
   registerPrefab({

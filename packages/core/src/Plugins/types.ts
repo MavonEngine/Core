@@ -509,3 +509,9 @@ export const GRAPHS_LIST_PATH = '/__mavonengine/graphs'
  * saves one, POST { name, delete: true } removes it
  */
 export const BRUSHES_PATH = '/__mavonengine/brushes'
+
+/**
+ * Dev server endpoint for the project's vegetation groups (`vegetation/<name>.vegetation.json`): GET → { groups },
+ * POST { name, group } saves one, POST { name, delete: true } removes it
+ */
+export const VEGETATION_PATH = '/__mavonengine/vegetation'

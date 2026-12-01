@@ -32,10 +32,23 @@ export interface VegetationKind {
 }
 
 const kinds = new Map<string, VegetationKind>()
+const listeners = new Set<() => void>()
 
-/** Make a kind of vegetation paintable. Its prefab should have `category: 'vegetation'` */
+/** Make a kind of vegetation paintable, e.g. a prefab with `category: 'vegetation'`. Again: replaces it */
 export function registerVegetation(kind: VegetationKind): void {
   kinds.set(kind.name, kind)
+  listeners.forEach(listener => listener())
+}
+
+export function unregisterVegetation(name: string): void {
+  if (kinds.delete(name))
+    listeners.forEach(listener => listener())
+}
+
+/** Called when kinds come or go. Returns the unsubscribe */
+export function subscribeVegetation(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
 }
 
 export function getVegetation(name?: string): VegetationKind | undefined {
