@@ -12,13 +12,14 @@ type N = any
  * How wet the ground at world `p` is from a water's waves, 0 – 1: soaked up to the water's wet line (as high as its
  * waves have reached lately, see Water's `wetLine`: up at once when they grow, down slowly when they calm), a little
  * higher or lower along the shore, fading just above it. So the wet band stays dark while the waves come and go over
- * it. Only near the waterline and inside the water's outline
+ * it, and everything under the water is wet too. Only inside the water's outline
  */
 export function shoreWetness(u: WaterUniforms, p: N): TslNode {
   return Fn(() => {
     const wet = float(0).toVar()
     const above = p.y.sub(u.level).toVar()
-    If(above.greaterThan(-0.5).and(above.lessThan(u.wetLine.mul(2).add(0.6))).and(insideOutline(u, p.xz)), () => {
+    // All the way down: ground under the water is wet too (a lower limit left a line on the lake bed)
+    If(above.lessThan(u.wetLine.mul(2).add(0.6)).and(insideOutline(u, p.xz)), () => {
       // Not ruler-straight: higher where the shore catches more of the waves, lower where less
       const line = u.wetLine.mul(valueNoise2D(p.xz.mul(0.35)).mul(0.5).add(0.75)).add(0.03)
       wet.assign(float(1).sub(smoothstep(line, line.add(0.18), above)))
