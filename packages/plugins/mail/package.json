@@ -1,7 +1,7 @@
 {
   "name": "@mavonengine/mail",
   "type": "module",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "MavonEngine plugin: send mail from the game server, queued and retried, through a transport plugin such as @mavonengine/smtp",
   "license": "MIT",
   "repository": {
@@ -62,11 +62,11 @@
     "@geckos.io/server": "^3.1.0",
     "@mavonengine/core": "*",
     "@types/express": "^5.0.6",
-    "@types/node": "^24.0.0",
+    "@types/node": "^22.20.7",
     "maildev": "^3.0.0",
     "tsup": "^9.0.0",
     "typescript": "7.0.2",
-    "vitest": "^5.1.1",
+    "vitest": "^5.1.2",
     "winston": "^3.19.0"
   }
 }

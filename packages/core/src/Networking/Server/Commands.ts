@@ -4,6 +4,8 @@ export enum ServerCommand {
   SV_PONG = 'sv_pong',
   SV_STATE = 'sv_state',
   SV_REMOVE_ENTITY = 'sv_remove_entity',
+  /** Dev only: the state sync (a `SyncSnapshot`) for the editor's sync overlay, sent when it changed. See CL_SYNC_WATCH */
+  SV_SYNC = 'sv_sync',
 }
 export enum ClientCommand {
   CL_PING = 'cl_ping',
@@ -12,6 +14,11 @@ export enum ClientCommand {
    * so the editor shows the live game without being a player.
    */
   CL_EDITOR = 'cl_editor',
+  /**
+   * Dev only: `{ watch: true }` to be sent the state sync (SV_SYNC) now and whenever it changes, `{ watch: false }` to
+   * stop. What the editor's sync overlay and Network panel show, without asking GET /api/game/dev/net/sync over and over
+   */
+  CL_SYNC_WATCH = 'cl_sync_watch',
 }
 
 export type Command = ClientCommand | ServerCommand

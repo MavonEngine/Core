@@ -2,7 +2,18 @@ import type RAPIER from '@dimforge/rapier3d-compat'
 import type { Scene } from 'three'
 import { BufferAttribute, BufferGeometry, LineBasicMaterial, LineSegments } from 'three'
 import Game from '../Game'
+import { particleContactLines } from '../Particles/System/particleContacts'
 
+function join(a: Float32Array, b: Float32Array): Float32Array {
+  if (!b.length)
+    return a
+  const out = new Float32Array(a.length + b.length)
+  out.set(a)
+  out.set(b, a.length)
+  return out
+}
+
+/** Draws the physics world's colliders, and where particles hit them (see particleContacts) */
 export class RapierDebugRenderer {
   mesh
   world
@@ -46,8 +57,10 @@ export class RapierDebugRenderer {
   update() {
     if (this.enabled) {
       const { vertices, colors } = this.world.debugRender()
-      this.mesh.geometry.setAttribute('position', new BufferAttribute(vertices, 3))
-      this.mesh.geometry.setAttribute('color', new BufferAttribute(colors, 4))
+      // And where particles hit the colliders: they aren't in the world themselves
+      const hits = particleContactLines()
+      this.mesh.geometry.setAttribute('position', new BufferAttribute(join(vertices, hits.vertices), 3))
+      this.mesh.geometry.setAttribute('color', new BufferAttribute(join(colors, hits.colors), 4))
       this.mesh.visible = true
 
       this.stats.bodies = 0

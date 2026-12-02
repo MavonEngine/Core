@@ -1,60 +1,64 @@
 .statusBar {
-    height: 22px;
-    min-height: 22px;
-    background-color: var(--bg-statusbar);
+    height: 28px;
+    min-height: 28px;
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 0 var(--spacing-md);
-    font-size: var(--font-size-xs);
-    color: var(--text-bright);
-}
-
-.section {
-    display: flex;
-    gap: var(--spacing-xl);
-    align-items: center;
-}
-
-.stat {
-    display: flex;
-    gap: var(--spacing-sm);
+    gap: 18px;
+    padding: 0 14px;
+    border-top: 1px solid var(--line);
+    background-color: var(--bg-chrome);
     font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-3);
+    white-space: nowrap;
+    overflow: hidden;
 }
 
-.statLabel {
-    opacity: 0.7;
-    font-family: var(--font-mono);
+.scene {
+    color: var(--accent-text);
+}
+
+.value {
+    color: var(--text);
+}
+
+.fpsOk {
+    color: var(--ok);
+}
+
+.fpsLow {
+    color: var(--warn);
 }
 
 .warning {
-    font-family: var(--font-ui);
-    font-weight: 600;
+    color: var(--warn);
     cursor: help;
 }
 
-.branch {
-    font-family: var(--font-ui);
-    font-weight: 500;
+.spacer {
+    flex: 1 1 0;
 }
 
-.engineName {
-    font-family: var(--font-ui);
-    font-weight: 600;
+.versions {
+    color: var(--text-muted);
 }
 
 .statButton {
+    display: flex;
     align-items: center;
-    background: none;
+    gap: 6px;
+    height: 20px;
+    padding: 0 6px;
     border: none;
+    border-radius: var(--r-sm);
+    background: none;
     color: inherit;
     font-size: inherit;
-    padding: 0 var(--spacing-sm);
-    height: 18px;
-    border-radius: var(--radius-sm);
-    cursor: pointer;
 }
 
-.statButton:hover {
-    background-color: rgba(255, 255, 255, 0.15);
+.statButton:hover,
+.statButton[aria-pressed='true'] {
+    background-color: var(--hover);
+    color: var(--text);
 }

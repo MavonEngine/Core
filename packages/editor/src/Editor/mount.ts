@@ -2,6 +2,7 @@ import type { Root } from 'react-dom/client'
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { registerEditorPanel } from './panels'
+import ConsolePanel from './UI/Console/ConsolePanel'
 import EditorUI from './UI/Editor'
 import InspectorPanel from './UI/Inspector/InspectorPanel'
 import NetworkPanel from './UI/Network/NetworkPanel'
@@ -14,6 +15,15 @@ export function mountEditorUI(container: HTMLElement): Root {
     location: 'bottom',
     order: -1,
     component: NetworkPanel,
+  })
+  // What was logged to the browser's console, captured since the editor was imported
+  registerEditorPanel({
+    id: 'console',
+    title: 'Console',
+    location: 'bottom',
+    order: -1,
+    padded: false,
+    component: ConsolePanel,
   })
   // Runs three's inspector only while its tab is shown
   registerEditorPanel({

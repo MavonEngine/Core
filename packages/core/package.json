@@ -1,7 +1,7 @@
 {
   "name": "@mavonengine/core",
   "type": "module",
-  "version": "0.0.28",
+  "version": "0.0.29",
   "description": "",
   "author": "",
   "license": "MIT",
@@ -58,13 +58,16 @@
     "kysely": "^0.29.8",
     "three": "0.187.0",
     "tweakpane": "^4.0.5",
-    "vite": "^8.3.5",
+    "vite": "^8.4.0",
     "winston": "^3.19.0"
   },
   "peerDependenciesMeta": {
     "kysely": {
       "optional": true
     }
+  },
+  "dependencies": {
+    "meshoptimizer": "^1.1.1"
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
@@ -81,8 +84,8 @@
     "three": "0.187.0",
     "tweakpane": "^4.0.5",
     "typescript": "7.0.2",
-    "vite": "^8.3.5",
-    "vite-plugin-glsl": "^1.6.3",
-    "vitest": "^5.1.1"
+    "vite": "^8.4.0",
+    "vite-plugin-glsl": "^1.6.4",
+    "vitest": "^5.1.2"
   }
 }

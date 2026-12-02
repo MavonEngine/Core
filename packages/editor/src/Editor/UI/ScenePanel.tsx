@@ -1,20 +1,14 @@
 import type GameScene from '@mavonengine/core/Scene/GameScene'
 import type { SceneEntry } from '@mavonengine/core/Scene/GameScene'
-import type GameObject from '@mavonengine/core/World/GameObject'
+import type { SceneEnvironment } from '@mavonengine/core/Scene/types'
+import type { Object3D } from 'three'
 import { getSceneObject } from '@mavonengine/core/Scene/SceneObjectRegistry'
 import { useEffect, useReducer, useState } from 'react'
-import { Object3D } from 'three'
+import Icon from './Icon'
+import { objectIcon } from './objectIcon'
 import styles from './ScenePanel.module.css'
-
-/** The Object3D the editor selects for a game object: its instance, or its editor helper's gizmo */
-function selectable(object: GameObject | undefined): Object3D | undefined {
-  if (!object)
-    return undefined
-  const { instance, editorHelper } = object as { instance?: unknown, editorHelper?: { mesh: Object3D } }
-  if (instance instanceof Object3D)
-    return instance
-  return editorHelper?.mesh
-}
+import { selectable } from './sceneSelection'
+import SectionLabel from './SectionLabel'
 
 function typeLabel(type: string) {
   return getSceneObject(type)?.label ?? type
@@ -46,22 +40,42 @@ function useSceneRefresh(): GameScene | undefined {
   return window.Game.activeScene
 }
 
+/** The scene's entries in outliner order: an entry whose `target` prop names another one (a logic graph) right after it */
+function outlinerOrder(entries: SceneEntry[]): { entry: SceneEntry, child: boolean }[] {
+  const ids = new Set(entries.map(entry => entry.data.id))
+  const parentOf = (entry: SceneEntry) => {
+    const target = entry.data.props?.target
+    return typeof target === 'string' && target !== entry.data.id && ids.has(target)
+      ? target
+      : undefined
+  }
+  const ordered: { entry: SceneEntry, child: boolean }[] = []
+  for (const entry of entries) {
+    if (parentOf(entry))
+      continue
+    ordered.push({ entry, child: false })
+    for (const child of entries.filter(other => parentOf(other) === entry.data.id))
+      ordered.push({ entry: child, child: true })
+  }
+  return ordered
+}
+
 export default function ScenePanel() {
   const scene = useSceneRefresh()
-  const [saveState, setSaveState] = useState<{ saving?: boolean, error?: string }>({})
+  const [saveError, setSaveError] = useState<string>()
   const [expanded, setExpanded] = useState<string | null>(null)
+  const [filter, setFilter] = useState('')
 
   useEffect(() => {
     const editor = window.Game.editor
-    const saving = () => setSaveState({ saving: true })
-    const saved = () => setSaveState({})
-    const failed = ({ error }: { error: string }) => setSaveState({ error })
-    editor?.on('sceneSaving', saving)
-    editor?.on('sceneSaved', saved)
+    const clear = () => setSaveError(undefined)
+    const failed = ({ error }: { error: string }) => setSaveError(error)
+    editor?.on('sceneSaving', clear)
+    editor?.on('sceneSaved', clear)
     editor?.on('sceneSaveFailed', failed)
     return () => {
-      editor?.off('sceneSaving', saving)
-      editor?.off('sceneSaved', saved)
+      editor?.off('sceneSaving', clear)
+      editor?.off('sceneSaved', clear)
       editor?.off('sceneSaveFailed', failed)
     }
   }, [])
@@ -72,106 +86,147 @@ export default function ScenePanel() {
   const entries = scene.getEntries().filter(entry => !entry.object?.garbageCollect)
   const sceneObjects = new Set(entries.map(entry => entry.object).filter(Boolean))
   const live = [...window.Game.world.entities.items].filter(([, object]) => !sceneObjects.has(object) && !object.garbageCollect)
-  const dirty = scene.isDirty()
   const activeItem = window.Game.editor && 'activeItem' in window.Game.editor
     ? window.Game.editor.activeItem as Object3D | null
     : null
   const selectedId = scene.entryOfObject3D(activeItem)?.data.id
 
+  const query = filter.trim().toLowerCase()
+  const matches = (...texts: string[]) => !query || texts.some(text => text.toLowerCase().includes(query))
+  const rows = outlinerOrder(entries).filter(({ entry }) => matches(entry.data.name ?? '', entry.data.id, typeLabel(entry.data.type)))
+  const liveRows = live.map(([id, object]) => ({
+    id,
+    object,
+    typeName: (object as { $typeName?: string }).$typeName ?? object.constructor.name,
+  })).filter(row => matches(row.id, row.typeName))
+
   return (
     <div className={styles.container}>
-      <div className={styles.header}>
-        <div className={styles.title}>
-          <span className={styles.sceneName}>{scene.name}</span>
-          {dirty && <span className={styles.dirty} title="Unsaved changes">●</span>}
-          <span className={styles.file}>{`scenes/${scene.source ?? 'main'}.json`}</span>
-        </div>
-        <button
-          className={styles.saveButton}
-          disabled={saveState.saving}
-          title="Save scene (Ctrl+S)"
-          onClick={() => void window.Game.editor?.saveScene()}
-        >
-          {saveState.saving ? 'Saving…' : 'Save'}
-        </button>
+      <div className={styles.filterWrap}>
+        <label className={styles.filter}>
+          <Icon name="search" size={13} strokeWidth={2} />
+          <input
+            placeholder="Filter objects"
+            aria-label="Filter objects"
+            value={filter}
+            onChange={e => setFilter(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation()
+              if (e.key === 'Escape')
+                setFilter('')
+            }}
+            onKeyUp={e => e.stopPropagation()}
+          />
+        </label>
       </div>
-      {saveState.error && <div className={styles.error}>{saveState.error}</div>}
+      {saveError && <div className={styles.error} role="alert">{saveError}</div>}
 
+      <div className={styles.sectionRow}>
+        <SectionLabel index={1} title={`Objects · ${entries.length}`} />
+      </div>
+      <ul className={styles.list}>
+        {rows.map(({ entry, child }) => (
+          <SceneRow
+            key={entry.data.id}
+            scene={scene}
+            entry={entry}
+            child={child}
+            selected={entry.data.id === selectedId}
+            expanded={expanded === entry.data.id}
+            onToggle={() => setExpanded(expanded === entry.data.id
+              ? null
+              : entry.data.id)}
+          />
+        ))}
+        {query && rows.length === 0 && <li className={styles.hint}>No objects match</li>}
+      </ul>
+
+      <div className={styles.sectionRow} title="Not part of the scene file: players and what the server spawns. Never saved.">
+        <SectionLabel index={2} title={`Live · not saved · ${live.length}`} />
+      </div>
+      <ul className={styles.list}>
+        {live.length === 0 && <li className={styles.hint}>Nothing from the game or server</li>}
+        {liveRows.map(({ id, object, typeName }) => {
+          const target = selectable(object)
+          const selected = !!target && target === activeItem
+          return (
+            <li key={id}>
+              <button
+                className={`${styles.row} ${selected
+                  ? styles.selected
+                  : ''}`}
+                aria-current={selected || undefined}
+                onClick={() => target && window.Game.editor?.selectObject(target)}
+                title={target
+                  ? 'Select'
+                  : 'Has no object to select'}
+              >
+                <span className={styles.liveDot} aria-hidden="true">●</span>
+                <span className={`${styles.name} ${styles.mono}`}>{id}</span>
+                <span className={styles.type}>{typeName}</span>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+
+      <div className={styles.spacer} />
       <SceneSettings scene={scene} />
-
-      <div className={styles.section}>
-        {`Scene objects (${entries.length})`}
-      </div>
-      {entries.map(entry => (
-        <SceneRow
-          key={entry.data.id}
-          scene={scene}
-          entry={entry}
-          selected={entry.data.id === selectedId}
-          expanded={expanded === entry.data.id}
-          onToggle={() => setExpanded(expanded === entry.data.id
-            ? null
-            : entry.data.id)}
-        />
-      ))}
-
-      <div className={styles.section} title="Not part of the scene file: players and what the server spawns. Never saved.">
-        {`Live, not saved (${live.length})`}
-      </div>
-      {live.length === 0 && <div className={styles.hint}>Nothing from the game or server</div>}
-      {live.map(([id, object]) => {
-        const target = selectable(object)
-        const typeName = (object as { $typeName?: string }).$typeName ?? object.constructor.name
-        return (
-          <div
-            key={id}
-            className={`${styles.row} ${styles.liveRow} ${target && target === activeItem
-              ? styles.selected
-              : ''}`}
-            onClick={() => target && window.Game.editor?.selectObject(target)}
-            title={target ? 'Select' : 'Has no object to select'}
-          >
-            <span className={styles.liveDot} />
-            <span className={styles.name}>{id}</span>
-            <span className={styles.type}>{typeName}</span>
-          </div>
-        )
-      })}
     </div>
   )
 }
 
-function SceneRow({ scene, entry, selected, expanded, onToggle }: { scene: GameScene, entry: SceneEntry, selected: boolean, expanded: boolean, onToggle(): void }) {
+function SceneRow({ scene, entry, child, selected, expanded, onToggle }: { scene: GameScene, entry: SceneEntry, child: boolean, selected: boolean, expanded: boolean, onToggle(): void }) {
   const target = selectable(entry.object)
   const builtHere = !!entry.object
+  const { icon, color } = objectIcon(entry.data.type)
+  const name = entry.data.name ?? entry.data.id
 
   return (
-    <>
-      <div
-        className={`${styles.row} ${selected ? styles.selected : ''}`}
-        onClick={() => (target
-          ? window.Game.editor?.selectObject(target)
-          : onToggle())}
+    <li>
+      <div className={`${styles.rowWrap} ${child
+        ? styles.child
+        : ''}`}
       >
-        <span
-          className={styles.arrow}
-          onClick={(e) => {
-            e.stopPropagation()
-            onToggle()
-          }}
+        <button
+          className={styles.expand}
+          aria-label={expanded
+            ? `Hide details of ${name}`
+            : `Show details of ${name}`}
+          aria-expanded={expanded}
+          onClick={onToggle}
         >
-          {expanded ? '▾' : '▸'}
-        </span>
-        <span className={styles.name}>{entry.data.name ?? entry.data.id}</span>
-        <span className={styles.type}>{typeLabel(entry.data.type)}</span>
-        {!builtHere && (
-          <span className={styles.badge} title="Not built in the client: only the server builds it, e.g. from what it sends. Its props can be edited here.">
-            server
-          </span>
-        )}
+          <Icon
+            name={expanded
+              ? 'chevronDown'
+              : 'chevronRight'}
+            size={10}
+            strokeWidth={2.5}
+          />
+        </button>
+        <button
+          className={`${styles.row} ${selected
+            ? styles.selected
+            : ''}`}
+          aria-current={selected || undefined}
+          title={typeLabel(entry.data.type)}
+          onClick={() => (target
+            ? window.Game.editor?.selectObject(target)
+            : onToggle())}
+        >
+          <Icon name={icon} size={14} color={color} />
+          <span className={styles.name}>{name}</span>
+          {builtHere
+            ? <span className={styles.type}>{typeLabel(entry.data.type)}</span>
+            : (
+                <span className={styles.badge} title="Not built in the client: only the server builds it, e.g. from what it sends. Its props can be edited here.">
+                  SERVER
+                </span>
+              )}
+        </button>
       </div>
       {expanded && <EntryDetails scene={scene} entry={entry} />}
-    </>
+    </li>
   )
 }
 
@@ -254,18 +309,49 @@ function PropField({ name, value, onChange }: { name: string, value: unknown, on
   )
 }
 
+/** The HDR maps the game has loaded, by name: what the environment can be */
+function hdrResources(): string[] {
+  return (window.Game.resources.sources ?? []).filter(source => source.type === 'hdrTexture').map(source => source.name)
+}
+
 function SceneSettings({ scene }: { scene: GameScene }) {
   const [open, setOpen] = useState(false)
-  const { background, fog } = scene.settings
+  const { background, fog, environment } = scene.settings
   const stop = (e: React.KeyboardEvent) => e.stopPropagation()
+  const maps = hdrResources()
+  const setEnvironment = (changes: Partial<SceneEnvironment>) => scene.setSettings({
+    environment: {
+      ...environment!,
+      ...changes,
+    },
+  })
 
   return (
-    <>
-      <div className={`${styles.section} ${styles.clickable}`} onClick={() => setOpen(!open)}>
-        {open ? '▾ Settings' : '▸ Settings'}
-      </div>
+    <section className={styles.settings} aria-label="Scene settings">
+      <button className={styles.settingsHeader} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <SectionLabel index={3} title="Settings" />
+        <Icon
+          name={open
+            ? 'chevronDown'
+            : 'chevronRight'}
+          size={12}
+          strokeWidth={2}
+        />
+      </button>
+      {!open && (
+        <>
+          <SummaryRow label="Background" value={background ?? 'none'} />
+          <SummaryRow
+            label="Fog"
+            value={fog
+              ? `density ${fog.density}`
+              : 'off'}
+          />
+          <SummaryRow label="Environment" value={environment?.resource ?? 'none'} />
+        </>
+      )}
       {open && (
-        <div className={styles.details}>
+        <div className={styles.settingsFields}>
           <label className={styles.field}>
             <span>background</span>
             <input
@@ -313,8 +399,126 @@ function SceneSettings({ scene }: { scene: GameScene }) {
               />
             </label>
           )}
+          <label className={styles.field} title="An HDR map lighting the scene. Import HDRIs with the Poly Haven or ambientCG plugin, or add an hdrTexture resource">
+            <span>environment</span>
+            <select
+              value={environment?.resource ?? ''}
+              onChange={e => scene.setSettings({
+                environment: e.target.value
+                  ? {
+                      intensity: 1,
+                      background: true,
+                      ...environment,
+                      resource: e.target.value,
+                    }
+                  : undefined,
+              })}
+            >
+              <option value="">none</option>
+              {environment && !maps.includes(environment.resource) && <option value={environment.resource}>{`${environment.resource} (not loaded)`}</option>}
+              {maps.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>
+          {environment && (
+            <>
+              <label className={styles.field}>
+                <span>intensity</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="3"
+                  step="0.05"
+                  value={environment.intensity ?? 1}
+                  onChange={e => setEnvironment({
+                    intensity: Number(e.target.value),
+                  })}
+                />
+              </label>
+              <label className={styles.field}>
+                <span>rotation</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="360"
+                  step="1"
+                  value={environment.rotation ?? 0}
+                  onChange={e => setEnvironment({
+                    rotation: Number(e.target.value),
+                  })}
+                />
+              </label>
+              <label className={styles.field} title="Tip the map around the horizontal axis: the horizon tilts. Rotation then spins the tilted map">
+                <span>tilt</span>
+                <input
+                  type="range"
+                  min="-180"
+                  max="180"
+                  step="1"
+                  value={environment.tilt ?? 0}
+                  onChange={e => setEnvironment({
+                    tilt: Number(e.target.value),
+                  })}
+                />
+              </label>
+              <label className={styles.field} title="Let the world's sun light shine from the map's sun, with its color, so it casts shadows. An environment map casts none">
+                <span>sun from map</span>
+                <input
+                  type="checkbox"
+                  checked={!!environment.sun}
+                  onChange={e => setEnvironment({ sun: e.target.checked })}
+                />
+              </label>
+              {environment.sun && (
+                <label className={styles.field} title="1 is as bright as the sun in the map">
+                  <span>sun strength</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="3"
+                    step="0.05"
+                    value={environment.sunIntensity ?? 1}
+                    onChange={e => setEnvironment({
+                      sunIntensity: Number(e.target.value),
+                    })}
+                  />
+                </label>
+              )}
+              <label className={styles.field} title="Show the map behind the scene, in place of the background color">
+                <span>as background</span>
+                <input
+                  type="checkbox"
+                  checked={!!environment.background}
+                  onChange={e => setEnvironment({ background: e.target.checked })}
+                />
+              </label>
+              {environment.background && (
+                <label className={styles.field}>
+                  <span>blur</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    value={environment.blur ?? 0}
+                    onChange={e => setEnvironment({
+                      blur: Number(e.target.value),
+                    })}
+                  />
+                </label>
+              )}
+            </>
+          )}
         </div>
       )}
-    </>
+    </section>
+  )
+}
+
+function SummaryRow({ label, value }: { label: string, value: string }) {
+  return (
+    <div className={styles.summaryRow}>
+      <span>{label}</span>
+      <span className={styles.summaryValue}>{value}</span>
+    </div>
   )
 }

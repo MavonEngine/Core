@@ -1,0 +1,397 @@
+.panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    color: var(--text-2);
+    counter-reset: section;
+}
+
+/* Sculpt / Paint / Scatter: a segmented control */
+.tabs {
+    display: flex;
+    padding: 2px;
+    border: 1px solid var(--line-control);
+    border-radius: 7px;
+    background: var(--bg);
+}
+
+.tab {
+    flex: 1 1 0;
+    height: 26px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 5px;
+    background: none;
+    color: var(--text-3);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.tab:hover {
+    color: var(--text);
+}
+
+.tabActive,
+.tabActive:hover {
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 500;
+}
+
+/* Brush tiles, three across */
+.brushes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.brush {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 4px 8px;
+    background-color: var(--panel-inset);
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-lg);
+    color: var(--text-3);
+    font-size: 11px;
+    min-width: 0;
+}
+
+.brush span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.brush:hover {
+    background-color: var(--hover);
+    color: var(--text);
+}
+
+.brushActive,
+.brushActive:hover {
+    border-color: var(--line-accent);
+    background-color: var(--accent-tint);
+    color: var(--accent-text);
+}
+
+/* A numbered section: [01] // BRUSH, counted across the panel */
+.section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+}
+
+.sectionHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 22px;
+}
+
+.sectionHeader > span:first-child {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.sectionHeader > span:first-child::before {
+    counter-increment: section;
+    content: '[' counter(section, decimal-leading-zero) '] // ';
+}
+
+/* The "Create terrain" card */
+.card {
+    padding: 12px;
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-xl);
+    background: var(--panel-inset);
+}
+
+.actions {
+    display: flex;
+    gap: 4px;
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 28px;
+}
+
+.row > .select {
+    flex: 1;
+    min-width: 0;
+}
+
+.label {
+    width: 88px;
+    flex-shrink: 0;
+    color: var(--text-3);
+}
+
+/* Like the inspector's slider: an accent fill (--fill, set inline) and a light knob */
+.slider {
+    flex: 1;
+    min-width: 40px;
+    height: 14px;
+    margin: 0;
+    background: none;
+    appearance: none;
+    cursor: pointer;
+}
+
+.slider::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--line-control) var(--fill, 0%));
+}
+
+.slider::-moz-range-track {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--line-control);
+}
+
+.slider::-moz-range-progress {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--accent);
+}
+
+.slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--text);
+    box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.slider::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--text);
+    box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.number,
+.select {
+    height: 24px;
+    padding: 0 6px;
+    background-color: var(--bg);
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-md);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    outline: none;
+}
+
+.number {
+    width: 56px;
+    text-align: right;
+}
+
+.select {
+    flex: 1;
+    min-width: 0;
+}
+
+.number:focus,
+.select:focus {
+    border-color: var(--accent);
+}
+
+.dash {
+    color: var(--text-muted);
+}
+
+.check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 24px;
+    color: var(--text-3);
+    cursor: pointer;
+}
+
+.check input {
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+.button,
+.small {
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-md);
+    background-color: var(--surface-btn);
+    color: var(--text);
+}
+
+.button {
+    height: 30px;
+    padding: 0 12px;
+    font-weight: 500;
+}
+
+.small {
+    height: 24px;
+    padding: 0 8px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.04em;
+}
+
+.button:hover:not(:disabled),
+.small:hover:not(:disabled) {
+    border-color: var(--line-accent);
+    background-color: var(--line-control);
+}
+
+.icon {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    padding: 0;
+    border: none;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text-muted);
+    font-size: 14px;
+}
+
+.icon:hover {
+    color: var(--danger);
+    background: var(--hover);
+}
+
+.layer {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+    padding: 2px 6px;
+    border: 1px solid transparent;
+    border-radius: var(--r-md);
+    cursor: pointer;
+}
+
+.layer:hover {
+    background-color: var(--hover);
+}
+
+.layerActive,
+.layerActive:hover {
+    border-color: var(--line-accent);
+    background-color: var(--accent-tint);
+    color: var(--text);
+}
+
+.layerIndex {
+    width: 16px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+.entry {
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-lg);
+    background: var(--panel-inset);
+}
+
+.entryHeader,
+.group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+    padding: 0 8px;
+}
+
+.entryHeader {
+    cursor: pointer;
+    border-radius: var(--r-lg);
+}
+
+.entryHeader:hover {
+    background-color: var(--hover);
+}
+
+.arrow {
+    width: 10px;
+    color: var(--text-muted);
+}
+
+.entryName {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+}
+
+.entryBody {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    /* A fieldset is as wide as its content otherwise, past the panel's edge */
+    min-width: 0;
+    margin: 0;
+    padding: 8px;
+    border: none;
+    border-top: 1px solid var(--line-control);
+}
+
+.muted {
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    font-size: 10px;
+}
+
+.hint {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.error {
+    margin: 0;
+    color: var(--danger);
+    font-size: 11px;
+}
+
+.dropZone {
+    padding: 10px 8px;
+    border: 1px dashed var(--line-control);
+    border-radius: var(--r-lg);
+    color: var(--text-muted);
+    font-size: 11px;
+    text-align: center;
+}
+
+.dropZoneActive {
+    border-color: #6fdcae;
+    color: var(--text);
+    background: var(--hover);
+}

@@ -1,6 +1,6 @@
 {
   "name": "@mavonengine/editor",
-  "version": "0.0.14",
+  "version": "0.0.15",
   "description": "",
   "author": "",
   "license": "MIT",
@@ -42,20 +42,22 @@
     "three": "0.187.0"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@tweakpane/core": "^2.0.5",
     "@tweakpane/plugin-essentials": "^0.2.1",
     "@wavesurfer/react": "^1.0.12",
-    "@xyflow/react": "^12.12.1",
-    "react-resizable-panels": "^4.24.1",
+    "@xyflow/react": "^13.0.3",
+    "react-resizable-panels": "^4.24.3",
     "react-rnd": "^10.5.2",
-    "wavesurfer.js": "^8.1.0"
+    "wavesurfer.js": "^8.1.1"
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
     "@mavonengine/core": "*",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.2",
-    "@types/react": "^19.2.10",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.2.3",
     "@types/three": "0.187.0",
     "@vitejs/plugin-react": "^6.2.1",
@@ -65,8 +67,8 @@
     "jsdom": "^31.0.1",
     "three": "0.187.0",
     "typescript": "7.0.2",
-    "vite": "^8.3.5",
-    "vite-plugin-glsl": "^1.6.3",
-    "vitest": "^5.1.1"
+    "vite": "^8.4.0",
+    "vite-plugin-glsl": "^1.6.4",
+    "vitest": "^5.1.2"
   }
 }

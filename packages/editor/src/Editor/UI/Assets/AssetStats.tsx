@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import styles from './AssetStats.module.css'
 
 interface Stat {
@@ -5,7 +6,8 @@ interface Stat {
   value: string
 }
 
-export default ({ stats }: { stats: Stat[] }) => (
+/** The stats of an asset, then `children` (e.g. a setting of it) under them */
+export default ({ stats, children }: { stats: Stat[], children?: ReactNode }) => (
   <div className={styles.stats}>
     {stats.map(({ label, value }) => (
       <div key={label} className={styles.stat}>
@@ -13,5 +15,6 @@ export default ({ stats }: { stats: Stat[] }) => (
         <span className={styles.value}>{value}</span>
       </div>
     ))}
+    {children}
   </div>
 )

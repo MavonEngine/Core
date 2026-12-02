@@ -1,14 +1,14 @@
 import type { AddressInfo } from 'node:net'
 import type { ViteDevServer } from 'vite'
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, utimesSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { join } from 'node:path'
 import { build, createServer } from 'vite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEV_CONTROL_TOKEN_HEADER, PLUGIN_INSTALL_PATH } from '../../src/Plugins/install'
 import { readConfig } from '../../src/Plugins/ProjectConfig'
-import { GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH } from '../../src/Plugins/types'
-import { APP_NAME_PLACEHOLDER, fillAppName, generatePluginsModule, mavonEnginePlugins } from '../../src/Plugins/vite'
+import { BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH } from '../../src/Plugins/types'
+import { APP_NAME_PLACEHOLDER, entryVersions, fillAppName, generatePluginsModule, mavonEnginePlugins } from '../../src/Plugins/vite'
 import { installPlugin, tempProject, writeConfig, writeFile } from './fixtures'
 
 let root: string
@@ -35,6 +35,7 @@ beforeEach(() => {
     'assets/tree.txt': 'tree',
     'assets/rock.txt': 'rock',
     'graphs/sway.graph.json': '{"version":1,"kind":"logic","name":"sway","nodes":[],"edges":[],"parameters":[]}',
+    'brushes/ferns.brush.json': '{"kind":"scatter","entries":[{"asset":"fern"}]}',
   })
   writeConfig(root, {
     plugins: {
@@ -87,6 +88,42 @@ describe('generatePluginsModule', () => {
 
   it('exports an empty list without plugins', () => {
     expect(generatePluginsModule([])).toBe('\nexport default [\n]\n')
+  })
+
+  it('imports each entry under its version in dev, so a rebuilt plugin gets a new url', () => {
+    const code = generatePluginsModule([
+      { package: 'forest', entry: '/x/forest/client.js', options: {} },
+      { package: 'rocks', entry: '/x/rocks/client.js', options: {} },
+    ], undefined, new Map([
+      [
+        '/x/forest/client.js',
+        1700000000000,
+      ],
+    ]))
+
+    expect(code).toContain('import plugin0 from "/x/forest/client.js?mtime=1700000000000"')
+    expect(code).toContain('import plugin1 from "/x/rocks/client.js"')
+  })
+})
+
+describe('entryVersions', () => {
+  it('is when each entry was last written, and leaves out one that is missing', () => {
+    const entry = join(root, 'node_modules', 'forest', 'client.js')
+    utimesSync(entry, new Date(1700000000000), new Date(1700000000000))
+
+    const versions = entryVersions([
+      { entry },
+      {
+        entry: join(root, 'missing.js'),
+      },
+    ])
+
+    expect([...versions]).toEqual([
+      [
+        entry,
+        1700000000000,
+      ],
+    ])
   })
 })
 
@@ -184,6 +221,85 @@ describe('build', () => {
     expect(JSON.parse(readFileSync(join(outDir, 'scenes', 'main.json'), 'utf8')).name).toBe('main')
   })
 
+  it('ships the files plugins imported that the scenes use, fetched again by release() when missing', async () => {
+    installPlugin(root, 'quarry', {
+      target: 'client',
+      client: './client.js',
+      dev: './dev.js',
+    }, {
+      'client.js': 'export default { name: "Quarry" }',
+      // Imports granite and marble; only granite is used. marble.txt is on disk, granite.txt is fetched again
+      'dev.js': `import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+export default {
+  release(ctx) {
+    const files = []
+    for (const name of ['granite', 'marble']) {
+      if (!ctx.usesResource('quarry_' + name))
+        continue
+      const file = join(ctx.filesDir, name + '.txt')
+      if (!existsSync(file)) {
+        mkdirSync(ctx.filesDir, { recursive: true })
+        writeFileSync(file, 'fetched ' + name)
+      }
+      files.push(name + '.txt')
+    }
+    files.push('missing.txt')
+    return files
+  },
+}
+`,
+    })
+    writeConfig(root, {
+      plugins: { quarry: {} },
+    })
+    writeFile(join(root, '.mavonengine', 'plugins', 'quarry', 'files', 'marble.txt'), 'marble')
+    // The scene names the graph, the graph samples the texture
+    writeFile(join(root, 'scenes', 'main.json'), JSON.stringify({
+      version: 1,
+      name: 'main',
+      objects: [
+        {
+          id: 'floor',
+          type: 'Primitive:Plane',
+          props: { materialGraph: 'stone' },
+        },
+      ],
+    }))
+    writeFile(join(root, 'graphs', 'stone.graph.json'), JSON.stringify({
+      version: 1,
+      kind: 'material',
+      name: 'stone',
+      nodes: [
+        {
+          id: 't',
+          type: 'texture.sample',
+          values: { texture: 'quarry_granite' },
+        },
+      ],
+      edges: [],
+      parameters: [],
+    }))
+
+    const outDir = join(root, 'client', 'dist')
+    await build({
+      root: join(root, 'client'),
+      logLevel: 'silent',
+      configFile: false,
+      plugins: [
+        mavonEnginePlugins(),
+      ],
+      build: { outDir, minify: false },
+    })
+
+    expect(readFileSync(join(outDir, 'plugins', 'quarry', 'granite.txt'), 'utf8')).toBe('fetched granite')
+    expect(existsSync(join(outDir, 'plugins', 'quarry', 'marble.txt'))).toBe(false)
+    expect(existsSync(join(outDir, 'plugins', 'quarry', 'missing.txt'))).toBe(false)
+    // The game is told which ones shipped, to skip the rest
+    const js = readdirSync(join(outDir, 'assets')).filter(f => f.endsWith('.js')).map(f => readFileSync(join(outDir, 'assets', f), 'utf8')).join('\n')
+    expect(js).toContain('"granite.txt"')
+  })
+
   it('ships the graph files', async () => {
     writeFile(join(root, 'graphs', 'lava.graph.json'), '{"version":1,"kind":"material","name":"lava","nodes":[],"edges":[],"parameters":[]}')
     const outDir = join(root, 'client', 'dist')
@@ -254,6 +370,15 @@ describe('dev server', () => {
     expect(tree.status).toBe(200)
     expect(await tree.text()).toBe('tree')
     expect(await rock.text()).toBe('rock')
+  })
+
+  it('serves the files a plugin imported into the project from its files directory', async () => {
+    writeFile(join(root, '.mavonengine', 'plugins', 'forest', 'files', 'imported', 'pine.txt'), 'pine')
+    const res = await fetch(`${base}/plugins/forest/imported/pine.txt`)
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('pine')
+    // Its own assets come first
+    expect(await (await fetch(`${base}/plugins/forest/tree.txt`)).text()).toBe('tree')
   })
 
   it('does not serve files outside the assets directory', async () => {
@@ -587,10 +712,66 @@ describe('dev server', () => {
     })
   })
 
+  describe('brushes', () => {
+    const post = (body: unknown) => fetch(`${base}${BRUSHES_PATH}`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    })
+
+    it('saves a brush to brushes/<name>.brush.json, lists it and deletes it', async () => {
+      const res = await post({
+        name: 'forest',
+        brush: {
+          entries: [
+            { asset: 'fern', density: 8 },
+          ],
+        },
+      })
+      expect(res.status).toBe(200)
+      const file = join(root, 'brushes', 'forest.brush.json')
+      const saved = JSON.parse(readFileSync(file, 'utf8'))
+      expect(saved.name).toBe('forest')
+      expect(saved.entries[0]).toMatchObject({ asset: 'fern', density: 8, collision: true })
+
+      const list = await (await fetch(`${base}${BRUSHES_PATH}`)).json()
+      expect(list.brushes.map((b: { name: string }) => b.name)).toContain('forest')
+      expect(list.brushes).toContainEqual(expect.objectContaining({ name: 'forest:ferns', plugin: 'forest' }))
+      // A plugin's can't be saved over
+      expect((await post({ name: 'forest:ferns', brush: {} })).status).toBe(400)
+
+      expect((await post({ name: 'forest', delete: true })).status).toBe(200)
+      expect(existsSync(file)).toBe(false)
+    })
+
+    it('rejects bad names and other kinds of brush', async () => {
+      for (const name of ['../evil', 'a/b', ''])
+        expect((await post({ name, brush: {} })).status).toBe(400)
+      expect((await post({
+        name: 'x',
+        brush: { kind: 'sculpt' },
+      })).status).toBe(400)
+    })
+  })
+
   it('serves the virtual module without shipped assets in dev', async () => {
     const result = await vite.transformRequest('virtual:mavonengine/plugins')
 
     expect(result?.code).toContain('"forest"')
     expect(result?.code).not.toContain('shippedAssets')
+  })
+
+  it('imports a plugin under its build\'s version, and reloads the page when it is rebuilt', async () => {
+    const entry = join(root, 'node_modules', 'forest', 'client.js')
+    utimesSync(entry, new Date(1700000000000), new Date(1700000000000))
+    const first = await vite.transformRequest('virtual:mavonengine/plugins')
+    expect(first?.code).toContain('client.js?mtime=1700000000000')
+
+    const send = vi.spyOn(vite.ws, 'send')
+    utimesSync(entry, new Date(1700000005000), new Date(1700000005000))
+    vite.watcher.emit('change', entry)
+
+    expect(send).toHaveBeenCalledWith({ type: 'full-reload' })
+    const second = await vite.transformRequest('virtual:mavonengine/plugins')
+    expect(second?.code).toContain('client.js?mtime=1700000005000')
   })
 })

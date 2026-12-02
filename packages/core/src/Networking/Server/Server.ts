@@ -38,11 +38,13 @@ import { loadServerPlugins } from '../../Plugins/loadServerPlugins'
 import PluginHost from '../../Plugins/PluginHost'
 import { APP_URL_ENV, parseAppUrl, pluginInfos, readConfig } from '../../Plugins/ProjectConfig'
 import { publishedFile } from '../../Plugins/publish'
+import { registerSkyServer } from '../../Prefab/Sky/skyServer'
 import DatabaseQueueDriver, { QUEUE_PACKAGE, queueMigrations } from '../../Queue/drivers/DatabaseQueueDriver'
 import Queue from '../../Queue/Queue'
 import { readSceneFile, sceneFilePath, sceneNameOf } from '../../Scene/loadSceneFile'
 import { registerPrimitiveServerObjects } from '../../Scene/primitiveSceneObjects'
 import { registerSceneObject, sceneObjectKey } from '../../Scene/SceneObjectRegistry'
+import { registerTerrainServerObjects } from '../../Terrain/terrainSceneObjects'
 import NetRecorder from '../Debug/NetRecorder'
 import { rememberJson, tapMessages } from '../Debug/tap'
 import Player from '../Entities/Player'
@@ -179,6 +181,22 @@ const STOP_SIGNALS = ['SIGINT', 'SIGTERM'] as const
 
 /** How many entity ids a sync_enter / sync_leave event lists before it only counts them */
 const MAX_SYNC_EVENT_IDS = 20
+/** Most times a second the state sync is checked for changes and sent to the editors watching it */
+const SYNC_PUSH_RATE = 4
+
+/** What of a state sync counts as a change: not the counters that move every tick (the tick, the time, when sent) */
+function syncKey(snapshot: SyncSnapshot): string {
+  return JSON.stringify({
+    ...snapshot,
+    tick: 0,
+    serverTime: 0,
+    players: snapshot.players.map(player => ({
+      ...player,
+      lastState: player.lastState && { ...player.lastState, tick: 0 },
+    })),
+    entities: snapshot.entities.map(entity => ({ ...entity, lastSentTick: null })),
+  })
+}
 
 const vec = ({ x, y, z }: { x: number, y: number, z: number }) => ({ x, y, z })
 
@@ -237,6 +255,10 @@ export default abstract class Server<TClient extends GameObject> implements Serv
    * or simulated as players, and are sent every entity in the world.
    */
   readonly editorChannels = new Set<string>()
+  /** Channels sent the state sync when it changes (CL_SYNC_WATCH): the editors' sync overlays and Network panels */
+  private syncWatchers = new Set<string>()
+  /** The last state sync sent to the watchers, without what changes every tick */
+  private lastSyncKey = ''
 
   /** The running plugins, once `start()` has loaded them */
   plugins?: PluginHost<ServerPlugin, ServerPluginContext>
@@ -274,7 +296,9 @@ export default abstract class Server<TClient extends GameObject> implements Serv
     this.game = new BaseGame(logger, phyicsWorld)
     this.game.world = new ServerWorld()
     registerPrimitiveServerObjects()
+    registerTerrainServerObjects()
     registerLogicGraphServerObject()
+    registerSkyServer(this)
     // Logic graphs come from the project's graphs/ and the plugins', read fresh each time a scene builds them
     setGraphSource(async (name) => {
       const root = this.projectRoot
@@ -340,8 +364,11 @@ export default abstract class Server<TClient extends GameObject> implements Serv
       this.logger.info(`${(this.game.world as ServerWorld).players.length} total players connected`)
 
       this.plugins?.run('onConnection', channel, client)
+      // For what sends a newcomer its own state (the sky)
+      this.game.trigger('peerConnected', channel)
 
       channel.on(ClientCommand.CL_EDITOR, () => this.attachEditor(channel))
+      channel.on(ClientCommand.CL_SYNC_WATCH, data => this.watchSync(channel, (data as { watch?: unknown } | undefined)?.watch !== false))
 
       channel.on('ping', () => {
         heard()
@@ -381,6 +408,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
         this.recordTransportBytes(channel)
         this.transportBytes.delete(playerId)
 
+        this.syncWatchers.delete(playerId)
         if (this.editorChannels.delete(playerId)) {
           this.logger.info(`Editor disconnected: ${playerId} (${summary})`)
           return
@@ -519,10 +547,74 @@ export default abstract class Server<TClient extends GameObject> implements Serv
     this.onTick(delta)
     this.plugins?.run('tick', delta)
     this.stateSync()
+    this.pushSync()
+  }
+
+  /**
+   * Start or stop sending a channel the state sync (CL_SYNC_WATCH). Like GET /api/game/dev/net/sync it shows every
+   * entity, so only a dev server does it
+   */
+  private watchSync(channel: ServerChannel, watch: boolean) {
+    const id = channel.id!
+    if (!watch) {
+      this.syncWatchers.delete(id)
+      return
+    }
+    if (!devEndpointsEnabled()) {
+      this.net.event('sync_watch_refused', { peer: id })
+      return
+    }
+    this.syncWatchers.add(id)
+    // What it is now, rather than at the next change. Changed since the others were sent it: them too
+    const snapshot = this.syncSnapshot()
+    const key = syncKey(snapshot)
+    if (key !== this.lastSyncKey) {
+      this.lastSyncKey = key
+      this.sendSync(snapshot)
+    }
+    else {
+      channel.emit(ServerCommand.SV_SYNC, snapshot as unknown as Data, { reliable: true })
+    }
+  }
+
+  private sendSync(snapshot: SyncSnapshot) {
+    for (const id of this.syncWatchers) {
+      const connection = this.gameSocket.connectionsManager.connections.get(id)
+      if (connection)
+        connection.channel.emit(ServerCommand.SV_SYNC, snapshot as unknown as Data, { reliable: true })
+      else
+        this.syncWatchers.delete(id)
+    }
+  }
+
+  /**
+   * The state sync to its watchers when it changed, checked a few times a second. Counters that move every tick (the
+   * tick, the time, when each entity was last sent) don't count as a change: an idle world sends nothing
+   */
+  private pushSync() {
+    if (!this.syncWatchers.size)
+      return
+    const every = Math.max(1, Math.round(this.game.tickRate / SYNC_PUSH_RATE))
+    if (this.tickCount % every !== 0)
+      return
+    const snapshot = this.syncSnapshot()
+    const key = syncKey(snapshot)
+    if (key === this.lastSyncKey)
+      return
+    this.lastSyncKey = key
+    this.sendSync(snapshot)
   }
 
   static instance(): Server<GameObject> {
     return instance
+  }
+
+  /**
+   * Send `data` as `event` to every connection: the players and the editors. The game triggers `peerConnected` with a
+   * new connection's channel, to send it what it missed
+   */
+  broadcast(event: string, data: Data, options: { reliable?: boolean } = {}) {
+    this.gameSocket.connectionsManager.connections.forEach(connection => connection.channel.emit(event, data, options))
   }
 
   /**

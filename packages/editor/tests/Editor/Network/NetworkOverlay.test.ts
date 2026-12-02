@@ -8,6 +8,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import NetworkOverlay, { ghostState } from '../../../src/Editor/Network/NetworkOverlay'
 import SyncStore from '../../../src/Editor/Network/SyncStore'
 
+/** A server that sends `snapshot` once, when watched */
+function sends(snapshot: () => SyncSnapshot) {
+  return vi.fn((update: (state: { sync?: SyncSnapshot }) => void) => {
+    update({
+      sync: snapshot(),
+    })
+    return () => {}
+  })
+}
+
 // The real Game pulls in the renderer, which needs a canvas
 vi.mock('@mavonengine/core/Game', () => ({
   default: {
@@ -127,21 +137,21 @@ describe('networkOverlay', () => {
         entities: { items: entities },
       },
     } as any)
-    sync = new SyncStore(1000, async () => snapshot())
+    sync = new SyncStore(sends(snapshot))
   })
 
   it('stays out of the scene and asks nothing until something is switched on', () => {
-    const load = vi.fn(async () => snapshot())
-    const overlay = new NetworkOverlay(new SyncStore(1000, load))
+    const source = sends(snapshot)
+    const overlay = new NetworkOverlay(new SyncStore(source))
     overlay.update()
 
     expect(scene.children).toHaveLength(0)
-    expect(load).not.toHaveBeenCalled()
+    expect(source).not.toHaveBeenCalled()
 
     overlay.setOptions({ ghosts: true })
     expect(scene.children).toEqual([overlay.group])
     expect(overlay.group.userData.isEditorInternal).toBe(true)
-    expect(load).toHaveBeenCalledTimes(1)
+    expect(source).toHaveBeenCalledTimes(1)
 
     overlay.setOptions({ ghosts: false })
     expect(scene.children).toHaveLength(0)
@@ -177,7 +187,6 @@ describe('networkOverlay', () => {
 
   it('colours ghosts by their sync state and removes ghosts of entities that are gone', async () => {
     const overlay = new NetworkOverlay(sync, { ghosts: true, rings: false, viewAs: null })
-    await sync.refresh()
     serverView.entities.set('rock', view('rock', 1, 10))
     serverView.entities.set('tree', view('tree', 900, 10))
     entities.set('rock', {
@@ -207,7 +216,6 @@ describe('networkOverlay', () => {
 
   it('draws a ring of the sync distance around each player', async () => {
     const overlay = new NetworkOverlay(sync, { ghosts: false, rings: true, viewAs: 'p2' })
-    await sync.refresh()
 
     overlay.update()
 
@@ -242,37 +250,45 @@ describe('networkOverlay', () => {
 })
 
 describe('syncStore', () => {
-  it('asks while something listens and keeps the last answer', async () => {
-    vi.useFakeTimers()
-    const load = vi.fn(async () => snapshot())
-    const store = new SyncStore(250, load)
+  it('watches while something listens and keeps the last state sent', () => {
+    let update: (state: { sync?: SyncSnapshot, error?: string }) => void = () => {}
+    const stop = vi.fn()
+    const source = vi.fn((u: typeof update) => {
+      update = u
+      return stop
+    })
+    const store = new SyncStore(source)
     const listener = vi.fn()
 
     const unsubscribe = store.subscribe(listener)
-    await vi.advanceTimersByTimeAsync(0)
+    const second = store.subscribe(() => {})
+    expect(source).toHaveBeenCalledTimes(1)
+
+    update({
+      sync: snapshot(),
+    })
     expect(store.get().sync?.tick).toBe(10)
     expect(listener).toHaveBeenCalledTimes(1)
 
-    await vi.advanceTimersByTimeAsync(500)
-    expect(load).toHaveBeenCalledTimes(3)
-
     unsubscribe()
-    await vi.advanceTimersByTimeAsync(1000)
-    expect(load).toHaveBeenCalledTimes(3)
-    vi.useRealTimers()
+    expect(stop).not.toHaveBeenCalled()
+    second()
+    expect(stop).toHaveBeenCalledTimes(1)
   })
 
-  it('reports why the server could not be asked, once', async () => {
-    const store = new SyncStore(250, async () => {
-      throw new Error('The game server is not reachable')
+  it('reports why there is no state sync, once', () => {
+    let update: (state: { error?: string }) => void = () => {}
+    const store = new SyncStore((u) => {
+      update = u
+      return () => {}
     })
     const listener = vi.fn()
-    store.subscribe(listener)()
+    store.subscribe(listener)
 
-    await store.refresh()
-    await store.refresh()
+    update({ error: 'The game server is not connected' })
+    update({ error: 'The game server is not connected' })
 
-    expect(store.get()).toEqual({ error: 'The game server is not reachable' })
-    expect(listener).not.toHaveBeenCalled()
+    expect(store.get()).toEqual({ error: 'The game server is not connected' })
+    expect(listener).toHaveBeenCalledTimes(1)
   })
 })

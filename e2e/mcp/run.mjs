@@ -120,6 +120,8 @@ async function main() {
       return result
     }
     const data = async (name, args) => JSON.parse((await call(name, args)).content[0].text)
+    // For the loops that wait for the tabs to change: a slow runner may miss one answer while a tab loads the editor
+    const poll = name => data(name).catch(err => ({ error: err.message }))
 
     const { tools } = await mcp.listTools()
     check(tools.length === 27 && tools.every(tool => tool.annotations?.readOnlyHint), 'it lists 27 read-only tools')
@@ -239,12 +241,12 @@ async function main() {
 
     let both
     for (let tries = 0; tries < 20; tries++) {
-      both = await data('list_clients')
-      if (both.clients.length === 2 && both.clients.some(c => c.editor))
+      both = await poll('list_clients')
+      if (both.clients?.length === 2 && both.clients.some(c => c.editor))
         break
       await delay(500)
     }
-    check(both.clients.length === 2 && both.clients.filter(c => c.editor).length === 1, 'list_clients shows the player and the editor tab')
+    check(both.clients?.length === 2 && both.clients.filter(c => c.editor).length === 1, 'list_clients shows the player and the editor tab')
     const auto = await data('client_network')
     check(auto.network.playerId === playerId, 'without a client id the tools still ask the player\'s tab')
     const editorId = both.clients.find(c => c.editor).id
@@ -273,7 +275,7 @@ async function main() {
     await editor.close()
     let remaining
     for (let tries = 0; tries < 20; tries++) {
-      remaining = (await data('list_clients')).clients
+      remaining = (await poll('list_clients')).clients ?? []
       if (remaining.length === 1)
         break
       await delay(250)

@@ -547,6 +547,137 @@ export default defineClientPlugin({
 })
 ```
 
+### Particle effects
+
+A plugin can add particle effects from `setup` with `ctx.registerParticle`. They show in the editor's Particles tab with the plugin's name, can be placed in scenes (a `ParticleEffect` object) and are played by logic graphs (Spawn Effect, Play / Stop / Burst Effect). Their name in scene files and graphs is `<package>:<name>`, which `registerParticle` returns. Build them from the engine's emitters: `PooledEmitter` simulates particles with gravity, drag, wind, bouncing and settling, and only needs to know where each one starts. Load textures from the plugin's assets with `ctx.assetUrl()`. Particle effects only exist on the client:
+
+```ts
+// client.ts
+import type { PooledParticle } from '@mavonengine/core/Particles/System/PooledEmitter'
+import type { Vector3 } from 'three'
+import ParticleEffect from '@mavonengine/core/Particles/System/ParticleEffect'
+import PooledEmitter from '@mavonengine/core/Particles/System/PooledEmitter'
+import { defineClientPlugin } from '@mavonengine/core/Plugins/types'
+
+class HailEmitter extends PooledEmitter {
+  constructor(position: Vector3) {
+    super(position, {
+      maxParticles: 400,
+      rate: 120,
+      lifetime: [4, 4],
+      size: [0.05, 0.05],
+      color: [0xE8F0FF, 0xE8F0FF],
+      gravity: 9.8,
+      bounce: 0.3,
+      restFor: [1, 2],
+    })
+  }
+
+  protected spawn(particle: PooledParticle) {
+    particle.position.set((Math.random() - 0.5) * 20, 12, (Math.random() - 0.5) * 20)
+  }
+}
+
+class Hail extends ParticleEffect {
+  constructor(position: Vector3) {
+    super()
+    this.emitters.push(new HailEmitter(position))
+  }
+}
+
+export default defineClientPlugin({
+  setup(ctx) {
+    // 'my-custom-plugin:Hail'
+    ctx.registerParticle('Hail', {
+      preview: {
+        cameraPosition: [0, 4, 12],
+        cameraTarget: [0, 2, 0]
+      },
+      spawn: position => new Hail(position),
+      icon: ctx.assetUrl('icons/hail.svg'),
+    })
+  },
+})
+```
+
+### Brushes
+
+The editor's Brushes panel comes with sculpt brushes (raise, lower, smooth, flatten, noise) for a `Terrain`, paint brushes for its material layers, and scatter brushes that paint models onto anything. A plugin can add to both kinds.
+
+**Scatter brushes** are files: put `<name>.brush.json` files (made in the Brushes panel, which saves them to the project's `brushes/`) in a `brushes/` directory in the package. They go by `<package>:<name>` and are listed read-only next to the project's; *Copy* makes an editable copy.
+
+**Brush tools** are code: register them from `setup` with `ctx.registerBrush`. A brush gets one stroke at a time (the editor spaces the stamps along the drag) and returns how to undo it. Its key is `<package>:<name>`. Its `options` show in the panel and reach the stroke as `context.options`:
+
+```ts
+// client.ts
+import { defineClientPlugin } from '@mavonengine/core/Plugins/types'
+import { restoreHeights, sculpt, snapshotHeights } from '@mavonengine/core/Terrain/sculpt'
+
+export default defineClientPlugin({
+  setup(ctx) {
+    ctx.registerBrush({
+      name: 'crater',
+      label: 'Crater',
+      group: 'Sculpt',
+      target: 'terrain',
+      options: [
+        {
+          type: 'slider',
+          key: 'depth',
+          label: 'depth',
+          min: 0.1,
+          max: 5,
+          step: 0.1,
+          default: 1
+        }
+      ],
+      begin(hit, context) {
+        const terrain = hit.terrain
+        if (!terrain)
+          return undefined
+        const region = {
+          col0: 0,
+          row0: 0,
+          col1: terrain.heightmap.resolution - 1,
+          row1: terrain.heightmap.resolution - 1
+        }
+        const before = snapshotHeights(terrain.heightmap, region)
+        return {
+          stamp(at, context) {
+            const local = terrain.toLocal(at.point)
+            const changed = sculpt(terrain.heightmap, {
+              mode: 'lower',
+              x: local.x,
+              z: local.z,
+              radius: context.settings.radius,
+              falloff: 1,
+              strength: Number(context.options.depth) / 5
+            })
+            if (changed)
+              terrain.heightsChanged(changed)
+          },
+          end() {
+            const after = snapshotHeights(terrain.heightmap, region)
+            terrain.commit()
+            const put = (heights: Float32Array) => {
+              restoreHeights(terrain.heightmap, region, heights)
+              terrain.heightsChanged()
+              terrain.commit()
+            }
+            return {
+              undo: () => put(before),
+              redo: () => put(after)
+            }
+          },
+        }
+      },
+    })
+  },
+})
+```
+
+A brush with `target: 'surface'` hits any mesh, not just terrains; `context.surfaceBelow(point)`, `context.scatterLayer(true)` and `context.scatterBrush` give what the built-in scatter brushes use.
+
 ### Dev entries
 
 A plugin's `dev` entry runs in the client's Vite dev server, only in dev: tooling for the editor that has to work with the project's files, like downloading something and writing it into `client/public/`. It is never part of a build, and the game server never loads it.

@@ -1,12 +1,12 @@
 import type { Material, Mesh } from 'three'
-import type { GraphData } from '../types'
+import type { GraphData, GraphParameter, GraphValue } from '../types'
 import type { CompiledMaterial } from './compileMaterialGraph'
 import { Texture } from 'three'
 import Game from '../../Game'
 import { GRAPHS_LIST_PATH } from '../../Plugins/types'
 import { loadSubgraphs, registerSubgraph } from '../Nodes/subgraph'
 import { graphUrl, parseGraphData } from '../types'
-import { compileMaterialGraph, registerMaterialSubgraph } from './compileMaterialGraph'
+import { compileMaterialGraph, parameterValue, registerMaterialSubgraph } from './compileMaterialGraph'
 
 /** A graph from the dev server or the release, named as asked for (a plugin's file only has its part of the name) */
 export async function fetchGraph(name: string): Promise<GraphData> {
@@ -42,14 +42,28 @@ interface Entry {
   compiled: CompiledMaterial
 }
 
+/** Values a mesh gives some of its graph's parameters, instead of their defaults */
+export type ParameterOverrides = Record<string, GraphValue>
+
+interface User {
+  overrides: ParameterOverrides
+  /** Its own material, while it has overrides and the graph is loaded */
+  own?: CompiledMaterial
+}
+
+function hasOverrides(overrides: ParameterOverrides): boolean {
+  return Object.keys(overrides).length > 0
+}
+
 /**
  * The project's material graphs on the client: loaded from `graphs/<name>.graph.json`, compiled once and shared by
  * every mesh that uses them. Changing a graph (`set()`, as the editor does) swaps the new material onto those meshes.
+ * A mesh that sets some of the graph's parameters (`setParameters()`, e.g. its tiling) gets a material of its own.
  */
 export class MaterialGraphLibrary {
   private entries = new Map<string, Entry>()
   private loading = new Map<string, Promise<Entry>>()
-  private users = new Map<string, Set<Mesh>>()
+  private users = new Map<string, Map<Mesh, User>>()
   private listeners = new Set<() => void>()
   private listing: GraphListing[] = []
 
@@ -101,15 +115,25 @@ export class MaterialGraphLibrary {
       : undefined
   }
 
-  private compile(graph: GraphData): CompiledMaterial {
+  /**
+   * A material of `graph` of its own, with the game's textures, used by no mesh: for a preview that changes its
+   * parameters without changing the scene. Dispose its material when done with it. Throws when it doesn't compile
+   */
+  compile(graph: GraphData, parameters?: ParameterOverrides): CompiledMaterial {
     return compileMaterialGraph(graph, {
       textures: name => this.texture(name),
+      parameters,
     })
   }
 
   /** The compiled graph, fetched and compiled on first use */
   async load(name: string): Promise<CompiledMaterial> {
     return (await this.entry(name)).compiled
+  }
+
+  /** The graph's data if it is loaded already (`load()`, `apply()`), as last loaded or set */
+  loaded(name: string): GraphData | undefined {
+    return this.entries.get(name)?.graph
   }
 
   /** The graph's data as last loaded or set. Not compiled: it can be any graph, a subgraph or a logic graph too */
@@ -148,39 +172,119 @@ export class MaterialGraphLibrary {
     const compiled = this.compile(graph)
     const previous = this.entries.get(name)
     this.entries.set(name, { graph, compiled })
-    for (const mesh of this.users.get(name) ?? [])
-      mesh.material = compiled.material
+    for (const [mesh, user] of this.users.get(name) ?? [])
+      this.dress(mesh, user, graph, compiled, true)
     previous?.compiled.material.dispose()
     this.changed()
     return compiled
   }
 
   /**
-   * Draw `mesh` with the graph's material, and keep it on the graph's latest version. Resolves to the material, or
-   * rejects when the graph can't be loaded (the mesh keeps its material then).
+   * Draw `mesh` with the graph's material, and keep it on the graph's latest version. With `overrides` it gets a
+   * material of its own with those parameter values. Resolves to the material, or rejects when the graph can't be
+   * loaded (the mesh keeps its material then).
    */
-  async apply(mesh: Mesh, name: string): Promise<Material> {
+  async apply(mesh: Mesh, name: string, overrides: ParameterOverrides = {}): Promise<Material> {
     this.release(mesh)
-    const users = this.users.get(name) ?? new Set()
-    users.add(mesh)
+    const users = this.users.get(name) ?? new Map<Mesh, User>()
+    const user: User = {
+      overrides: { ...overrides },
+    }
+    users.set(mesh, user)
     this.users.set(name, users)
     try {
-      const { material } = await this.load(name)
+      const entry = await this.entry(name)
       // Released or moved to another graph while loading
-      if (this.users.get(name)?.has(mesh))
-        mesh.material = material
-      return material
+      if (this.users.get(name)?.get(mesh) === user)
+        this.dress(mesh, user, entry.graph, entry.compiled, false)
+      return mesh.material as Material
     }
     catch (err) {
-      users.delete(mesh)
+      if (users.get(mesh) === user)
+        users.delete(mesh)
       throw err
     }
   }
 
-  /** Stop keeping `mesh` on a graph. Its material stays until changed */
+  /**
+   * Set the values `mesh` gives its graph's parameters, replacing the ones it gave before. Without any it shares the
+   * graph's material again. Changing values of a mesh that has some already only updates its uniforms
+   */
+  setParameters(mesh: Mesh, overrides: ParameterOverrides): void {
+    const name = this.graphOf(mesh)
+    const user = name && this.users.get(name)?.get(mesh)
+    if (!name || !user)
+      return
+    user.overrides = { ...overrides }
+    const entry = this.entries.get(name)
+    // Still loading: apply() uses the new values
+    if (entry)
+      this.dress(mesh, user, entry.graph, entry.compiled, false)
+  }
+
+  /** The values `mesh` gives its graph's parameters */
+  parametersOf(mesh: Mesh): ParameterOverrides {
+    for (const users of this.users.values()) {
+      const user = users.get(mesh)
+      if (user)
+        return { ...user.overrides }
+    }
+    return {}
+  }
+
+  /**
+   * Put the right material on a mesh of a loaded graph: the shared one, or its own with its overrides. Its own is
+   * compiled again when `recompile` (the graph changed) or it had none, otherwise only its uniforms change
+   */
+  private dress(mesh: Mesh, user: User, graph: GraphData, shared: CompiledMaterial, recompile: boolean) {
+    if (!hasOverrides(user.overrides)) {
+      user.own?.material.dispose()
+      user.own = undefined
+      mesh.material = shared.material
+      return
+    }
+
+    if (user.own && !recompile) {
+      for (const parameter of graph.parameters)
+        this.setUniform(user.own, parameter, user.overrides[parameter.name] ?? parameter.default)
+      return
+    }
+
+    const previous = user.own
+    try {
+      user.own = this.compile(graph, user.overrides)
+      mesh.material = user.own.material
+    }
+    catch {
+      // The graph compiled for the shared material, so this only fails on odd override values
+      user.own = undefined
+      mesh.material = shared.material
+    }
+    previous?.material.dispose()
+  }
+
+  private setUniform(compiled: CompiledMaterial, parameter: GraphParameter, value: GraphValue) {
+    const uniform = compiled.parameters[parameter.name]
+    if (uniform)
+      uniform.value = parameterValue(parameter, value)
+  }
+
+  /**
+   * Stop keeping `mesh` on a graph. Its material stays until changed, except a material of its own: that is disposed
+   * and the graph's shared one put on instead
+   */
   release(mesh: Mesh) {
-    for (const users of this.users.values())
+    for (const [name, users] of this.users) {
+      const user = users.get(mesh)
+      if (!user)
+        continue
       users.delete(mesh)
+      if (user.own) {
+        if (mesh.material === user.own.material)
+          mesh.material = this.entries.get(name)?.compiled.material ?? mesh.material
+        user.own.material.dispose()
+      }
+    }
   }
 
   /** The graph `mesh` uses, if any */

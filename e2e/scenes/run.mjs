@@ -37,6 +37,20 @@ async function waitFor(page, fn, arg, timeout = 30000) {
   await page.waitForFunction(fn, arg, { timeout, polling: 200 })
 }
 
+/**
+ * Screenshots are only there to look at when something fails, so a slow frame (three WebGL pages on software GL on a
+ * Windows runner) is logged instead of failing a run whose checks passed
+ */
+async function snap(page, name) {
+  try {
+    await page.bringToFront()
+    await page.screenshot({ path: join(screenshots, name), timeout: 60000 })
+  }
+  catch (err) {
+    log(`  (no screenshot ${name}: ${err.message.split('\n')[0]})`)
+  }
+}
+
 async function joinGame(page, name) {
   await page.goto(base)
   // The first frames compile the shaders, which blocks the page for a while on software GL (a Windows runner can take
@@ -110,8 +124,8 @@ async function main() {
     // The console errors so far may be harmless (a missing favicon), so they are only reported if the UI never shows up
     await (await waitForEditorUi(editor, 'Scene', [], errors)).click()
     await editor.getByText('Forest').waitFor()
-    check(await editor.getByText('server', { exact: true }).count() === 2, 'the Scene panel marks the tree field and the Server NPC as server-built')
-    await editor.screenshot({ path: join(screenshots, '1-editor.png') })
+    check(await editor.getByText('SERVER', { exact: true }).count() === 2, 'the Scene panel marks the tree field and the Server NPC as server-built')
+    await snap(editor, '1-editor.png')
 
     log('\n== save')
     await editor.getByText('Forest').click()
@@ -131,7 +145,7 @@ async function main() {
     await waitFor(editor, () => (window.Game.world.entities.items.get('trees')?.instancedMeshes?.[0]?.count ?? 0) === 40)
     check(true, 'the editor gets the new trees too')
     check(server.output().includes('Scene main.json changed, reloaded it'), 'the server logs the reload')
-    await editor.screenshot({ path: join(screenshots, '2-after-save.png') })
+    await snap(editor, '2-after-save.png')
 
     log('\n== editor opened from the main menu, without joining')
     const watcher = await context.newPage()
@@ -140,14 +154,19 @@ async function main() {
     await waitFor(watcher, () => window.Game?.activeScene?.name === 'main')
     await watcher.locator('canvas').click({ position: { x: 700, y: 450 }, force: true })
     await watcher.keyboard.press('Period')
-    await waitFor(watcher, () => (window.Game.world.entities.items.get('trees')?.instancedMeshes?.[0]?.count ?? 0) === 40)
+    // A third WebGL page on a Windows runner's software GL: opening the editor and connecting can take well over 30s
+    await waitFor(watcher, () => !!window.Game.editor, undefined, 120000)
+    check(true, 'the editor opens from the main menu')
+    await waitFor(watcher, () => (window.Game.world.entities.items.get('trees')?.instancedMeshes?.[0]?.count ?? 0) === 40, undefined, 120000)
     check(true, 'it connects anyway and shows the trees the server seeded')
-    await waitFor(watcher, () => [...window.Game.world.entities.items.values()].some(e => e.$typeName))
+    await waitFor(watcher, () => [...window.Game.world.entities.items.values()].some(e => e.$typeName), undefined, 60000)
     check(true, 'and the player, live')
     await delay(500)
     const watched = await (await fetch(`${base}/api/game/metrics`)).json()
     check(watched.players.length === 1, 'it never counts as a player')
     check(!server.output().includes(' joined the game!') || server.output().split(' joined the game!').length === 3, 'it never joins, so nobody is told it came in')
+    // It was opened last, so it is the foreground tab and the editor's rendering is throttled behind it
+    await watcher.close()
 
     log('\n== custom panel')
     await editor.evaluate(() => window.Game.editor.addPanel({
@@ -160,7 +179,7 @@ async function main() {
     }))
     await editor.getByRole('tab', { name: 'E2E Tools' }).click()
     check(await editor.getByText('players:').isVisible(), 'a custom panel docks as a tab next to Assets')
-    await editor.screenshot({ path: join(screenshots, '3-custom-panel.png') })
+    await snap(editor, '3-custom-panel.png')
 
     const relevant = errors.filter(e => !e.includes('favicon'))
     check(relevant.length === 0, `no console errors${relevant.length ? `:\n${relevant.join('\n')}` : ''}`)

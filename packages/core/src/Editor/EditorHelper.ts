@@ -7,14 +7,33 @@ import UILabel from '../ui/UILabel'
 export type PropertyField
   = | { type: 'color', label: string, getValue(): string, setValue(v: string): void }
     | { type: 'slider', label: string, min: number, max: number, step: number, getValue(): number, setValue(v: number): void }
+    /** A number without a fixed range, typed or dragged */
+    | { type: 'number', label: string, min?: number, max?: number, step?: number, getValue(): number, setValue(v: number): void }
     | { type: 'checkbox', label: string, getValue(): boolean, setValue(v: boolean): void }
     /** A choice from a list. `refresh` updates the options, called when the field shows */
     | { type: 'select', label: string, options(): { value: string, label: string }[], getValue(): string, setValue(v: string): void, refresh?(): Promise<unknown> }
+    /** A row of buttons, for actions rather than values (Play, Stop...) */
+    | { type: 'buttons', label: string, buttons: { label: string, onClick(): void }[] }
+    /** A small looping preview of the registered particle effect `getValue()` names, by itself */
+    | { type: 'particlePreview', label: string, getValue(): string }
+    /** Text to read, e.g. a status. The panel shows it as it changes */
+    | { type: 'info', label: string, getValue(): string }
 
 export interface EditorHelperAttachment {
   addBindings?(folder: ContainerApi): void
   onMove?(delta: Vector3): void
-  properties?: PropertyField[]
+  /** The fields the Properties panel shows. A function when they change, e.g. with the material graph picked */
+  properties?: PropertyField[] | (() => PropertyField[])
+}
+
+/** The fields an attachment shows now */
+export function attachmentProperties(attachment: EditorHelperAttachment | null | undefined): PropertyField[] | null {
+  const properties = attachment?.properties
+  if (!properties)
+    return null
+  return typeof properties === 'function'
+    ? properties()
+    : properties
 }
 
 /**

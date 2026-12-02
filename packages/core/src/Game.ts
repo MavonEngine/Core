@@ -10,18 +10,23 @@ import type GameObject from './World/GameObject'
 import type { XROptions } from './XR'
 import * as THREE from 'three'
 import BaseGame from './BaseGame'
+import { registerBrush } from './Brushes/BrushRegistry'
 import Camera from './Camera'
 import { registerTslNode } from './Graph/Material/tslNodes'
 import { pluginNodeType, registerNode } from './Graph/NodeRegistry'
 import InputManager from './InputManager'
+import { pluginParticleName, registerParticle } from './Particles/System/ParticlePreviewRegistry'
 import ParticleSystem from './Particles/System/ParticleSystem'
+import { onPluginMessage } from './Plugins/devMessages'
 import PluginHost from './Plugins/PluginHost'
 import { pluginAssetBase } from './Plugins/types'
 import { registerPrefab } from './Prefab/PrefabRegistry'
 import Renderer from './Renderer'
 import { RapierDebugRenderer } from './Renderer/PhysicsRenderer'
 import { registerBuiltinSceneObjects } from './Scene/builtinSceneObjects'
+import { aimAtSun, lightState, restoreLight } from './Scene/environmentSun'
 import { registerSceneObject, sceneObjectKey } from './Scene/SceneObjectRegistry'
+import { applySceneSettings } from './Scene/sceneSettings'
 import { SCENE_NAME_RE, SCENES_DIR } from './Scene/types'
 import Debug from './Utils/Debug'
 import LoadingScreen from './Utils/LoadingScreen'
@@ -154,6 +159,13 @@ export default class Game extends BaseGame {
       this.applySceneSettings(scene.settings)
       scene.on('settingsChanged', (settings: SceneSettings) => this.applySceneSettings(settings))
     })
+    // An environment map named before it loaded, or loaded while the editor is open
+    const reapply = () => {
+      if (this.activeScene)
+        this.applySceneSettings(this.activeScene.settings)
+    }
+    this.resources.on('loaded', reapply)
+    this.resources.on('assetsAdded', reapply)
 
     this.plugins.exposeApis()
     this.plugins.run('setup')
@@ -207,6 +219,12 @@ export default class Game extends BaseGame {
       },
       assetUrl: path => `${pluginAssetBase(loaded.package)}${path.replace(LEADING_SLASHES_RE, '')}`,
       registerPrefab: prefab => registerPrefab({ ...prefab, plugin: loaded.package }),
+      registerBrush: brush => registerBrush({ ...brush, plugin: loaded.package }),
+      registerParticle: (name, entry) => {
+        const key = pluginParticleName(loaded.package, name)
+        registerParticle(key, { label: name, ...entry, plugin: loaded.package })
+        return key
+      },
       registerNode: (definition, tsl) => {
         const type = pluginNodeType(loaded.package, definition.type)
         registerNode({ ...definition, type, plugin: loaded.package })
@@ -219,6 +237,7 @@ export default class Game extends BaseGame {
         registerSceneObject({ ...definition, plugin: loaded.package })
         return sceneObjectKey({ ...definition, plugin: loaded.package })
       },
+      onDevMessage: (event, handler) => onPluginMessage(loaded.package, event, handler),
     }), this.logger, 'client')
     return host
   }
@@ -322,15 +341,29 @@ export default class Game extends BaseGame {
     return new Promise(resolve => this.resources.on('loaded', () => resolve()))
   }
 
-  private applySceneSettings(settings: SceneSettings) {
-    if (settings.background)
-      this.scene.background = new THREE.Color(settings.background)
-    else if (this.scene.background instanceof THREE.Color)
-      this.scene.background = null
+  /** The environment map the active scene's settings put on the scene */
+  private sceneEnvironment?: THREE.Texture
 
-    this.scene.fog = settings.fog
-      ? new THREE.FogExp2(settings.fog.color, settings.fog.density)
-      : null
+  /** What the world's sun light was before the environment map's sun took it over, to put back */
+  private sunBefore?: ReturnType<typeof lightState>
+
+  private applySceneSettings(settings: SceneSettings) {
+    this.sceneEnvironment = applySceneSettings(this.scene, settings, this.resources.items, this.sceneEnvironment)
+
+    // The environment map's sun, for shadows: the world's sun light points from it
+    const light = this.world?.environment?.sunLight
+    if (!light)
+      return
+    const environment = settings.environment
+    if (this.sceneEnvironment && environment?.sun) {
+      this.sunBefore ??= lightState(light)
+      if (aimAtSun(light, this.sceneEnvironment, environment, this.scene.environmentRotation))
+        return
+    }
+    if (this.sunBefore) {
+      restoreLight(light, this.sunBefore)
+      this.sunBefore = undefined
+    }
   }
 
   private resize() {

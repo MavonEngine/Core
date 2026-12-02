@@ -6,7 +6,7 @@
 }
 
 .empty {
-    color: var(--text-secondary);
+    color: var(--text-3);
     text-align: center;
     padding: var(--spacing-2xl) var(--spacing-lg);
     line-height: 1.5;
@@ -17,7 +17,7 @@
     flex-direction: column;
     gap: var(--spacing-md);
     padding-bottom: var(--spacing-lg);
-    border-bottom: 1px solid var(--border-primary);
+    border-bottom: 1px solid var(--line);
 }
 
 .cardHeader {
@@ -31,9 +31,9 @@
     font-size: var(--font-size-xs);
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    background-color: var(--accent-blue);
-    color: var(--text-bright);
-    border-radius: var(--radius-sm);
+    background-color: var(--accent);
+    color: var(--on-accent);
+    border-radius: var(--r-sm);
     padding: 1px 6px;
     flex-shrink: 0;
 }
@@ -53,10 +53,10 @@
 }
 
 .button {
-    background-color: var(--bg-active);
-    border: 1px solid var(--border-active);
-    color: var(--text-primary);
-    border-radius: var(--radius-sm);
+    background-color: var(--surface-btn);
+    border: 1px solid var(--line-strong);
+    color: var(--text);
+    border-radius: var(--r-sm);
     font-family: var(--font-ui);
     font-size: var(--font-size-sm);
     padding: 2px var(--spacing-md);
@@ -65,11 +65,11 @@
 }
 
 .button:hover {
-    background-color: var(--bg-hover);
+    background-color: var(--hover);
 }
 
 .warning {
-    color: var(--accent-yellow);
+    color: var(--warn);
     font-size: var(--font-size-sm);
 }
 
@@ -80,19 +80,19 @@
 }
 
 .body {
-    fill: var(--bg-panel);
-    stroke: var(--border-primary);
+    fill: var(--panel-inset);
+    stroke: var(--line);
 }
 
 .part {
-    fill: var(--bg-hover);
-    stroke: var(--border-active);
+    fill: var(--hover);
+    stroke: var(--line-strong);
     stroke-width: 1;
 }
 
 .pressed {
-    fill: var(--accent-blue);
-    stroke: var(--text-bright);
+    fill: var(--accent);
+    stroke: var(--text);
 }
 
 .fill {
@@ -100,26 +100,26 @@
 }
 
 .fillPressed {
-    fill: var(--accent-blue);
+    fill: var(--accent);
 }
 
 .deadzone {
     fill: none;
-    stroke: var(--accent-orange);
+    stroke: var(--code-num);
     stroke-dasharray: 2 2;
 }
 
 .rawDot {
-    fill: var(--text-secondary);
+    fill: var(--text-3);
 }
 
 .stickDot {
-    fill: var(--accent-green);
+    fill: var(--ok);
 }
 
 .tinyLabel,
 .faceLabel {
-    fill: var(--text-primary);
+    fill: var(--text);
     font-family: var(--font-ui);
     text-anchor: middle;
     pointer-events: none;
@@ -138,7 +138,7 @@
     display: flex;
     justify-content: space-around;
     font-family: var(--font-mono);
-    color: var(--text-label);
+    color: var(--text-3);
 }
 
 .sectionTitle {
@@ -159,11 +159,11 @@
     grid-template-columns: 110px 1fr 48px;
     align-items: center;
     gap: var(--spacing-md);
-    color: var(--text-label);
+    color: var(--text-3);
 }
 
 .rowPressed {
-    color: var(--text-bright);
+    color: var(--text);
 }
 
 .rowLabel {
@@ -181,8 +181,8 @@
 .bar {
     position: relative;
     height: 6px;
-    background-color: var(--bg-input);
-    border-radius: var(--radius-sm);
+    background-color: var(--bg);
+    border-radius: var(--r-sm);
     overflow: hidden;
 }
 
@@ -192,14 +192,14 @@
     top: 0;
     bottom: 0;
     width: 1px;
-    background-color: var(--border-active);
+    background-color: var(--line-strong);
 }
 
 .barFill {
     position: absolute;
     top: 0;
     bottom: 0;
-    background-color: var(--accent-blue);
+    background-color: var(--accent);
 }
 
 .log {
@@ -208,7 +208,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--spacing-xs);
-    color: var(--text-label);
+    color: var(--text-3);
 }
 
 .logEmpty {

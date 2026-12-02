@@ -7,12 +7,14 @@ interface Props {
   btnClass: string
   activeClass: string
   size?: number
+  /** The modes to offer, all by default */
+  modes?: ShadeMode[]
 }
 
-export default function ShadeModeButtons({ shadeMode, onChange, btnClass, activeClass, size = 18 }: Props) {
+export default function ShadeModeButtons({ shadeMode, onChange, btnClass, activeClass, size = 18, modes }: Props) {
   return (
     <>
-      {SHADE_MODES.map(({ mode, label, paths }) => (
+      {SHADE_MODES.filter(({ mode }) => !modes || modes.includes(mode)).map(({ mode, label, paths }) => (
         <button
           key={mode}
           title={label}

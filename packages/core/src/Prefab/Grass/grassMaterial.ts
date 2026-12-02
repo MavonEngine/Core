@@ -1,79 +1,139 @@
 import type { PushPoints } from '../../Shaders/Nodes/pushPoints'
-import { attribute, cos, float, Fn, mat3, mix, modelWorldMatrix, pow, sin, uniform, uv, vec2, vec3, vec4 } from 'three/tsl'
-import { DoubleSide, MeshBasicNodeMaterial } from 'three/webgpu'
-import { valueNoise2D } from '../../Shaders/Nodes/noise'
+import * as tsl from 'three/tsl'
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, MeshLambertNodeMaterial } from 'three/webgpu'
+import { windFieldTexture } from '../Sky/windFieldNode'
 
-export interface GrassUniforms {
-  uTime: ReturnType<typeof uniform<'float'>>
-}
+// TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
+const {
+  attribute,
+  cameraPosition,
+  clamp,
+  cos,
+  float,
+  Fn,
+  length,
+  max,
+  min,
+  mix,
+  pow,
+  select,
+  sin,
+  smoothstep,
+  transformNormalToView,
+  uniform,
+  uv,
+  vec2,
+  vec3,
+  vec4,
+} = tsl as any
+type N = any
 
-export function createGrassUniforms(): GrassUniforms {
+/** What every blade of a layer reads, updated in place each frame */
+export function createGrassUniforms() {
   return {
-    uTime: uniform(0),
+    time: uniform(0),
+    /**
+     * How much of the wind the grass feels now, 0 – 1: it eases into a Wind coming or going rather than snapping (see
+     * Grass). The wind itself, place by place, is the wind field's (windFieldTexture)
+     */
+    windShare: uniform(0),
+    windResponse: uniform(1),
+    sway: uniform(0.25),
+    maxDistance: uniform(70),
+    baseColor: uniform(new Color()),
+    tipColor: uniform(new Color()),
+    colorVariation: uniform(0.25),
   }
 }
 
-/**
- * The grass blades: bent by wind, a random lean and the push points (pushed flat), colored from base to tip.
- * Reads the instanced attributes `offset`, `rotationAngle`, `instanceScale` and `randomLean`.
- */
-export function createGrassMaterial(push: PushPoints, uniforms: GrassUniforms): MeshBasicNodeMaterial {
-  const { uTime } = uniforms
+export type GrassUniforms = ReturnType<typeof createGrassUniforms>
 
-  const material = new MeshBasicNodeMaterial({ side: DoubleSide, fog: false })
+/**
+ * A blade: a strip `segments` high, narrowing to a point, across x (-0.5 – 0.5) and up y (0 – 1). The shader sizes,
+ * turns and bends it per blade
+ */
+export function bladeGeometry(segments: number): BufferGeometry {
+  const positions: number[] = []
+  const uvs: number[] = []
+  const index: number[] = []
+  for (let i = 0; i < segments; i++) {
+    const t = i / segments
+    const w = 0.5 * (1 - t) ** 0.7
+    positions.push(-w, t, 0, w, t, 0)
+    uvs.push(0, t, 1, t)
+  }
+  positions.push(0, 1, 0)
+  uvs.push(0.5, 1)
+  for (let i = 0; i < segments - 1; i++) {
+    const a = i * 2
+    index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+  }
+  const last = (segments - 1) * 2
+  index.push(last, last + 1, segments * 2)
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3))
+  geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2))
+  geometry.setIndex(index)
+  return geometry
+}
+
+/**
+ * The blades' material: each blade placed by its `bladeOffset` and `bladeParams` (turn, height, width, random),
+ * bent by the wind (its direction and gusts rolling across the field), a little sway of its own, and pushed aside by the
+ * push points. Lit like the ground under it (its normal points up), so the sun, the sky's light, shadows and haze reach
+ * it as they reach everything else. `widthScale` widens the far chunks' fewer blades
+ */
+export function createGrassMaterial(u: GrassUniforms, push: PushPoints, widthScale: number): MeshLambertNodeMaterial {
+  const material = new MeshLambertNodeMaterial({ side: DoubleSide })
+  const t = uv().y
 
   material.positionNode = Fn(() => {
-    const offset = attribute('offset', 'vec3')
-    const rotationAngle = attribute('rotationAngle', 'float')
-    const instanceScale = attribute('instanceScale', 'float')
-    const randomLean = attribute('randomLean', 'float')
+    const offset = attribute('bladeOffset', 'vec3').toVar()
+    const params = attribute('bladeParams', 'vec4').toVar()
+    const local = attribute('position', 'vec3')
+    const h = local.y
 
-    // Local transformation: scale blade by instanceScale
-    const centered = attribute('position', 'vec3').toVar()
-    centered.y.mulAssign(instanceScale)
+    // Shorter towards the far end of the distance it's drawn out to, so blades don't pop out
+    const distance = length(offset.xz.sub(cameraPosition.xz))
+    const fade = float(1).sub(smoothstep(u.maxDistance.mul(0.8), u.maxDistance, distance))
+    const height = params.y.mul(fade)
+    const width = params.z.mul(widthScale)
 
-    // Wind direction from noise
-    const windSpeed = 1.0
-    const windStrength = valueNoise2D(offset.xz.mul(0.4).add(vec2(uTime.mul(windSpeed))))
-    const windAngle = windStrength.mul(0.3 * Math.PI)
-    const windDir = vec2(cos(windAngle), sin(windAngle)).toVar()
+    // The wind here: the Wind's, stronger or weaker and turned a little from place to place (the wind field: patches
+    // of layered noise drifting downwind and changing as they go), as game code gets it from skyState.windAt
+    const wind = windFieldTexture().sample(offset.xz).mul(u.windShare).toVar()
+    const speed = length(wind).toVar()
+    const dir = select(speed.greaterThan(0.01), wind.div(max(speed, 0.01)), vec2(1, 0)).toVar()
+    const windBend = clamp(speed.div(14), 0, 1.4).mul(u.windResponse)
+    // Each blade's own lean and sway, in its own direction
+    const ownAngle = params.w.mul(Math.PI * 2)
+    const own = vec2(cos(ownAngle), sin(ownAngle))
+    const sway = sin(u.time.mul(params.w.mul(0.8).add(1.3)).add(params.w.mul(17)).add(offset.x.mul(0.3))).mul(u.sway).mul(0.35)
+    const bend = dir.mul(windBend).add(own.mul(sway.add(params.w.sub(0.5).mul(0.25)))).toVar()
 
-    const leanFactor = centered.y.toVar()
+    // Pushed away from the push points
+    push.forEach(offset, (influence: N, dist: N, point: N) => {
+      const away = select(dist.greaterThan(0.001), offset.xz.sub(point.xz).div(max(dist, 0.001)), own)
+      bend.addAssign(away.mul(influence).mul(1.6))
+    })
 
-    // Pushed down around the push points
-    const worldInstancePos = modelWorldMatrix.mul(vec4(offset, 1)).xyz
-    const pushInfluence = push.maxInfluence(worldInstancePos)
-
-    // Bending that increases with height
-    const heightBendFactor = pow(centered.y, 1.5)
-    const bendAmount = randomLean.add(windDir.x).mul(heightBendFactor).mul(0.8)
-    const pushBend = pushInfluence.mul(leanFactor)
-
-    centered.x.addAssign(bendAmount)
-    centered.z.addAssign(windDir.y.mul(leanFactor).mul(0.2))
-    centered.y.subAssign(pushBend)
-
-    const c = cos(rotationAngle)
-    const s = sin(rotationAngle)
-    // Column major, like GLSL's mat3(...)
-    const rotationY = mat3(
-      c,
-      float(0),
-      s,
-      float(0),
-      float(1),
-      float(0),
-      s.negate(),
-      float(0),
-      c,
-    )
-
-    return rotationY.mul(centered).add(offset)
+    const amount = min(length(bend), 1.4).toVar()
+    const bendDir = select(amount.greaterThan(0.001), bend.div(max(length(bend), 0.001)), own)
+    // Along a curve: out by the square of the height, down so the blade keeps about its length
+    const out = height.mul(amount).mul(pow(h, 2)).mul(0.85)
+    const up = height.mul(h).mul(float(1).sub(amount.mul(amount).mul(h).mul(0.3)))
+    const across = vec2(cos(params.x), sin(params.x)).mul(local.x).mul(width)
+    return vec3(offset.x.add(across.x).add(bendDir.x.mul(out)), offset.y.add(up), offset.z.add(across.y).add(bendDir.y.mul(out)))
   })()
 
-  const baseColor = vec3(0.05, 0.2, 0.01)
-  const tipColor = vec3(0.5, 0.5, 0.1)
-  material.colorNode = vec4(mix(tipColor, baseColor, uv().y), 1)
+  material.normalNode = transformNormalToView(vec3(0, 1, 0))
+
+  material.colorNode = Fn(() => {
+    const own = attribute('bladeParams', 'vec4').w
+    const color = mix(u.baseColor, u.tipColor, pow(t, 1.2)).mul(own.sub(0.5).mul(u.colorVariation).add(1))
+    // Darker down among the blades
+    return vec4(color.mul(mix(0.45, 1, t)), 1)
+  })()
 
   return material
 }

@@ -1,120 +1,196 @@
 .wrapper {
     position: relative;
-    display: flex;
-    flex-direction: column;
     width: 100%;
     height: 100%;
+    overflow: hidden;
+    background: var(--viewport-bg);
 }
 
+/* The whole viewport, under the floating controls. Never scrolls: the canvas fits it, whatever size it was last given */
 .canvas {
-    width: 100%;
-    height: 100%;
-    background-color: var(--bg-viewport);
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
 }
 
-.toolbar {
+.canvas > canvas {
+    width: 100% !important;
+    height: 100% !important;
+}
+
+/* Floating HUD: the transform palette (top left) and view controls (top right) */
+.palette,
+.viewButton,
+.popup {
+    border: 1px solid var(--line-control);
+    background: var(--overlay);
+    box-shadow: var(--shadow-float);
+    backdrop-filter: blur(6px);
+}
+
+.palette {
+    position: absolute;
+    left: 14px;
+    top: 14px;
+    z-index: 10;
     display: flex;
     align-items: center;
-    height: 32px;
-    padding: 0 var(--spacing-md);
-    gap: var(--spacing-sm);
-    background-color: var(--bg-toolbar);
-    border-bottom: 1px solid var(--border-primary);
-    flex-shrink: 0;
+    gap: 2px;
+    padding: 4px;
+    border-radius: var(--r-xl);
 }
 
 .toolBtn {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
-    border: none;
-    border-radius: var(--radius-sm);
-    background: none;
-    color: var(--icon-default);
-    cursor: pointer;
-    transition: background-color 0.1s ease, color 0.1s ease;
+    width: 32px;
+    height: 32px;
     padding: 0;
+    border: none;
+    border-radius: var(--r-md);
+    background: none;
+    color: var(--text-3);
+    transition: background-color 0.1s ease, color 0.1s ease;
 }
 
 .toolBtn:hover {
-    background-color: var(--bg-hover);
-    color: var(--icon-active);
+    background-color: var(--hover);
+    color: var(--text);
 }
 
-.toolBtn.active {
-    background-color: var(--accent-blue);
-    color: var(--icon-active);
+/* The tool in use */
+.toolBtn.active,
+.toolBtn.active:hover {
+    background-color: var(--accent);
+    color: var(--on-accent);
+}
+
+/* A toggle that is on, or a popup that is open */
+.toolBtn.on,
+.toolBtn.on:hover {
+    background-color: var(--accent-tint);
+    color: var(--accent-text);
 }
 
 .separator {
     width: 1px;
-    height: 16px;
-    background-color: var(--border-primary);
+    height: 20px;
+    margin: 0 4px;
+    background-color: var(--line-control);
     flex-shrink: 0;
 }
 
-.toolbarRight {
+.viewControls {
     position: absolute;
-    top: 2px;
-    right: var(--spacing-md);
-    display: flex;
-    gap: var(--spacing-sm);
+    right: 14px;
+    top: 14px;
     z-index: 10;
-    pointer-events: all;
-    align-items: flex-start;
-}
-
-.overlayDropdown {
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 0;
-    background-color: var(--bg-panel);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-md);
-    padding: var(--spacing-lg);
-    min-width: 180px;
-    z-index: 20;
     display: flex;
-    flex-direction: column;
-    gap: var(--spacing-sm);
-    font-family: var(--font-ui);
-    font-size: var(--font-size-lg);
+    gap: 8px;
 }
 
-.overlaySection {
-    font-size: var(--font-size-sm);
-    color: var(--text-secondary);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    margin-top: 6px;
-    margin-bottom: 2px;
-}
-
-.overlaySection:first-child {
-    margin-top: 0;
-}
-
-.overlayRow {
+.viewButton {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: var(--r-lg);
+    color: var(--text-2);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.06em;
     display: flex;
     align-items: center;
-    gap: var(--spacing-md);
-    font-size: var(--font-size-lg);
-    color: var(--text-primary);
-    cursor: pointer;
-    padding: 2px 0;
+    gap: 8px;
+}
+
+.viewButton:hover,
+.viewButton[aria-expanded='true'] {
+    color: var(--text);
+    border-color: var(--line-accent);
+}
+
+.popupAnchor {
+    position: relative;
+}
+
+.popup {
+    position: absolute;
+    top: calc(100% + 8px);
+    z-index: 20;
+    min-width: 180px;
+    padding: 8px;
+    border-radius: var(--r-xl);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    color: var(--text-2);
+}
+
+.popupLeft {
+    left: -4px;
+}
+
+.popupRight {
+    right: 0;
+    min-width: 150px;
+}
+
+.popupSection {
+    padding: 6px 6px 2px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.popupRow,
+.popupOption {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 28px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: none;
+    color: var(--text-2);
+    font-size: 13px;
+    text-align: left;
     user-select: none;
 }
 
-.overlayRow:hover {
-    color: var(--text-bright);
+.popupRow:hover,
+.popupOption:hover {
+    background-color: var(--hover);
+    color: var(--text);
 }
 
-.overlayRow input[type="checkbox"] {
-    accent-color: var(--accent-blue);
+.popupRow input[type='checkbox'] {
+    accent-color: var(--accent);
     width: 14px;
     height: 14px;
-    cursor: pointer;
+    margin: 0;
     flex-shrink: 0;
+}
+
+.selectedOption,
+.selectedOption:hover {
+    background-color: var(--accent-tint);
+    color: var(--accent-text);
+}
+
+.axisGizmo {
+    position: absolute;
+    right: 18px;
+    bottom: 18px;
+    z-index: 10;
+    pointer-events: none;
+}
+
+.axisBackground {
+    fill: var(--overlay);
+    stroke: var(--line-control);
 }

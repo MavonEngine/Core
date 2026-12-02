@@ -5,7 +5,7 @@
     height: 100%;
     min-height: 0;
     font-size: var(--font-size-sm);
-    color: var(--text-primary);
+    color: var(--text);
 }
 
 .toolbar {
@@ -18,30 +18,30 @@
 .toolbar select,
 .toolbar input[type='search'],
 .toolbar button {
-    background-color: var(--bg-input);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    color: var(--text-primary);
+    background-color: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    color: var(--text);
     font-family: var(--font-ui);
     font-size: var(--font-size-sm);
     padding: 2px var(--spacing-md);
 }
 
 .toolbar button {
-    background-color: var(--bg-active);
-    border-color: var(--border-active);
+    background-color: var(--surface-btn);
+    border-color: var(--line-strong);
     cursor: pointer;
 }
 
 .toolbar button:hover {
-    background-color: var(--bg-hover);
+    background-color: var(--hover);
 }
 
 .toolbar label {
     display: flex;
     align-items: center;
     gap: var(--spacing-sm);
-    color: var(--text-label);
+    color: var(--text-3);
     white-space: nowrap;
     cursor: pointer;
 }
@@ -54,7 +54,7 @@
     display: flex;
     align-items: center;
     gap: var(--spacing-sm);
-    color: var(--text-secondary);
+    color: var(--text-3);
     font-family: var(--font-mono);
     white-space: nowrap;
 }
@@ -64,18 +64,18 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background-color: var(--accent-green);
+    background-color: var(--ok);
 }
 
 .dotOff {
-    background-color: var(--accent-red);
+    background-color: var(--danger);
 }
 
 .timeline {
     width: 100%;
     flex-shrink: 0;
-    background-color: var(--bg-input);
-    border-radius: var(--radius-sm);
+    background-color: var(--bg);
+    border-radius: var(--r-sm);
 }
 
 .body {
@@ -95,7 +95,7 @@
     flex: 1;
     min-width: 200px;
     overflow: auto;
-    border-left: 1px solid var(--border-primary);
+    border-left: 1px solid var(--line);
     padding-left: var(--spacing-lg);
 }
 
@@ -123,11 +123,11 @@
 }
 
 .table tbody tr:hover {
-    background-color: var(--bg-hover);
+    background-color: var(--hover);
 }
 
 .table tbody tr.selected {
-    background-color: var(--bg-selected);
+    background-color: var(--accent-tint);
 }
 
 .time {
@@ -135,33 +135,33 @@
 }
 
 .out .arrow {
-    color: var(--accent-blue);
+    color: var(--accent);
 }
 
 .in .arrow {
-    color: var(--accent-green);
+    color: var(--ok);
 }
 
 .event .arrow,
 .event .type {
-    color: var(--accent-yellow);
+    color: var(--warn);
 }
 
 .peer {
     max-width: 90px;
     overflow: hidden;
     text-overflow: ellipsis;
-    color: var(--text-secondary);
+    color: var(--text-3);
 }
 
 .bytes {
     text-align: right;
-    color: var(--text-label);
+    color: var(--text-3);
 }
 
 .info {
     width: 100%;
-    color: var(--text-secondary);
+    color: var(--text-3);
 }
 
 .sectionTitle {
@@ -176,7 +176,7 @@
     margin: 0;
     font-family: var(--font-mono);
     font-size: var(--font-size-sm);
-    color: var(--text-label);
+    color: var(--text-3);
     white-space: pre-wrap;
     word-break: break-word;
     user-select: text;
@@ -189,17 +189,17 @@
 }
 
 .syncSummary {
-    color: var(--text-label);
+    color: var(--text-3);
     line-height: 1.5;
 }
 
 .note {
-    color: var(--text-secondary);
+    color: var(--text-3);
     line-height: 1.5;
 }
 
 .error {
-    color: var(--accent-yellow);
+    color: var(--warn);
     line-height: 1.5;
     margin-bottom: var(--spacing-md);
 }
@@ -207,8 +207,8 @@
 .guest {
     margin-left: var(--spacing-sm);
     padding: 0 4px;
-    border-radius: var(--radius-sm);
-    background-color: var(--bg-input);
-    color: var(--accent-yellow);
+    border-radius: var(--r-sm);
+    background-color: var(--bg);
+    color: var(--warn);
     font-size: var(--font-size-xs);
 }

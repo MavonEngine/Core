@@ -8,6 +8,7 @@ import type { Material, MeshBasicMaterial, Object3DEventMap } from 'three'
 import type { TransformControlsMode } from 'three/examples/jsm/controls/TransformControls.js'
 import type { FocusTarget } from './Editor/EditorCameraControls'
 import type { EditorPanelDefinition } from './Editor/panels'
+import { setAutoLodView } from '@mavonengine/core/AutoLod/AutoLodMesh'
 import EditorHelper from '@mavonengine/core/Editor/EditorHelper'
 import Game from '@mavonengine/core/Game'
 import { SCENE_SAVE_PATH } from '@mavonengine/core/Plugins/types'
@@ -17,6 +18,8 @@ import { TransformControls } from 'three/examples/jsm/controls/TransformControls
 import { outline } from 'three/examples/jsm/tsl/display/OutlineNode.js'
 import { color, vec4 } from 'three/tsl'
 import { applyShadeMode } from './Editor/applyShadeMode'
+import BrushTool from './Editor/Brushes/BrushTool'
+import { installConsoleCapture } from './Editor/Console/consoleCapture'
 import { DEFAULT_SCENE_NAME, demoScene } from './Editor/demoScene'
 import EditorCameraControls from './Editor/EditorCameraControls'
 import NetworkOverlay from './Editor/Network/NetworkOverlay'
@@ -25,7 +28,11 @@ import { registerEditorPanel, unregisterEditorPanel } from './Editor/panels'
 export type { EditorPanelDefinition, EditorPanelLocation } from './Editor/panels'
 export { registerEditorPanel, unregisterEditorPanel } from './Editor/panels'
 
-export type ShadeMode = 'solid' | 'flat' | 'wireframe'
+// Keep what the game logs from the start, for the Console panel, not only from when the editor opens
+installConsoleCapture()
+
+/** `lod` colours Auto LOD meshes' triangles by their detail level, and shows the rest grey */
+export type ShadeMode = 'solid' | 'flat' | 'wireframe' | 'lod'
 
 export default class Editor extends EventEmitter implements IEditor, GameObjectInterface {
   cameraControls!: EditorCameraControls
@@ -48,6 +55,9 @@ export default class Editor extends EventEmitter implements IEditor, GameObjectI
 
   /** Server ghosts and sync rings in the viewport, switched on from the Network panel */
   networkOverlay!: NetworkOverlay
+
+  /** Sculpt, paint and scatter brushes, the built-in ones and the plugins', see the Brushes panel */
+  brushes!: BrushTool
 
   availableAssetCategories!: string[]
   activeAssetCategory: 'Object' | '_texture' | 'CubeTexture' | 'AudioBuffer' | 'Font' = 'Object'
@@ -134,10 +144,12 @@ export default class Editor extends EventEmitter implements IEditor, GameObjectI
       () => this.focusTarget(),
     )
     this.networkOverlay = new NetworkOverlay()
+    this.brushes = new BrushTool(this)
 
     this.watchScene(Game.instance().activeScene)
     Game.instance().on('sceneLoaded', (scene: GameScene) => {
       this.deselect()
+      this.brushes.clearHistory()
       this.watchScene(scene)
       this.trigger('sceneChanged')
     })
@@ -199,7 +211,12 @@ export default class Editor extends EventEmitter implements IEditor, GameObjectI
 
   private applyShadeMode(mode: ShadeMode) {
     this.shadeMode = mode
+    // Auto LOD's level view swaps materials too: off before the meshes get theirs back, on once they have
+    if (mode !== 'lod')
+      setAutoLodView(false)
     applyShadeMode(Game.instance().scene, mode, this.originalMaterials, this.shadeOverrideMaterials, this.flatColors)
+    if (mode === 'lod')
+      setAutoLodView(true)
   }
 
   /** The selection's bounds, for the camera to frame (F) and orbit around (Alt + drag) */
@@ -280,8 +297,8 @@ export default class Editor extends EventEmitter implements IEditor, GameObjectI
   }
 
   private handleCanvasClick(ev: MouseEvent) {
-    // Alt + left drag orbits the camera around the selection, so it must not change it
-    if (ev.button === 0 && !ev.altKey) {
+    // Alt + left drag orbits the camera around the selection, so it must not change it. A brush paints instead
+    if (ev.button === 0 && !ev.altKey && !this.brushes.active) {
       if (this.transformControls && (this.transformControls.dragging || this.transformControls.axis !== null)) {
         return
       }
@@ -306,6 +323,17 @@ export default class Editor extends EventEmitter implements IEditor, GameObjectI
       this.transformControls.addEventListener('dragging-changed', (event) => {
         this.cameraControls.enabled = !event.value
       })
+      // The editor theme's axis colours (see global.css), three's own where the UI isn't styled
+      const theme = typeof getComputedStyle === 'undefined'
+        ? undefined
+        : getComputedStyle(document.documentElement)
+      const token = (name: string, fallback: number) => theme?.getPropertyValue(name).trim() || fallback
+      this.transformControls.setColors(
+        token('--axis-x', 0xFF0000),
+        token('--axis-y', 0x00FF00),
+        token('--axis-z', 0x0000FF),
+        token('--warn', 0xFFFF00),
+      )
       const tcHelper = this.transformControls.getHelper()
       tcHelper.userData.isEditorInternal = true
       Game.instance().scene.add(tcHelper)
@@ -451,6 +479,7 @@ export default class Editor extends EventEmitter implements IEditor, GameObjectI
     this.updateCamera(delta)
     this.helpers.forEach(h => h.update(delta))
     this.networkOverlay.update()
+    this.brushes.update()
   }
 
   updateCamera(delta: number) {
@@ -464,6 +493,7 @@ export default class Editor extends EventEmitter implements IEditor, GameObjectI
     this.outlinePass.dispose()
     this.cameraControls.dispose()
     this.networkOverlay.dispose()
+    this.brushes.dispose()
     this.shadeOverrideMaterials.forEach(m => m.dispose())
     this.shadeOverrideMaterials.clear()
     this.originalMaterials.clear()

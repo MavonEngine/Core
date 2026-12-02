@@ -33,3 +33,43 @@ describe('sizes', () => {
     expect(listener).toHaveBeenCalled()
   })
 })
+
+describe('following an element', () => {
+  it('takes the element\'s size, ignores the window\'s, and goes back to it', () => {
+    let observed: (() => void) | undefined
+    const disconnect = vi.fn()
+    ;(globalThis as any).ResizeObserver = class {
+      constructor(callback: () => void) {
+        observed = callback
+      }
+
+      observe() {}
+      disconnect = disconnect
+    }
+    const element = { clientWidth: 800, clientHeight: 568 } as HTMLElement
+    const sizes = new Sizes()
+    const listener = vi.fn()
+    sizes.on('resize', listener)
+
+    sizes.follow(element)
+    expect([sizes.width, sizes.height]).toEqual([800, 568])
+
+    // The window grows: the viewport is what counts
+    window.innerWidth = 1920
+    window.innerHeight = 1080
+    window.dispatchEvent(new Event('resize'))
+    expect([sizes.width, sizes.height]).toEqual([800, 568])
+
+    // The panel is dragged
+    Object.assign(element, { clientWidth: 600 })
+    observed!()
+    expect([sizes.width, sizes.height]).toEqual([600, 568])
+    const calls = listener.mock.calls.length
+    observed!()
+    expect(listener).toHaveBeenCalledTimes(calls)
+
+    sizes.follow()
+    expect(disconnect).toHaveBeenCalled()
+    expect([sizes.width, sizes.height]).toEqual([1920, 1080])
+  })
+})

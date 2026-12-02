@@ -1,21 +1,27 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 import type { EnabledPlugin } from './ProjectConfig.js'
-import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import type { ReleaseFile } from './release.js'
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { graphFilePath, readGraphFile, resolveGraphFile, writeGraphFile } from '../Graph/loadGraphFile.js'
 import { GRAPH_NAME_RE, GRAPHS_DIR, isFunctionGraph } from '../Graph/types.js'
+import { VEGETATION_NAME_RE } from '../Prefab/Foliage/vegetationGroupData.js'
+import { deleteVegetationFile, readVegetationGroups, writeVegetationFile } from '../Prefab/Foliage/vegetationGroupFiles.js'
+import { deleteBrushFile, listBrushes, writeBrushFile } from '../Scatter/loadBrushFile.js'
+import { BRUSH_NAME_RE } from '../Scatter/scatterBrush.js'
 import { sceneFilePath, writeSceneFile } from '../Scene/loadSceneFile.js'
 import { SCENE_NAME_RE, SCENES_DIR } from '../Scene/types.js'
 import { DevBridgeHub, handleBridgeRequest } from './devBridge.js'
-import { DevPluginHost } from './DevPluginHost.js'
-import { fromLocalhost, fromThisPage, readBody } from './devRequest.js'
+import { DevPluginHost, pluginFilesDir } from './DevPluginHost.js'
+import { fromLocalhost, fromThisPage, readBinaryBody, readBody } from './devRequest.js'
 import { DEV_CONTROL_TOKEN_ENV, DEV_CONTROL_TOKEN_HEADER, DEV_CONTROL_URL_ENV, invalidPackages, PLUGIN_INSTALL_PATH } from './install.js'
 import { assetsDir, CONFIG_FILE, enabledPlugins, findConfigRoot, pluginGraphDirs, pluginInfos, readConfig, recordPrefabUsage, releaseAssets, resolveInside } from './ProjectConfig.js'
-import { GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, pluginAssetBase, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH } from './types.js'
+import { pluginReleaseFiles } from './release.js'
+import { AUTO_LOD_SAVE_PATH, BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, pluginAssetBase, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH, VEGETATION_PATH } from './types.js'
 
-export { GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, PLUGIN_INSTALL_PATH, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH }
+export { AUTO_LOD_SAVE_PATH, BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, PLUGIN_INSTALL_PATH, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH, VEGETATION_PATH }
 
 export const VIRTUAL_PLUGINS_ID = 'virtual:mavonengine/plugins'
 const RESOLVED_VIRTUAL_PLUGINS_ID = `\0${VIRTUAL_PLUGINS_ID}`
@@ -37,6 +43,10 @@ if (import.meta.hot)
 
 const MAX_BODY_BYTES = 4096
 const MAX_SCENE_BYTES = 20 * 1024 * 1024
+const MAX_AUTO_LOD_BYTES = 512 * 1024 * 1024
+const MODEL_RE = /\.(?:glb|gltf)$/i
+/** 'MLOD', the first bytes of a `.lod.bin` */
+const AUTO_LOD_MAGIC = 0x444F4C4D
 const SCENE_URL_RE = new RegExp(`^/${SCENES_DIR}/([\\w-]+)\\.json$`)
 const GRAPH_EXT = '.graph.json'
 // `/graphs/<name>.graph.json` for the project's, `/graphs/<package>/<name>.graph.json` for a plugin's
@@ -104,7 +114,8 @@ export function fillAppName(html: string, appName: string | undefined): string {
  * - in dev, serves plugin assets under `/plugins/<package>/` and records the prefabs the editor places
  * - in dev, lists the project's plugins with their version and readme for the editor's Plugins view
  * - in dev, under `mavonengine dev`, lets the editor install packages: the request is handed to that process
- * - on build, copies only the plugin assets the release needs into `plugins/<package>/`
+ * - on build, copies only the plugin assets the release needs into `plugins/<package>/`, with the files plugins brought
+ *   into the project (their `filesDir`) that the scenes use, which their dev entries' `release()` fetch again if needed
  * - in dev, the dev bridge: tools can inspect the open game tabs (renderer, world, logs, screenshots)
  * - in dev, runs the plugins' dev entries and routes `/__mavonengine/plugins/<package>/` to them
  */
@@ -114,6 +125,10 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
   let loadedSignature: string | undefined
   /** The same without the options of plugins that turned off `reloadOnOptions`, to reload only when that changes */
   let loadedReloadSignature: string | undefined
+  /** The dev server, to watch the entries of the plugins it loads */
+  let devServer: ViteDevServer | undefined
+  /** In dev, the plugin client entries the module imports, by file: rebuilding one reloads the page */
+  const watchedEntries = new Map<string, string>()
 
   const projectRoot = () => options.root ?? findConfigRoot(config.root)
 
@@ -134,10 +149,15 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
 
   const warn = (message: string) => config.logger.warn(`[mavonengine] ${message}`)
 
+  /** In a build: the files plugins brought into the project that the release ships */
+  let releaseFiles: ReleaseFile[] = []
+
   const devBridge = options.devBridge ?? true
   let bridge: DevBridgeHub | undefined
   let devPlugins: DevPluginHost | undefined
   let devPluginsRoot: string | undefined
+  /** The dev server's socket to the open pages, for the dev entries' `ctx.notify()` */
+  let sendToPages: ((event: string, data: unknown) => void) | undefined
 
   /** Start, restart or stop the plugins' dev entries for the project root as it is now */
   const syncDevPlugins = () => {
@@ -156,6 +176,7 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
               warn,
               error: message => config.logger.error(`[mavonengine] ${message}`),
             },
+            send: (event, data) => sendToPages?.(event, data),
           })
         : undefined
     }
@@ -209,10 +230,14 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
 
       // In a release, tell the game which plugin assets exist so it doesn't request the ones left out
       const shipped = config.command === 'build'
-        ? shippedAssetsByPackage(root)
+        ? shippedAssetsByPackage(root, releaseFiles)
         : undefined
 
-      return generatePluginsModule(plugins, shipped)
+      if (config.command !== 'serve')
+        return generatePluginsModule(plugins, shipped)
+
+      watchEntries(plugins)
+      return generatePluginsModule(plugins, shipped, entryVersions(plugins))
     },
 
     transformIndexHtml: {
@@ -252,7 +277,11 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
     },
 
     async configureServer(server) {
+      devServer = server
+      sendToPages = (event, data) => server.ws.send(event, data)
       watchConfig(server)
+      server.watcher.on('change', onEntryChange)
+      server.watcher.on('add', onEntryChange)
       if (devBridge)
         bridge = new DevBridgeHub(server.ws)
       await syncDevPlugins()
@@ -293,8 +322,23 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
         if ((req.method === 'GET' || req.method === 'HEAD') && SCENE_URL_RE.test(url) && serveScene(url, req, res))
           return
 
+        if (req.method === 'POST' && url === AUTO_LOD_SAVE_PATH) {
+          handleAutoLodSave(req, res)
+          return
+        }
+
         if (req.method === 'POST' && url === GRAPH_SAVE_PATH) {
           handleGraphSave(req, res)
+          return
+        }
+
+        if ((req.method === 'GET' || req.method === 'POST') && url === BRUSHES_PATH) {
+          handleBrushes(req, res)
+          return
+        }
+
+        if ((req.method === 'GET' || req.method === 'POST') && url === VEGETATION_PATH) {
+          handleVegetation(req, res)
           return
         }
 
@@ -310,6 +354,23 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
           return
 
         next()
+      })
+    },
+
+    async buildStart() {
+      releaseFiles = []
+      const root = projectRoot()
+      if (config.command !== 'build' || config.build.ssr || !root)
+        return
+      releaseFiles = await pluginReleaseFiles({
+        projectRoot: root,
+        clientRoot: resolve(config.root),
+        publicDir: resolve(config.publicDir || join(config.root, 'public')),
+        logger: {
+          info: message => config.logger.info(`[mavonengine] ${message}`),
+          warn,
+          error: message => config.logger.error(`[mavonengine] ${message}`),
+        },
       })
     },
 
@@ -387,6 +448,19 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
           ? ''
           : 's'}`)
       }
+
+      for (const file of releaseFiles) {
+        this.emitFile({
+          type: 'asset',
+          fileName: `plugins/${file.package}/${file.path}`,
+          source: readFileSync(file.from),
+        })
+      }
+      if (releaseFiles.length) {
+        config.logger.info(`[mavonengine] Shipping ${releaseFiles.length} file${releaseFiles.length === 1
+          ? ''
+          : 's'} plugins imported, those the scenes use`)
+      }
     },
   }
 
@@ -447,11 +521,67 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
     server.watcher.on('unlink', onChange)
   }
 
-  function servePluginAsset(url: string, req: IncomingMessage, res: ServerResponse): boolean {
+  /**
+   * Watch the plugins' client entries in dev. Vite serves a plugin installed through node_modules (a linked one, or one
+   * from `file:`) as a dependency, cached by the browser for a year, and doesn't watch it
+   */
+  function watchEntries(plugins: Pick<EnabledPlugin, 'package' | 'entry'>[]) {
+    watchedEntries.clear()
+    for (const plugin of plugins)
+      watchedEntries.set(resolve(plugin.entry), plugin.package)
+    devServer?.watcher.add([
+      ...watchedEntries.keys(),
+    ])
+  }
+
+  /** A rebuilt plugin: regenerate the module, so it imports the new build under a new URL, and reload the page */
+  function onEntryChange(file: string) {
+    const pkg = watchedEntries.get(resolve(file))
+    if (!pkg || !devServer)
+      return
+    const module = devServer.moduleGraph.getModuleById(RESOLVED_VIRTUAL_PLUGINS_ID)
+    if (module)
+      devServer.moduleGraph.invalidateModule(module)
+    config.logger.info(`[mavonengine] ${pkg} was rebuilt, reloading`)
+    devServer.ws.send({ type: 'full-reload' })
+  }
+
+  /**
+   * A plugin's file at `path` (`/plugins/<package>/...`): what the plugin ships, then what it brought into the project.
+   * With the plugin's package and where the project keeps its files
+   */
+  function pluginAsset(path: string): { file?: string, filesDir: string, relative: string } | undefined {
     const root = projectRoot()
     if (!root)
-      return false
+      return undefined
 
+    let plugins: EnabledPlugin[]
+    try {
+      plugins = enabledPlugins(root, 'client').plugins
+    }
+    catch {
+      return undefined
+    }
+
+    for (const plugin of plugins) {
+      const base = pluginAssetBase(plugin.package)
+      if (!path.startsWith(base))
+        continue
+
+      const relative = path.slice(base.length)
+      const filesDir = pluginFilesDir(root, plugin.package)
+      const file = [
+        assetsDir(plugin),
+        filesDir,
+      ]
+        .map(dir => resolveInside(dir, relative))
+        .find(candidate => candidate && existsSync(candidate) && statSync(candidate).isFile())
+      return { file, filesDir, relative }
+    }
+    return undefined
+  }
+
+  function servePluginAsset(url: string, req: IncomingMessage, res: ServerResponse): boolean {
     let path: string
     try {
       path = decodeURIComponent(url)
@@ -460,35 +590,19 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       return false
     }
 
-    let plugins: EnabledPlugin[]
-    try {
-      plugins = enabledPlugins(root, 'client').plugins
-    }
-    catch {
+    const file = pluginAsset(path)?.file
+    if (!file)
       return false
-    }
 
-    for (const plugin of plugins) {
-      const base = pluginAssetBase(plugin.package)
-      if (!path.startsWith(base))
-        continue
-
-      const file = resolveInside(assetsDir(plugin), path.slice(base.length))
-      if (!file || !existsSync(file) || !statSync(file).isFile())
-        return false
-
-      res.statusCode = 200
-      res.setHeader('Content-Type', contentType(file))
-      res.setHeader('Content-Length', statSync(file).size)
-      res.setHeader('Cache-Control', 'no-cache')
-      if (req.method === 'HEAD')
-        res.end()
-      else
-        createReadStream(file).pipe(res)
-      return true
-    }
-
-    return false
+    res.statusCode = 200
+    res.setHeader('Content-Type', contentType(file))
+    res.setHeader('Content-Length', statSync(file).size)
+    res.setHeader('Cache-Control', 'no-cache')
+    if (req.method === 'HEAD')
+      res.end()
+    else
+      createReadStream(file).pipe(res)
+    return true
   }
 
   /** `<project root>/scenes`, the Vite root when there is no mavonengine.json */
@@ -638,6 +752,207 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       }
       catch (err) {
         reply(400, { error: (err as Error).message })
+      }
+    }, (err: Error) => reply(413, { error: err.message }))
+  }
+
+  /** GET: every brush of the project and the enabled plugins. POST { name, brush }: save one, POST { name, delete: true }: remove one */
+  function handleBrushes(req: IncomingMessage, res: ServerResponse) {
+    const reply = (status: number, body: object) => {
+      res.statusCode = status
+      res.setHeader('Content-Type', 'application/json')
+      res.setHeader('Cache-Control', 'no-store')
+      res.end(JSON.stringify(body))
+    }
+    const root = projectRoot() ?? config.root
+
+    if (req.method === 'GET') {
+      reply(200, {
+        brushes: listBrushes(root, (file, err) => config.logger.warn(`[mavonengine] Skipping brush ${file}: ${err.message}`)),
+      })
+      return
+    }
+
+    if (!fromLocalhost(req)) {
+      reply(403, { error: 'Only available from localhost' })
+      return
+    }
+
+    readBody(req, MAX_SCENE_BYTES).then((body) => {
+      let request: { name?: unknown, brush?: unknown, delete?: unknown }
+      try {
+        request = JSON.parse(body)
+      }
+      catch {
+        reply(400, { error: 'Expected a JSON body' })
+        return
+      }
+
+      const { name } = request
+      if (typeof name !== 'string' || !BRUSH_NAME_RE.test(name)) {
+        reply(400, { error: 'Expected { name, brush } with a name of letters, digits, - and _' })
+        return
+      }
+
+      try {
+        if (request.delete === true) {
+          deleteBrushFile(root, name)
+          config.logger.info(`[mavonengine] Deleted brush ${name}`)
+          reply(200, { deleted: true })
+          return
+        }
+        const brush = writeBrushFile(root, name, request.brush)
+        config.logger.info(`[mavonengine] Saved brush ${name} (${brush.entries.length} assets)`)
+        reply(200, { saved: true, brush })
+      }
+      catch (err) {
+        reply(400, { error: (err as Error).message })
+      }
+    }, (err: Error) => reply(413, { error: err.message }))
+  }
+
+  function handleVegetation(req: IncomingMessage, res: ServerResponse) {
+    const reply = (status: number, body: object) => {
+      res.statusCode = status
+      res.setHeader('Content-Type', 'application/json')
+      res.setHeader('Cache-Control', 'no-store')
+      res.end(JSON.stringify(body))
+    }
+    const root = projectRoot() ?? config.root
+
+    if (req.method === 'GET') {
+      reply(200, {
+        groups: readVegetationGroups(root, (file, err) => config.logger.warn(`[mavonengine] Skipping vegetation group ${file}: ${err.message}`)),
+      })
+      return
+    }
+
+    if (!fromLocalhost(req)) {
+      reply(403, { error: 'Only available from localhost' })
+      return
+    }
+
+    readBody(req, MAX_SCENE_BYTES).then((body) => {
+      let request: { name?: unknown, group?: unknown, delete?: unknown }
+      try {
+        request = JSON.parse(body)
+      }
+      catch {
+        reply(400, { error: 'Expected a JSON body' })
+        return
+      }
+
+      const { name } = request
+      if (typeof name !== 'string' || !VEGETATION_NAME_RE.test(name)) {
+        reply(400, { error: 'Expected { name, group } with a name of letters, digits, - and _' })
+        return
+      }
+
+      try {
+        if (request.delete === true) {
+          deleteVegetationFile(root, name)
+          config.logger.info(`[mavonengine] Deleted vegetation group ${name}`)
+          reply(200, { deleted: true })
+          return
+        }
+        const group = writeVegetationFile(root, name, request.group)
+        config.logger.info(`[mavonengine] Saved vegetation group ${name} (${group.entries.length} models)`)
+        reply(200, { saved: true, group })
+      }
+      catch (err) {
+        reply(400, { error: (err as Error).message })
+      }
+    }, (err: Error) => reply(413, { error: err.message }))
+  }
+
+  /** POST ?model=<path>: saves the body, a model's Auto LOD clusters, as `<model>.lod.bin` next to it in the public directory */
+  function handleAutoLodSave(req: IncomingMessage, res: ServerResponse) {
+    const reply = (status: number, body: object) => {
+      res.statusCode = status
+      res.setHeader('Content-Type', 'application/json')
+      res.end(JSON.stringify(body))
+    }
+
+    if (!fromLocalhost(req) || !fromThisPage(req)) {
+      reply(403, { error: 'Only available from this dev server\'s pages' })
+      return
+    }
+
+    const params = new URL(req.url ?? '', 'http://localhost').searchParams
+    const model = params.get('model') ?? ''
+    // ?settings: the model's Auto LOD settings (`.lod.json`), else its clusters (`.lod.bin`)
+    const settings = params.has('settings')
+    const suffix = settings
+      ? '.lod.json'
+      : '.lod.bin'
+    // The model's path as the game loads it: from the page, maybe under the base
+    let path = new URL(model, `http://localhost${config.base}`).pathname
+    if (path.startsWith(config.base))
+      path = path.slice(config.base.length)
+    path = `/${decodeURIComponent(path).replace(/^\/+/, '')}`
+
+    let target: string | undefined
+    if (MODEL_RE.test(path)) {
+      const plugin = pluginAsset(path)
+      if (plugin) {
+        // Next to a model a plugin brought in. One the plugin ships gets its clusters in the project's files of the
+        // plugin, which are served at the same path
+        target = plugin.file && resolveInside(plugin.filesDir, `${plugin.relative}${suffix}`)
+      }
+      else {
+        const file = resolveInside(resolve(config.publicDir || join(config.root, 'public')), path.slice(1))
+        target = file && existsSync(file)
+          ? `${file}${suffix}`
+          : undefined
+      }
+    }
+    if (!target) {
+      reply(400, { error: `Expected ?model= a .glb or .gltf in the public directory or of a plugin, got "${model}"` })
+      return
+    }
+
+    if (settings) {
+      readBody(req, MAX_BODY_BYTES).then((body) => {
+        let maxTriangles: unknown
+        try {
+          ({ maxTriangles } = JSON.parse(body))
+        }
+        catch {
+          reply(400, { error: 'Expected a JSON body' })
+          return
+        }
+        if (typeof maxTriangles !== 'number' || !Number.isFinite(maxTriangles) || maxTriangles < 0) {
+          reply(400, { error: 'Expected { maxTriangles } of 0 or more' })
+          return
+        }
+        try {
+          mkdirSync(dirname(target), { recursive: true })
+          writeFileSync(target, `${JSON.stringify({
+            maxTriangles: Math.round(maxTriangles),
+          }, null, 2)}\n`)
+          config.logger.info(`[mavonengine] Saved Auto LOD settings of ${path}`)
+          reply(200, { saved: true, file: target })
+        }
+        catch (err) {
+          reply(500, { error: (err as Error).message })
+        }
+      }, (err: Error) => reply(413, { error: err.message }))
+      return
+    }
+
+    readBinaryBody(req, MAX_AUTO_LOD_BYTES).then((body) => {
+      if (body.length < 12 || body.length % 4 !== 0 || body.readUInt32LE(0) !== AUTO_LOD_MAGIC) {
+        reply(400, { error: 'Expected the bytes of a .lod.bin' })
+        return
+      }
+      try {
+        mkdirSync(dirname(target), { recursive: true })
+        writeFileSync(target, body)
+        config.logger.info(`[mavonengine] Saved Auto LOD clusters of ${path} (${Math.round(body.length / 1024)} KB)`)
+        reply(200, { saved: true, file: target })
+      }
+      catch (err) {
+        reply(500, { error: (err as Error).message })
       }
     }, (err: Error) => reply(413, { error: err.message }))
   }
@@ -867,9 +1182,12 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
   }
 }
 
-function shippedAssetsByPackage(root: string): Map<string, string[]> {
+function shippedAssetsByPackage(root: string, files: ReleaseFile[] = []): Map<string, string[]> {
   const shipped = new Map<string, string[]>()
-  for (const asset of releaseAssets(root).assets) {
+  for (const asset of [
+    ...releaseAssets(root).assets,
+    ...files,
+  ]) {
     if (!shipped.has(asset.package))
       shipped.set(asset.package, [])
     shipped.get(asset.package)!.push(asset.path)
@@ -878,10 +1196,32 @@ function shippedAssetsByPackage(root: string): Map<string, string[]> {
 }
 
 /**
- * Source of `virtual:mavonengine/plugins`.
+ * When each plugin entry was last written, for the dev server to import it under a URL that changes with every build.
+ * An entry that can't be read gets none: the import fails on its own, with a clearer error
  */
-export function generatePluginsModule(plugins: Pick<EnabledPlugin, 'package' | 'entry' | 'options'>[], shipped?: Map<string, string[]>): string {
-  const imports = plugins.map((plugin, i) => `import plugin${i} from ${JSON.stringify(plugin.entry.split('\\').join('/'))}`)
+export function entryVersions(plugins: Pick<EnabledPlugin, 'entry'>[]): Map<string, number> {
+  const versions = new Map<string, number>()
+  for (const plugin of plugins) {
+    try {
+      versions.set(plugin.entry, Math.floor(statSync(plugin.entry).mtimeMs))
+    }
+    catch {}
+  }
+  return versions
+}
+
+/**
+ * Source of `virtual:mavonengine/plugins`. With `versions` (dev), each import carries its entry's version, so a rebuilt
+ * plugin isn't taken from the browser's cache
+ */
+export function generatePluginsModule(plugins: Pick<EnabledPlugin, 'package' | 'entry' | 'options'>[], shipped?: Map<string, string[]>, versions?: Map<string, number>): string {
+  const imports = plugins.map((plugin, i) => {
+    const version = versions?.get(plugin.entry)
+    const url = `${plugin.entry.split('\\').join('/')}${version === undefined
+      ? ''
+      : `?mtime=${version}`}`
+    return `import plugin${i} from ${JSON.stringify(url)}`
+  })
 
   const entries = plugins.map((plugin, i) => {
     const fields = [

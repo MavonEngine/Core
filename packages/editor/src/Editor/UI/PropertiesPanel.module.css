@@ -1,130 +1,230 @@
 .container {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    color: var(--text-2);
 }
 
-/* Object name header row */
-.nameRow {
+/* Selected object header */
+.header {
+    padding: 16px 16px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    border-bottom: 1px solid var(--line);
+}
+
+.headerRow {
     display: flex;
     align-items: center;
-    height: 32px;
-    padding: 0 12px;
-    gap: 8px;
-    background-color: var(--bg-panel);
-    border-bottom: 1px solid var(--border-primary);
+    gap: 10px;
 }
 
-.nameIcon {
-    width: 16px;
-    height: 16px;
-    flex-shrink: 0;
+.headerIcon {
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
+    border-radius: 9px;
+    border: 1px solid var(--line-accent);
+    background: var(--accent-tint);
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
-.nameText {
-    font-family: var(--font-ui);
-    font-size: var(--font-size-xl);
+.headerText {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.headerName {
+    font-size: 15px;
     font-weight: 600;
-    color: var(--text-bright);
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-/* Section header (collapsible) */
+.headerMeta {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.iconButton {
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    padding: 0;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line-control);
+    background: none;
+    color: var(--text-3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.iconButton:hover {
+    background: var(--hover);
+    color: var(--text);
+}
+
+.badges {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.pill {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    color: var(--text-2);
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-pill);
+    padding: 3px 9px;
+    white-space: nowrap;
+}
+
+.pillServer {
+    color: var(--server);
+    border-color: var(--server-border);
+}
+
+.pillLive {
+    color: var(--ok);
+    border-color: var(--ok-border);
+}
+
+/* A numbered section: [01] // TRANSFORM */
+.section {
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    border-bottom: 1px solid var(--line);
+}
+
 .sectionHeader {
     display: flex;
     align-items: center;
-    height: 24px;
-    padding: 0 8px;
-    gap: 4px;
-    cursor: pointer;
-    user-select: none;
+    justify-content: space-between;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text-muted);
+    text-align: left;
 }
 
 .sectionHeader:hover {
-    background-color: var(--bg-hover);
+    color: var(--text);
 }
 
-.sectionArrow {
-    width: 10px;
-    height: 10px;
-    flex-shrink: 0;
-    color: var(--text-secondary);
-    transition: transform 0.1s ease;
-}
-
-.sectionArrow.collapsed {
-    transform: rotate(-90deg);
-}
-
-.sectionTitle {
-    font-family: var(--font-ui);
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-    color: var(--text-primary);
-}
-
-/* Divider */
-.divider {
-    height: 1px;
-    background-color: var(--border-primary);
-    margin: 0;
-}
-
-/* Property row with 3 values (Transform) */
-.propertyRow3 {
+.rows {
     display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+/* Transform: a label column and three equal value columns */
+.transformGrid {
+    display: grid;
+    grid-template-columns: 64px repeat(3, minmax(0, 1fr));
+    gap: 6px;
     align-items: center;
-    height: 24px;
-    padding: 0 8px;
-    gap: 8px;
 }
 
 .propertyLabel {
-    font-family: var(--font-ui);
-    font-size: var(--font-size-sm);
-    color: var(--text-secondary);
-    width: 60px;
-    flex-shrink: 0;
+    font-size: 12px;
+    color: var(--text-3);
 }
 
-.valueInput {
-    width: 52px;
-    height: 20px;
+.axisField {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    min-width: 0;
     padding: 0 6px;
-    background-color: var(--bg-input);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    font-family: var(--font-mono);
-    font-size: var(--font-size-sm);
-    color: var(--text-primary);
-    outline: none;
-    box-sizing: border-box;
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-md);
+    background: var(--bg);
 }
 
-.valueInput:focus {
-    border-color: var(--accent-blue);
+.numberField {
+    flex: 1 1 0;
+}
+
+.axisField:focus-within {
+    border-color: var(--accent);
+}
+
+.axisLetter {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    user-select: none;
+}
+
+.axisX {
+    color: var(--axis-x);
+}
+
+.axisY {
+    color: var(--axis-y);
+}
+
+.axisZ {
+    color: var(--axis-z);
+}
+
+.draggableInput {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text);
+    outline: none;
+    cursor: ew-resize;
+}
+
+.draggableInput:focus {
+    cursor: text;
 }
 
 /* Checkbox row */
 .checkboxRow {
     display: flex;
     align-items: center;
-    height: 24px;
-    padding: 0 8px;
-    gap: 6px;
+    min-height: 24px;
+    gap: 8px;
 }
 
 .checkbox {
     width: 14px;
     height: 14px;
-    accent-color: var(--accent-blue);
-    cursor: pointer;
+    margin: 0;
+    accent-color: var(--accent);
     flex-shrink: 0;
 }
 
 .checkboxLabel {
-    font-family: var(--font-ui);
-    font-size: var(--font-size-sm);
-    color: var(--text-secondary);
+    font-size: 12px;
+    color: var(--text-3);
     cursor: pointer;
 }
 
@@ -132,71 +232,56 @@
 .propertyRow {
     display: flex;
     align-items: center;
-    height: 24px;
-    padding: 0 8px;
+    justify-content: space-between;
+    min-height: 28px;
     gap: 8px;
 }
 
 .propertyLabelWide {
-    font-family: var(--font-ui);
-    font-size: var(--font-size-sm);
-    color: var(--text-secondary);
-    width: 80px;
+    font-size: 12px;
+    color: var(--text-3);
+    width: 88px;
     flex-shrink: 0;
-}
-
-.valueDisplay {
-    display: flex;
-    align-items: center;
-    height: 20px;
-    padding: 0 6px;
-    background-color: var(--bg-input);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    font-family: var(--font-mono);
-    font-size: var(--font-size-sm);
-    color: var(--text-primary);
-    min-width: 60px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.valueInputWide {
-    flex: 1;
-    height: 20px;
-    padding: 0 6px;
-    background-color: var(--bg-input);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
+.valueDisplay {
+    flex: 1 1 0;
+    min-width: 0;
     font-family: var(--font-mono);
-    font-size: var(--font-size-sm);
-    color: var(--text-primary);
-    outline: none;
-    box-sizing: border-box;
+    font-size: 11px;
+    color: var(--text);
+    text-align: right;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    user-select: text;
 }
 
-.valueInputWide:focus {
-    border-color: var(--accent-blue);
-}
-
-/* Slider row */
+/* Slider: an accent fill and a light knob, with a mono number input */
 .sliderRow {
     display: flex;
     align-items: center;
-    height: 24px;
-    padding: 0 8px;
-    gap: 8px;
+    min-height: 28px;
+    gap: 10px;
 }
 
 .sliderTrack {
     flex: 1;
     height: 4px;
-    background-color: var(--bg-input);
-    border: 1px solid var(--border-primary);
     border-radius: 2px;
+    background-color: var(--line-control);
     position: relative;
     cursor: pointer;
+}
+
+/* A taller hit area than the 4px line */
+.sliderTrack::before {
+    content: '';
+    position: absolute;
+    inset: -8px 0;
 }
 
 .sliderFill {
@@ -204,7 +289,7 @@
     top: 0;
     left: 0;
     height: 100%;
-    background-color: var(--accent-blue);
+    background-color: var(--accent);
     border-radius: 2px;
     pointer-events: none;
 }
@@ -212,90 +297,99 @@
 .sliderThumb {
     position: absolute;
     top: 50%;
-    width: 10px;
-    height: 10px;
-    background-color: var(--text-bright);
+    width: 14px;
+    height: 14px;
+    background-color: var(--text);
     border-radius: 50%;
     transform: translate(-50%, -50%);
     pointer-events: none;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
 .sliderInput {
-    width: 48px;
-    height: 20px;
-    padding: 0 4px;
-    background-color: var(--bg-input);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
+    width: 52px;
+    height: 24px;
+    padding: 0 6px;
+    background-color: var(--bg);
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-md);
     font-family: var(--font-mono);
-    font-size: var(--font-size-sm);
-    color: var(--text-primary);
+    font-size: 11px;
+    color: var(--text);
     outline: none;
-    box-sizing: border-box;
     text-align: right;
 }
 
 .sliderInput:focus {
-    border-color: var(--accent-blue);
-}
-
-/* Draggable value input */
-.draggableInput {
-    width: 52px;
-    height: 20px;
-    padding: 0 6px;
-    background-color: var(--bg-input);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    font-family: var(--font-mono);
-    font-size: var(--font-size-sm);
-    color: var(--text-primary);
-    outline: none;
-    box-sizing: border-box;
-    cursor: ew-resize;
-}
-
-.draggableInput:focus {
-    border-color: var(--accent-blue);
-    cursor: text;
+    border-color: var(--accent);
 }
 
 /* Empty state */
 .empty {
-    padding: 16px 8px;
+    padding: 16px;
     color: var(--text-muted);
-    font-family: var(--font-ui);
-    font-size: var(--font-size-md);
-    font-style: italic;
+    font-size: 12px;
 }
 
 /* Color input */
 .colorInput {
-    width: 32px;
-    height: 20px;
-    padding: 1px 2px;
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    background-color: var(--bg-input);
+    width: 36px;
+    height: 24px;
+    padding: 2px;
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-md);
+    background-color: var(--bg);
     cursor: pointer;
-    box-sizing: border-box;
 }
 
-/* Prefab section wrapper */
+/* Prefab panes, drawn by tweakpane with the theme's --tp-* colours */
 .prefabSection {
     display: flex;
     flex-direction: column;
     gap: 4px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--line);
 }
 
 .select {
     flex: 1;
     min-width: 0;
-    height: 20px;
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    background-color: var(--bg-input);
-    color: var(--text-primary);
-    font-size: var(--font-size-sm);
+    height: 28px;
+    padding: 0 6px;
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-md);
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 11px;
+}
+
+.buttonGroup {
+    display: flex;
+    flex: 1;
+    gap: 4px;
+    min-width: 0;
+}
+
+.actionButton {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-md);
+    background-color: var(--bg);
+    color: var(--text);
+    font-size: 11px;
+}
+
+.actionButton:hover {
+    border-color: var(--accent);
+}
+
+.previewBox {
+    height: 160px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    overflow: hidden;
 }

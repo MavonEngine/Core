@@ -41,21 +41,21 @@ vi.mock('@mavonengine/core/Renderer/AssetRenderer', () => ({
   })),
 }))
 vi.mock('@mavonengine/core/Prefab/Water/Water', () => ({
-  default: vi.fn().mockImplementation(() => ({ material: {} })),
-}))
-vi.mock('@mavonengine/core/Prefab/Water/WaterManager', () => ({
-  default: {
-    instance: null,
-    init: vi.fn(),
-  },
+  default: vi.fn().mockImplementation(function () {
+    return {}
+  }),
+  WATER_TYPE: 'prefab:Water',
 }))
 vi.mock('@mavonengine/core/Prefab/Grass/Grass', () => ({
-  default: vi.fn().mockImplementation(() => ({
-    addBindings: vi.fn(),
-  })),
+  default: vi.fn().mockImplementation(function () {
+    return {}
+  }),
 }))
 vi.mock('@mavonengine/core/Particles/System/ParticlePreviewRegistry', () => ({
   getPreviewMap: () => ({}),
+  getParticleNames: () => [],
+  getParticle: () => undefined,
+  createParticleEffect: () => null,
   spawnParticle: vi.fn().mockReturnValue(new Object3D()),
   registerParticle: vi.fn(),
 }))
@@ -299,6 +299,29 @@ describe('dropped assets appear in SceneExplorer', () => {
       expect(handler).toHaveBeenCalled()
     })
 
+    it('particle dropped with a scene open is placed in the scene as a Particle Effect', () => {
+      const create = vi.fn().mockReturnValue({
+        data: { id: 'particleeffect_1' },
+      })
+      ;(game as unknown as { activeScene: unknown }).activeScene = { create }
+      render(<Assets />)
+
+      const handler = vi.fn()
+      editor.on('assetDropped', handler)
+
+      act(() => {
+        game.canvas.dispatchEvent(
+          createDropEvent('application/mavonengine-particle', 'Rain'),
+        )
+      })
+
+      expect(create).toHaveBeenCalledWith('ParticleEffect', expect.objectContaining({
+        props: { effect: 'Rain' },
+      }))
+      expect(game.world.add).not.toHaveBeenCalled()
+      expect(handler).toHaveBeenCalled()
+    })
+
     it('drop event with no matching resource does not call world.add', () => {
       render(<Assets />)
 
@@ -363,14 +386,17 @@ describe('dropped assets appear in SceneExplorer', () => {
 
     it('records nothing for built-in prefabs or prefabs that decline to spawn', () => {
       render(<Assets />)
+      spawnTree.mockReturnValue(null)
 
       act(() => {
-        // No grass resources loaded, so Grass declines
+        // A plugin's prefab that declines
+        game.canvas.dispatchEvent(createDropEvent('application/mavonengine-prefab', 'forest:Tree'))
+        // A built-in one
         game.canvas.dispatchEvent(createDropEvent('application/mavonengine-prefab', 'Grass'))
       })
 
-      expect(game.world.add).not.toHaveBeenCalled()
-      expect(game.logger.warn).toHaveBeenCalledWith(expect.stringContaining('Grass prefab requires'))
+      expect(spawnTree).toHaveBeenCalledTimes(1)
+      expect(game.world.add).toHaveBeenCalledTimes(1)
       expect(fetchMock).not.toHaveBeenCalled()
     })
   })

@@ -1,51 +1,79 @@
+@import './fonts.css';
+
+/* The editor's design tokens, matching mavonengine.com. Components use these, never hex values */
 :root {
-  /* Backgrounds */
-  --bg-primary: #1A1A1A;
-  --bg-secondary: #222222;
-  --bg-panel: #2A2A2A;
-  --bg-input: #1E1E1E;
-  --bg-viewport: #111111;
-  --bg-header: #1A1A1A;
-  --bg-toolbar: #252525;
-  --bg-hover: #333333;
-  --bg-selected: #2C3E50;
-  --bg-active: #3A3A3A;
-  --bg-statusbar: #007ACC;
+  /* Surfaces */
+  --bg: #0b0e1a; /* app background, inputs */
+  --bg-chrome: #0e1122; /* top bar, rail, status bar */
+  --panel: #10142a; /* side and bottom panels */
+  --panel-inset: #0d1124; /* cards inside panels */
+  --surface-btn: #121628; /* secondary button */
+  --surface-raised: #151a30; /* logo tile */
+  --overlay: rgba(14, 17, 34, 0.88); /* floating HUD over the viewport */
+  --overlay-soft: rgba(11, 14, 26, 0.7); /* labels drawn in the scene */
+  --hover: rgba(140, 180, 255, 0.06);
+  --checker: #1a2038; /* transparency checkerboard */
+  --shadow-float: 0 8px 30px rgba(0, 0, 0, 0.35); /* floating HUD only, never panels */
+  --viewport-bg: radial-gradient(120% 80% at 60% 20%, #1a2142 0%, #10142a 45%, #0b0e1a 100%);
+
+  /* Lines */
+  --line: #1f2540; /* panel dividers */
+  --line-control: #262d4a; /* input and card borders */
+  --line-strong: #2c3456; /* pills, secondary button */
+  --line-accent: #3a4a7a; /* selected item outline */
 
   /* Text */
-  --text-primary: #E0E0E0;
-  --text-secondary: #888888;
-  --text-muted: #666666;
-  --text-label: #AAAAAA;
-  --text-bright: #FFFFFF;
+  --text: #e4e8ff;
+  --text-2: #c9cfee;
+  --text-3: #a3abc9;
+  --text-muted: #7d86a8; /* section labels, still at least 4.5:1 on --panel */
 
-  /* Borders */
-  --border-primary: #333333;
-  --border-subtle: #2A2A2A;
-  --border-active: #555555;
+  /* Accent (the site's "Get started") */
+  --accent: #8cb4ff;
+  --accent-text: #9dbbff; /* accent used as text or icon */
+  --accent-text-hover: #c4d6ff;
+  --accent-border: #b4cdff;
+  --on-accent: #0d1430; /* text on an accent fill */
+  --accent-tint: rgba(140, 180, 255, 0.14); /* selected row, active icon */
+  --accent-ring: rgba(140, 180, 255, 0.12);
+  --accent-glow: 0 0 0 3px rgba(140, 180, 255, 0.18), 0 6px 24px rgba(140, 180, 255, 0.35);
 
-  /* Accents */
-  --accent-blue: #007ACC;
-  --accent-green: #4EC9B0;
-  --accent-orange: #CE9178;
-  --accent-yellow: #DCDCAA;
-  --accent-red: #F44747;
-  --accent-purple: #C586C0;
+  /* Status */
+  --ok: #7ee08a; /* live, connected, FPS good, shell prompt */
+  --ok-border: #2f5a3f;
+  --warn: #ffd36b; /* unsaved, lights */
+  --danger: #ff6b81;
+  --server: #d3b5ff;
+  --server-border: #4a3d6e;
+  --vegetation: #6fdcae;
 
-  /* Icons */
-  --icon-default: #AAAAAA;
-  --icon-active: #FFFFFF;
-  --icon-accent: #007ACC;
+  /* Axes */
+  --axis-x: #ff7a9a;
+  --axis-y: #7ee08a;
+  --axis-z: #8cb4ff;
+
+  /* Code syntax */
+  --code-keyword: #c79bff;
+  --code-this: #ff7a9a;
+  --code-fn: #8cb4ff;
+  --code-num: #ffb27a;
+
+  /* Radii */
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+  --r-xl: 10px;
+  --r-pill: 999px;
 
   /* Typography */
-  --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: 'Space Mono', 'SF Mono', 'Fira Code', monospace;
+  --font-ui: Inter, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --font-size-xs: 10px;
   --font-size-sm: 11px;
   --font-size-md: 12px;
   --font-size-lg: 13px;
   --font-size-xl: 14px;
-  --font-size-title: 16px;
+  --font-size-title: 15px;
 
   /* Spacing */
   --spacing-xs: 2px;
@@ -55,11 +83,31 @@
   --spacing-xl: 16px;
   --spacing-2xl: 24px;
 
-  /* Radii */
-  --radius-none: 0px;
-  --radius-sm: 2px;
-  --radius-md: 4px;
-  --radius-lg: 6px;
+  /* Tweakpane (prefab panes) in the same colours */
+  --tp-base-background-color: var(--panel-inset);
+  --tp-base-shadow-color: transparent;
+  --tp-button-background-color: var(--surface-btn);
+  --tp-button-background-color-active: var(--line-strong);
+  --tp-button-background-color-focus: var(--line-control);
+  --tp-button-background-color-hover: var(--line-control);
+  --tp-button-foreground-color: var(--text);
+  --tp-container-background-color: var(--hover);
+  --tp-container-background-color-active: var(--accent-tint);
+  --tp-container-background-color-focus: var(--accent-tint);
+  --tp-container-background-color-hover: var(--accent-tint);
+  --tp-container-foreground-color: var(--text-2);
+  --tp-groove-foreground-color: var(--line-control);
+  --tp-input-background-color: var(--bg);
+  --tp-input-background-color-active: var(--bg);
+  --tp-input-background-color-focus: var(--bg);
+  --tp-input-background-color-hover: var(--bg);
+  --tp-input-foreground-color: var(--text);
+  --tp-label-foreground-color: var(--text-3);
+  --tp-monitor-background-color: var(--bg);
+  --tp-monitor-foreground-color: var(--text-3);
+  --tp-base-font-family: var(--font-mono);
+
+  color-scheme: dark;
 }
 
 html,
@@ -75,14 +123,54 @@ body,
   box-sizing: border-box;
 }
 
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* Never removed: keyboard users find where they are */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+:disabled,
+[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+a {
+  color: var(--accent-text);
+}
+
+a:hover {
+  color: var(--accent-text-hover);
+}
+
+::selection {
+  background: var(--accent-tint);
+}
+
+* {
+  scrollbar-color: var(--line-strong) transparent;
+  scrollbar-width: thin;
+}
+
 [data-panel-resize-handle-id] {
-  background-color: var(--border-primary);
+  background-color: var(--line);
   transition: background-color 0.15s ease;
 }
 
 [data-panel-resize-handle-id]:hover,
 [data-panel-resize-handle-id][data-resize-handle-active] {
-  background-color: var(--accent-blue);
+  background-color: var(--accent);
 }
 
 /* The scene's object labels (.point, on <body>) would show through a view covering the scene */

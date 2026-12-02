@@ -1,40 +1,14 @@
 import type { TransformControlsMode } from 'three/examples/jsm/controls/TransformControls.js'
 import type { ShadeMode } from '../../Editor'
-import { useEffect, useRef, useState } from 'react'
+import type { IconName } from './Icon'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import styles from './CanvasPanel.module.css'
-import ShadeModeButtons from './ShadeModeButtons'
+import Icon from './Icon'
 
-const TOOLS: { mode: TransformControlsMode, label: string, paths: string[] }[] = [
-  {
-    mode: 'translate',
-    label: 'Translate',
-    paths: [
-      'M12 2L12 22',
-      'M2 12L22 12',
-      'M9 5L12 2L15 5',
-      'M19 9L22 12L19 15',
-      'M15 19L12 22L9 19',
-      'M5 15L2 12L5 9',
-    ],
-  },
-  {
-    mode: 'rotate',
-    label: 'Rotate',
-    paths: [
-      'M21.5 2v6h-6',
-      'M21.34 15.57a10 10 0 1 1-.57-8.38',
-    ],
-  },
-  {
-    mode: 'scale',
-    label: 'Scale',
-    paths: [
-      'M15 3L21 3L21 9',
-      'M9 21L3 21L3 15',
-      'M21 3L14 10',
-      'M3 21L10 14',
-    ],
-  },
+const TOOLS: { mode: TransformControlsMode, label: string, icon: IconName }[] = [
+  { mode: 'translate', label: 'Translate', icon: 'move' },
+  { mode: 'rotate', label: 'Rotate', icon: 'rotate' },
+  { mode: 'scale', label: 'Scale', icon: 'scale' },
 ]
 
 export const SHADE_MODES: { mode: ShadeMode, label: string, paths: string[] }[] = [
@@ -64,16 +38,46 @@ export const SHADE_MODES: { mode: ShadeMode, label: string, paths: string[] }[] 
       'M3 15h18',
     ],
   },
+  {
+    mode: 'lod',
+    label: 'LOD levels',
+    paths: [
+      'M12 3L3 20h18Z',
+      'M7.5 11.5h9',
+      'M12 11.5L9.75 16',
+      'M12 11.5l2.25 4.5',
+      'M5.25 16h13.5',
+    ],
+  },
 ]
 
+/** Closes a popup on a pointer press outside it */
+function useDismiss(open: boolean, close: () => void) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open)
+      return
+    function onPointerDown(e: PointerEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node))
+        close()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [open, close])
+  return ref
+}
+
+/** The viewport's floating controls: the transform tools and overlays top left, shading top right */
 export default function CanvasToolbar() {
   const [activeMode, setActiveMode] = useState<TransformControlsMode>('translate')
   const [shadeMode, setShadeMode] = useState<ShadeMode>('solid')
   const [overlaysOpen, setOverlaysOpen] = useState(false)
+  const [shadingOpen, setShadingOpen] = useState(false)
   const [showHelpers, setShowHelpers] = useState(true)
   const physicsAvailable = window.Game.editor?.physicsAvailable ?? false
   const [showPhysics, setShowPhysics] = useState(() => window.Game.editor?.showPhysics ?? false)
-  const overlaysRef = useRef<HTMLDivElement>(null)
+  const overlaysRef = useDismiss(overlaysOpen, useCallback(() => setOverlaysOpen(false), []))
+  const shadingRef = useDismiss(shadingOpen, useCallback(() => setShadingOpen(false), []))
 
   const setMode = (mode: TransformControlsMode) => {
     setActiveMode(mode)
@@ -95,87 +99,108 @@ export default function CanvasToolbar() {
     window.Game.editor?.setShowPhysics(value)
   }
 
-  useEffect(() => {
-    function onPointerDown(e: PointerEvent) {
-      if (overlaysRef.current && !overlaysRef.current.contains(e.target as Node))
-        setOverlaysOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [])
+  const shade = SHADE_MODES.find(({ mode }) => mode === shadeMode)!
 
   return (
-    <div className={styles.toolbar}>
-      {TOOLS.map(({ mode, label, paths }) => (
-        <button
-          key={mode}
-          title={label}
-          className={`${styles.toolBtn}${activeMode === mode
-            ? ` ${styles.active}`
-            : ''}`}
-          onClick={() => setMode(mode)}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            {paths.map((d, i) => <path key={i} d={d} />)}
-          </svg>
-        </button>
-      ))}
+    <>
+      <div className={styles.palette} role="toolbar" aria-label="Transform tools">
+        {TOOLS.map(({ mode, label, icon }) => (
+          <button
+            key={mode}
+            title={label}
+            aria-label={label}
+            aria-pressed={activeMode === mode}
+            className={`${styles.toolBtn}${activeMode === mode
+              ? ` ${styles.active}`
+              : ''}`}
+            onClick={() => setMode(mode)}
+          >
+            <Icon name={icon} size={16} strokeWidth={2} />
+          </button>
+        ))}
 
-      <div className={styles.separator} />
+        <span className={styles.separator} aria-hidden="true" />
 
-      <ShadeModeButtons
-        shadeMode={shadeMode}
-        onChange={setShadeModeHandler}
-        btnClass={styles.toolBtn}
-        activeClass={styles.active}
-        size={16}
-      />
+        <div className={styles.popupAnchor} ref={overlaysRef}>
+          <button
+            title="Viewport overlays"
+            aria-label="Viewport overlays"
+            aria-expanded={overlaysOpen}
+            className={`${styles.toolBtn}${overlaysOpen
+              ? ` ${styles.on}`
+              : ''}`}
+            onClick={() => setOverlaysOpen(o => !o)}
+          >
+            <Icon name="overlays" size={16} strokeWidth={2} />
+          </button>
 
-      <div className={styles.separator} />
-
-      <div style={{ position: 'relative' }} ref={overlaysRef}>
-        <button
-          title="Viewport Overlays"
-          className={`${styles.toolBtn}${overlaysOpen
-            ? ` ${styles.active}`
-            : ''}`}
-          onClick={() => setOverlaysOpen(o => !o)}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="9" cy="12" r="6" />
-            <circle cx="15" cy="12" r="6" />
-          </svg>
-        </button>
-
-        {overlaysOpen && (
-          <div className={styles.overlayDropdown}>
-            <div className={styles.overlaySection}>Helpers</div>
-            <label className={styles.overlayRow}>
-              <input
-                type="checkbox"
-                checked={showHelpers}
-                onChange={e => toggleShowHelpers(e.target.checked)}
-              />
-              Show Helpers
-            </label>
-            <div className={styles.overlaySection}>Physics</div>
-            <label
-              className={styles.overlayRow}
-              title={physicsAvailable
-                ? 'Draw the physics world\'s colliders'
-                : 'The game has no physics world'}
-            >
-              <input
-                type="checkbox"
-                checked={showPhysics}
-                disabled={!physicsAvailable}
-                onChange={e => toggleShowPhysics(e.target.checked)}
-              />
-              Show Physics
-            </label>
-          </div>
-        )}
+          {overlaysOpen && (
+            <div className={`${styles.popup} ${styles.popupLeft}`}>
+              <div className={styles.popupSection}>Helpers</div>
+              <label className={styles.popupRow}>
+                <input
+                  type="checkbox"
+                  checked={showHelpers}
+                  onChange={e => toggleShowHelpers(e.target.checked)}
+                />
+                Show Helpers
+              </label>
+              <div className={styles.popupSection}>Physics</div>
+              <label
+                className={styles.popupRow}
+                title={physicsAvailable
+                  ? 'Draw the physics world\'s colliders'
+                  : 'The game has no physics world'}
+              >
+                <input
+                  type="checkbox"
+                  checked={showPhysics}
+                  disabled={!physicsAvailable}
+                  onChange={e => toggleShowPhysics(e.target.checked)}
+                />
+                Show Physics
+              </label>
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+
+      <div className={styles.viewControls}>
+        <div className={styles.popupAnchor} ref={shadingRef}>
+          <button
+            className={styles.viewButton}
+            title="Shading"
+            aria-haspopup="true"
+            aria-expanded={shadingOpen}
+            onClick={() => setShadingOpen(o => !o)}
+          >
+            {shade.label.toUpperCase()}
+            <Icon name="chevronDown" size={10} strokeWidth={2.5} />
+          </button>
+          {shadingOpen && (
+            <div className={`${styles.popup} ${styles.popupRight}`} role="group" aria-label="Shading">
+              {SHADE_MODES.map(({ mode, label, paths }) => (
+                <button
+                  key={mode}
+                  aria-pressed={shadeMode === mode}
+                  className={`${styles.popupOption}${shadeMode === mode
+                    ? ` ${styles.selectedOption}`
+                    : ''}`}
+                  onClick={() => {
+                    setShadeModeHandler(mode)
+                    setShadingOpen(false)
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    {paths.map((d, i) => <path key={i} d={d} />)}
+                  </svg>
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </>
   )
 }

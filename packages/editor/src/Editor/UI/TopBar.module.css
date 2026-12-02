@@ -1,0 +1,114 @@
+.topBar {
+  height: 52px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-chrome);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  color: var(--text);
+  user-select: none;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.logo {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.name {
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.separator,
+.path,
+.unsaved {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.separator {
+  color: var(--text-muted);
+}
+
+.path {
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.unsaved {
+  font-size: 11px;
+  color: var(--warn);
+}
+
+.spacer {
+  flex: 1 1 0;
+}
+
+.serverPill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+/* Wide enough for the longest label, "SERVER · CONNECTED · 999 ms", so the pill keeps its width as the ping comes and goes */
+.serverLabel {
+  min-width: calc(27ch + 27 * 0.08em);
+}
+
+.dotOn {
+  color: var(--ok);
+}
+
+.dotOff {
+  color: var(--text-muted);
+}
+
+.saveButton {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-btn);
+  color: var(--text);
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.saveButton:hover:not(:disabled) {
+  border-color: var(--line-accent);
+  background: var(--line-control);
+}

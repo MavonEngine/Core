@@ -1,15 +1,19 @@
 import type { NetRecord } from '@mavonengine/core/Networking/Debug/NetRecorder'
 import { useEffect, useRef } from 'react'
+import { themeColor } from '../theme'
 import styles from './NetworkPanel.module.css'
 
 const LANES = ['out', 'in', 'event'] as const
-const COLORS = {
-  out: '#007ACC',
-  in: '#4EC9B0',
-  event: '#DCDCAA',
-  selected: '#FFFFFF',
-  grid: '#333333',
-  label: '#666666',
+/** The lanes' colours, from the editor theme */
+function colors() {
+  return {
+    out: themeColor('--accent', 'blue'),
+    in: themeColor('--ok', 'green'),
+    event: themeColor('--warn', 'yellow'),
+    selected: themeColor('--text', 'white'),
+    grid: themeColor('--line-control', 'gray'),
+    label: themeColor('--text-muted', 'gray'),
+  }
 }
 const LANE_HEIGHT = 16
 const LABEL_WIDTH = 40
@@ -50,7 +54,8 @@ export default function Timeline({ records, selectedId, live, windowMs = 10000 }
       const start = end - windowMs
       const span = width - LABEL_WIDTH
 
-      context.font = '10px sans-serif'
+      const COLORS = colors()
+      context.font = `10px ${themeColor('--font-mono', 'monospace')}`
       context.textBaseline = 'middle'
       LANES.forEach((lane, index) => {
         context.fillStyle = COLORS.label

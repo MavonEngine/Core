@@ -20,6 +20,11 @@ export interface PrefabDefinition {
   /** SVG markup or an image URL for the editor's asset list */
   icon?: string
   /**
+   * What sort of thing it is, e.g. `'vegetation'`: painted with the Vegetation brushes (register its kind with
+   * `registerVegetation()`), or `'environment'` for the sky's and the water
+   */
+  category?: string
+  /**
    * Create the prefab at `position`. Return null when it can't be created right now (log why);
    * nothing is recorded as used then. Returning nothing counts as created.
    */

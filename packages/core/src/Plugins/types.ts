@@ -4,6 +4,7 @@ import type { Kysely } from 'kysely'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type winston from 'winston'
 import type BaseGame from '../BaseGame'
+import type { BrushDefinition } from '../Brushes/BrushRegistry'
 import type Game from '../Game'
 import type { TslImplementation } from '../Graph/Material/tslNodes'
 import type { NodeDefinition } from '../Graph/NodeRegistry'
@@ -11,6 +12,7 @@ import type { AuthorizeResult, Identity } from '../Networking/identity'
 import type { AdminApi } from '../Networking/Server/Admin/types'
 import type Server from '../Networking/Server/Server'
 import type { Notifiable, NotificationLike } from '../Notifications/Notifiable'
+import type { ParticleRegistryEntry } from '../Particles/System/ParticlePreviewRegistry'
 import type { PrefabDefinition } from '../Prefab/PrefabRegistry'
 import type Queue from '../Queue/Queue'
 import type { SceneObjectDefinition } from '../Scene/SceneObjectRegistry'
@@ -75,12 +77,29 @@ export interface ClientPluginContext extends PluginContextBase<Game, ClientPlugi
   /** Make a prefab available in the editor's Prefabs tab */
   registerPrefab(prefab: Omit<PrefabDefinition, 'plugin'>): void
   /**
+   * Add a brush to the editor's Brushes panel, next to the built-in sculpt, paint and scatter brushes. Its key is
+   * `<package>:<name>`, which is returned. Only matters in the editor; registering it in a release does nothing
+   */
+  registerBrush(brush: Omit<BrushDefinition, 'plugin'>): string
+  /**
+   * Add a particle effect: in the editor's Particles tab, placeable in scenes and played by graphs (Spawn Effect).
+   * Its name in scene files and graphs is `<package>:<name>`, which is returned; the editor shows `label` (default
+   * `name`). Build it from the engine's emitters (`PooledEmitter`, `Emitter`) in a `ParticleEffect`, and load its
+   * textures from `assetUrl()`
+   */
+  registerParticle(name: string, entry: Omit<ParticleRegistryEntry, 'plugin'>): string
+  /**
    * Add a node type to graphs, with its TSL implementation for material graphs (see `registerTslNode()`). Its key in
    * graph files is `<package>:<type>`, which is returned
    */
   registerNode(definition: Omit<NodeDefinition, 'plugin'>, tsl?: TslImplementation): string
   /** The editor, once it has booted (dev only) */
   readonly editor?: IEditor
+  /**
+   * Dev only: call `handler` with the data of every `event` this plugin's dev entry sends with `ctx.notify()`, e.g. to
+   * load what a tool imported into the open game without a reload. Returns its removal. Never called in a release
+   */
+  onDevMessage(event: string, handler: (data: any) => void): () => void
 }
 
 export interface EditorPluginContext extends ClientPluginContext {
@@ -296,9 +315,21 @@ export interface DevPluginContext {
    * game. Not committed and never shipped. Not created until the plugin writes to it
    */
   readonly dataDir: string
+  /**
+   * `<dataDir>/files/`, for files the plugin brings into the project that the game loads, like assets it imported.
+   * Served at `/plugins/<package>/<path>` in dev, like the assets the plugin ships (`pluginAssetBase`), so the game
+   * loads them with `ctx.assetUrl(path)`. Not committed: the release ships the ones `release()` names, which fetches
+   * them again where they are missing, e.g. on another machine or in CI. Keeps large downloads out of the project's git
+   */
+  readonly filesDir: string
   /** Where `middleware` is mounted, e.g. `/__mavonengine/plugins/<package>/`. Same as `devPluginBase(package)` */
   readonly base: string
   readonly logger: { info(message: string): void, warn(message: string): void, error(message: string): void }
+  /**
+   * Send `event` to this plugin's client entry in every open game page, which gets it through `ctx.onDevMessage()`.
+   * Fire and forget: pages that aren't open miss it. Does nothing outside the dev server, e.g. when the release builds
+   */
+  notify(event: string, data?: unknown): void
   /**
    * Change this plugin's `options` in mavonengine.json. `change` gets a copy to change; return false to write nothing.
    * Returns whether it wrote. The game reloads when options change, unless the manifest has `reloadOnOptions: false`
@@ -328,6 +359,20 @@ export interface DevPlugin {
   mcpTools?(ctx: DevPluginContext): PluginTool[]
   /** Called when the dev server stops or the plugin was removed */
   destroy?(ctx: DevPluginContext): void | Promise<void>
+  /**
+   * Called when the client is built for release, not in dev: make sure the files of `filesDir` the release needs are
+   * there, fetching again those that are missing, and return their paths relative to it. They ship at
+   * `/plugins/<package>/<path>`; resources whose files aren't shipped are skipped by the game. `usesResource()` says
+   * whether the project's scenes use a resource, directly or through a graph, to leave out what nothing uses.
+   * A throw fails the build
+   */
+  release?(ctx: DevReleaseContext): string[] | Promise<string[]>
+}
+
+/** What `release()` gets */
+export interface DevReleaseContext extends DevPluginContext {
+  /** Whether a scene uses the resource `name`: names it, or names a graph that does */
+  usesResource(name: string): boolean
 }
 
 /** A JSON Schema, as plain data */
@@ -461,8 +506,26 @@ export interface PluginInfoList {
 /** Dev server endpoint the editor saves scenes to: POST { name, scene } */
 export const SCENE_SAVE_PATH = '/__mavonengine/scene-save'
 
+/**
+ * Dev server endpoint that saves a model's Auto LOD clusters next to it: POST the `.lod.bin` bytes to
+ * `?model=<the model's path>`, a `.glb` or `.gltf` in the public directory
+ */
+export const AUTO_LOD_SAVE_PATH = '/__mavonengine/auto-lod'
+
 /** Dev server endpoint the editor saves graphs to: POST { name, graph } */
 export const GRAPH_SAVE_PATH = '/__mavonengine/graph-save'
 
 /** Dev server endpoint listing the project's graphs: GET → { graphs: { name, kind }[] } */
 export const GRAPHS_LIST_PATH = '/__mavonengine/graphs'
+
+/**
+ * Dev server endpoint for the project's brushes (`brushes/<name>.brush.json`): GET → { brushes }, POST { name, brush }
+ * saves one, POST { name, delete: true } removes it
+ */
+export const BRUSHES_PATH = '/__mavonengine/brushes'
+
+/**
+ * Dev server endpoint for the project's vegetation groups (`vegetation/<name>.vegetation.json`): GET → { groups },
+ * POST { name, group } saves one, POST { name, delete: true } removes it
+ */
+export const VEGETATION_PATH = '/__mavonengine/vegetation'

@@ -19,9 +19,9 @@
     left: var(--spacing-md);
     display: flex;
     gap: var(--spacing-sm);
-    background-color: var(--bg-panel);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-md);
+    background-color: var(--panel-inset);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
     padding: var(--spacing-sm);
     z-index: 10;
 }
@@ -34,9 +34,9 @@
     display: flex;
     align-items: center;
     gap: var(--spacing-md);
-    background-color: var(--bg-panel);
-    border: 1px solid var(--border-primary);
-    border-radius: var(--radius-md);
+    background-color: var(--panel-inset);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
     padding: var(--spacing-sm) var(--spacing-md);
 }
 
@@ -56,8 +56,8 @@
 }
 
 .scrubber::-webkit-slider-runnable-track {
-    background: var(--bg-panel);
-    border-top: 1px solid var(--border-primary);
+    background: var(--panel-inset);
+    border-top: 1px solid var(--line);
     height: 4px;
 }
 
@@ -66,14 +66,14 @@
     width: 12px;
     height: 12px;
     border-radius: 50%;
-    background: var(--accent-blue);
+    background: var(--accent);
     cursor: pointer;
     margin-top: -4px;
 }
 
 .scrubber::-moz-range-track {
-    background: var(--bg-panel);
-    border-top: 1px solid var(--border-primary);
+    background: var(--panel-inset);
+    border-top: 1px solid var(--line);
     height: 4px;
 }
 
@@ -81,7 +81,7 @@
     width: 12px;
     height: 12px;
     border-radius: 50%;
-    background: var(--accent-blue);
+    background: var(--accent);
     cursor: pointer;
     border: none;
 }
@@ -89,7 +89,7 @@
 .animSelect {
     background: none;
     border: none;
-    color: var(--text-primary);
+    color: var(--text);
     font-family: var(--font-ui);
     font-size: var(--font-size-md);
     cursor: pointer;
@@ -98,14 +98,14 @@
 }
 
 .animSelect:hover {
-    border-color: var(--border-active);
+    border-color: var(--line-strong);
 }
 
 .animLoopLabel {
     display: flex;
     align-items: center;
     gap: 5px;
-    color: var(--text-primary);
+    color: var(--text);
     font-family: var(--font-ui);
     font-size: var(--font-size-md);
     cursor: pointer;
