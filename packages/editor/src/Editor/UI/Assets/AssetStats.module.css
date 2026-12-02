@@ -29,3 +29,8 @@
     color: var(--text);
     font-variant-numeric: tabular-nums;
 }
+
+.range {
+    width: 100%;
+    margin: 0;
+}

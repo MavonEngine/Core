@@ -4,6 +4,7 @@ import type { ClientOptions } from '@geckos.io/common/lib/types'
 import type { Vec3 } from '../../Dev/inspect'
 import type PluginHost from '../../Plugins/PluginHost'
 import type { ClientPlugin, ClientPluginContext } from '../../Plugins/types'
+import type { SyncSnapshot } from '../Debug/sync'
 import type { Identity } from '../identity'
 import type { CommandPacket, StatePacket } from '../Server/Commands'
 import { geckos } from '@geckos.io/client'
@@ -111,6 +112,8 @@ export default class NetworkManager extends EventEmitter {
   private connectedAt: number | null = null
   private lastPongAt: number | null = null
   private pingInterval: ReturnType<typeof setInterval> | undefined
+  /** How many want the server's state sync (see `watchSync()`) */
+  private syncWatchers = 0
 
   private currentSequenceId = 0
 
@@ -158,6 +161,7 @@ export default class NetworkManager extends EventEmitter {
 
     this._socket.on(ServerCommand.SV_STATE, data => this.trackServerState(data as unknown as StatePacket))
     this._socket.on(ServerCommand.SV_REMOVE_ENTITY, data => this.serverView.entities.delete((data as unknown as { id: string }).id))
+    this._socket.on(ServerCommand.SV_SYNC, data => this.trigger('sync', data as unknown as SyncSnapshot))
 
     this._socket.onConnect((error) => {
       if (error) {
@@ -183,6 +187,11 @@ export default class NetworkManager extends EventEmitter {
       if (this._editorMode)
         this.announceEditor()
       this.onConnect()
+      // Connected again: the server forgot who watched
+      if (this.syncWatchers)
+        this.sendSyncWatch()
+      // For whoever needs the connection: the socket's own onConnect() would start another one
+      this.trigger('connect')
     })
 
     this._socket.onDisconnect(() => {
@@ -296,6 +305,24 @@ export default class NetworkManager extends EventEmitter {
   /** Whether this client runs the editor and so is no player on the server */
   get editorMode() {
     return this._editorMode
+  }
+
+  /**
+   * Dev tools: be sent the server's state sync (a `SyncSnapshot`, as the `sync` event) now and whenever it changes,
+   * rather than asking GET /api/game/dev/net/sync. Counted: each `watchSync(true)` needs its `watchSync(false)`.
+   * Kept across reconnects. A production server sends nothing
+   */
+  watchSync(watch: boolean) {
+    const before = this.syncWatchers
+    this.syncWatchers = Math.max(0, this.syncWatchers + (watch
+      ? 1
+      : -1))
+    if (!before !== !this.syncWatchers && this._connected)
+      this.sendSyncWatch()
+  }
+
+  private sendSyncWatch() {
+    this._socket.emit(ClientCommand.CL_SYNC_WATCH, { watch: this.syncWatchers > 0 }, { reliable: true })
   }
 
   protected onConnect() {

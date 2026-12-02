@@ -8,6 +8,7 @@ import type { Material, MeshBasicMaterial, Object3DEventMap } from 'three'
 import type { TransformControlsMode } from 'three/examples/jsm/controls/TransformControls.js'
 import type { FocusTarget } from './Editor/EditorCameraControls'
 import type { EditorPanelDefinition } from './Editor/panels'
+import { setAutoLodView } from '@mavonengine/core/AutoLod/AutoLodMesh'
 import EditorHelper from '@mavonengine/core/Editor/EditorHelper'
 import Game from '@mavonengine/core/Game'
 import { SCENE_SAVE_PATH } from '@mavonengine/core/Plugins/types'
@@ -30,7 +31,8 @@ export { registerEditorPanel, unregisterEditorPanel } from './Editor/panels'
 // Keep what the game logs from the start, for the Console panel, not only from when the editor opens
 installConsoleCapture()
 
-export type ShadeMode = 'solid' | 'flat' | 'wireframe'
+/** `lod` colours Auto LOD meshes' triangles by their detail level, and shows the rest grey */
+export type ShadeMode = 'solid' | 'flat' | 'wireframe' | 'lod'
 
 export default class Editor extends EventEmitter implements IEditor, GameObjectInterface {
   cameraControls!: EditorCameraControls
@@ -209,7 +211,12 @@ export default class Editor extends EventEmitter implements IEditor, GameObjectI
 
   private applyShadeMode(mode: ShadeMode) {
     this.shadeMode = mode
+    // Auto LOD's level view swaps materials too: off before the meshes get theirs back, on once they have
+    if (mode !== 'lod')
+      setAutoLodView(false)
     applyShadeMode(Game.instance().scene, mode, this.originalMaterials, this.shadeOverrideMaterials, this.flatColors)
+    if (mode === 'lod')
+      setAutoLodView(true)
   }
 
   /** The selection's bounds, for the camera to frame (F) and orbit around (Alt + drag) */

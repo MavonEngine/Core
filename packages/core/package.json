@@ -66,6 +66,9 @@
       "optional": true
     }
   },
+  "dependencies": {
+    "meshoptimizer": "^1.1.1"
+  },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
     "@geckos.io/server": "^3.0.0",

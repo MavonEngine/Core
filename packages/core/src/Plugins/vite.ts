@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 import type { EnabledPlugin } from './ProjectConfig.js'
 import type { ReleaseFile } from './release.js'
-import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { graphFilePath, readGraphFile, resolveGraphFile, writeGraphFile } from '../Graph/loadGraphFile.js'
@@ -15,13 +15,13 @@ import { sceneFilePath, writeSceneFile } from '../Scene/loadSceneFile.js'
 import { SCENE_NAME_RE, SCENES_DIR } from '../Scene/types.js'
 import { DevBridgeHub, handleBridgeRequest } from './devBridge.js'
 import { DevPluginHost, pluginFilesDir } from './DevPluginHost.js'
-import { fromLocalhost, fromThisPage, readBody } from './devRequest.js'
+import { fromLocalhost, fromThisPage, readBinaryBody, readBody } from './devRequest.js'
 import { DEV_CONTROL_TOKEN_ENV, DEV_CONTROL_TOKEN_HEADER, DEV_CONTROL_URL_ENV, invalidPackages, PLUGIN_INSTALL_PATH } from './install.js'
 import { assetsDir, CONFIG_FILE, enabledPlugins, findConfigRoot, pluginGraphDirs, pluginInfos, readConfig, recordPrefabUsage, releaseAssets, resolveInside } from './ProjectConfig.js'
 import { pluginReleaseFiles } from './release.js'
-import { BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, pluginAssetBase, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH, VEGETATION_PATH } from './types.js'
+import { AUTO_LOD_SAVE_PATH, BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, pluginAssetBase, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH, VEGETATION_PATH } from './types.js'
 
-export { BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, PLUGIN_INSTALL_PATH, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH, VEGETATION_PATH }
+export { AUTO_LOD_SAVE_PATH, BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, PLUGIN_INSTALL_PATH, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH, VEGETATION_PATH }
 
 export const VIRTUAL_PLUGINS_ID = 'virtual:mavonengine/plugins'
 const RESOLVED_VIRTUAL_PLUGINS_ID = `\0${VIRTUAL_PLUGINS_ID}`
@@ -43,6 +43,10 @@ if (import.meta.hot)
 
 const MAX_BODY_BYTES = 4096
 const MAX_SCENE_BYTES = 20 * 1024 * 1024
+const MAX_AUTO_LOD_BYTES = 512 * 1024 * 1024
+const MODEL_RE = /\.(?:glb|gltf)$/i
+/** 'MLOD', the first bytes of a `.lod.bin` */
+const AUTO_LOD_MAGIC = 0x444F4C4D
 const SCENE_URL_RE = new RegExp(`^/${SCENES_DIR}/([\\w-]+)\\.json$`)
 const GRAPH_EXT = '.graph.json'
 // `/graphs/<name>.graph.json` for the project's, `/graphs/<package>/<name>.graph.json` for a plugin's
@@ -318,6 +322,11 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
         if ((req.method === 'GET' || req.method === 'HEAD') && SCENE_URL_RE.test(url) && serveScene(url, req, res))
           return
 
+        if (req.method === 'POST' && url === AUTO_LOD_SAVE_PATH) {
+          handleAutoLodSave(req, res)
+          return
+        }
+
         if (req.method === 'POST' && url === GRAPH_SAVE_PATH) {
           handleGraphSave(req, res)
           return
@@ -537,11 +546,42 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
     devServer.ws.send({ type: 'full-reload' })
   }
 
-  function servePluginAsset(url: string, req: IncomingMessage, res: ServerResponse): boolean {
+  /**
+   * A plugin's file at `path` (`/plugins/<package>/...`): what the plugin ships, then what it brought into the project.
+   * With the plugin's package and where the project keeps its files
+   */
+  function pluginAsset(path: string): { file?: string, filesDir: string, relative: string } | undefined {
     const root = projectRoot()
     if (!root)
-      return false
+      return undefined
 
+    let plugins: EnabledPlugin[]
+    try {
+      plugins = enabledPlugins(root, 'client').plugins
+    }
+    catch {
+      return undefined
+    }
+
+    for (const plugin of plugins) {
+      const base = pluginAssetBase(plugin.package)
+      if (!path.startsWith(base))
+        continue
+
+      const relative = path.slice(base.length)
+      const filesDir = pluginFilesDir(root, plugin.package)
+      const file = [
+        assetsDir(plugin),
+        filesDir,
+      ]
+        .map(dir => resolveInside(dir, relative))
+        .find(candidate => candidate && existsSync(candidate) && statSync(candidate).isFile())
+      return { file, filesDir, relative }
+    }
+    return undefined
+  }
+
+  function servePluginAsset(url: string, req: IncomingMessage, res: ServerResponse): boolean {
     let path: string
     try {
       path = decodeURIComponent(url)
@@ -550,41 +590,19 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       return false
     }
 
-    let plugins: EnabledPlugin[]
-    try {
-      plugins = enabledPlugins(root, 'client').plugins
-    }
-    catch {
+    const file = pluginAsset(path)?.file
+    if (!file)
       return false
-    }
 
-    for (const plugin of plugins) {
-      const base = pluginAssetBase(plugin.package)
-      if (!path.startsWith(base))
-        continue
-
-      // What the plugin ships, then what it brought into the project
-      const file = [
-        assetsDir(plugin),
-        pluginFilesDir(root, plugin.package),
-      ]
-        .map(dir => resolveInside(dir, path.slice(base.length)))
-        .find(candidate => candidate && existsSync(candidate) && statSync(candidate).isFile())
-      if (!file)
-        return false
-
-      res.statusCode = 200
-      res.setHeader('Content-Type', contentType(file))
-      res.setHeader('Content-Length', statSync(file).size)
-      res.setHeader('Cache-Control', 'no-cache')
-      if (req.method === 'HEAD')
-        res.end()
-      else
-        createReadStream(file).pipe(res)
-      return true
-    }
-
-    return false
+    res.statusCode = 200
+    res.setHeader('Content-Type', contentType(file))
+    res.setHeader('Content-Length', statSync(file).size)
+    res.setHeader('Cache-Control', 'no-cache')
+    if (req.method === 'HEAD')
+      res.end()
+    else
+      createReadStream(file).pipe(res)
+    return true
   }
 
   /** `<project root>/scenes`, the Vite root when there is no mavonengine.json */
@@ -843,6 +861,98 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       }
       catch (err) {
         reply(400, { error: (err as Error).message })
+      }
+    }, (err: Error) => reply(413, { error: err.message }))
+  }
+
+  /** POST ?model=<path>: saves the body, a model's Auto LOD clusters, as `<model>.lod.bin` next to it in the public directory */
+  function handleAutoLodSave(req: IncomingMessage, res: ServerResponse) {
+    const reply = (status: number, body: object) => {
+      res.statusCode = status
+      res.setHeader('Content-Type', 'application/json')
+      res.end(JSON.stringify(body))
+    }
+
+    if (!fromLocalhost(req) || !fromThisPage(req)) {
+      reply(403, { error: 'Only available from this dev server\'s pages' })
+      return
+    }
+
+    const params = new URL(req.url ?? '', 'http://localhost').searchParams
+    const model = params.get('model') ?? ''
+    // ?settings: the model's Auto LOD settings (`.lod.json`), else its clusters (`.lod.bin`)
+    const settings = params.has('settings')
+    const suffix = settings
+      ? '.lod.json'
+      : '.lod.bin'
+    // The model's path as the game loads it: from the page, maybe under the base
+    let path = new URL(model, `http://localhost${config.base}`).pathname
+    if (path.startsWith(config.base))
+      path = path.slice(config.base.length)
+    path = `/${decodeURIComponent(path).replace(/^\/+/, '')}`
+
+    let target: string | undefined
+    if (MODEL_RE.test(path)) {
+      const plugin = pluginAsset(path)
+      if (plugin) {
+        // Next to a model a plugin brought in. One the plugin ships gets its clusters in the project's files of the
+        // plugin, which are served at the same path
+        target = plugin.file && resolveInside(plugin.filesDir, `${plugin.relative}${suffix}`)
+      }
+      else {
+        const file = resolveInside(resolve(config.publicDir || join(config.root, 'public')), path.slice(1))
+        target = file && existsSync(file)
+          ? `${file}${suffix}`
+          : undefined
+      }
+    }
+    if (!target) {
+      reply(400, { error: `Expected ?model= a .glb or .gltf in the public directory or of a plugin, got "${model}"` })
+      return
+    }
+
+    if (settings) {
+      readBody(req, MAX_BODY_BYTES).then((body) => {
+        let maxTriangles: unknown
+        try {
+          ({ maxTriangles } = JSON.parse(body))
+        }
+        catch {
+          reply(400, { error: 'Expected a JSON body' })
+          return
+        }
+        if (typeof maxTriangles !== 'number' || !Number.isFinite(maxTriangles) || maxTriangles < 0) {
+          reply(400, { error: 'Expected { maxTriangles } of 0 or more' })
+          return
+        }
+        try {
+          mkdirSync(dirname(target), { recursive: true })
+          writeFileSync(target, `${JSON.stringify({
+            maxTriangles: Math.round(maxTriangles),
+          }, null, 2)}\n`)
+          config.logger.info(`[mavonengine] Saved Auto LOD settings of ${path}`)
+          reply(200, { saved: true, file: target })
+        }
+        catch (err) {
+          reply(500, { error: (err as Error).message })
+        }
+      }, (err: Error) => reply(413, { error: err.message }))
+      return
+    }
+
+    readBinaryBody(req, MAX_AUTO_LOD_BYTES).then((body) => {
+      if (body.length < 12 || body.length % 4 !== 0 || body.readUInt32LE(0) !== AUTO_LOD_MAGIC) {
+        reply(400, { error: 'Expected the bytes of a .lod.bin' })
+        return
+      }
+      try {
+        mkdirSync(dirname(target), { recursive: true })
+        writeFileSync(target, body)
+        config.logger.info(`[mavonengine] Saved Auto LOD clusters of ${path} (${Math.round(body.length / 1024)} KB)`)
+        reply(200, { saved: true, file: target })
+      }
+      catch (err) {
+        reply(500, { error: (err as Error).message })
       }
     }, (err: Error) => reply(413, { error: err.message }))
   }

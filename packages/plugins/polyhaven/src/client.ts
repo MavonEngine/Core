@@ -2,6 +2,8 @@ import type Game from '@mavonengine/core/Game'
 import type { ClientPluginContext } from '@mavonengine/core/Plugins/types'
 import type { Object3D } from 'three'
 import type { ImportedAsset } from './shared'
+import { loadModelLod } from '@mavonengine/core/AutoLod/instancedLod'
+import { modelLodSettings, onModelLodSettings, setModelLodSettings } from '@mavonengine/core/AutoLod/modelLodSettings'
 import { compileMaterialGraph } from '@mavonengine/core/Graph/Material/compileMaterialGraph'
 import { materialGraphs } from '@mavonengine/core/Graph/Material/MaterialGraphs'
 import { defineClientPlugin, devPluginBase } from '@mavonengine/core/Plugins/types'
@@ -85,6 +87,15 @@ export default defineClientPlugin({
         preview: entry => openPreview(entry, {
           webgpu: ctx.game.renderer.isWebGPU,
           model: e => (ctx.game.resources.items[modelResource(e.id)] as { scene?: Object3D } | undefined)?.scene,
+          lod: {
+            load: e => loadModelLod(modelResource(e.id)),
+            get: e => modelLodSettings(modelResource(e.id)).maxTriangles,
+            set: (e, maxTriangles) => setModelLodSettings(modelResource(e.id), { maxTriangles }),
+            subscribe: (e, listener) => onModelLodSettings((resource) => {
+              if (resource === modelResource(e.id))
+                listener()
+            }),
+          },
           environment: (e) => {
             const item = ctx.game.resources.items[hdriResource(e.id)] as unknown
             return item instanceof Texture

@@ -2,6 +2,7 @@ import type { Collider, World } from '@dimforge/rapier3d-compat'
 import RAPIER from '@dimforge/rapier3d-compat'
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { decodeFloat32, encodeFloat32 } from '../Terrain/codec'
+import { autoLodSettingsOf } from './scatterBrush'
 
 /*
  * Assets painted onto the scene with a scatter brush, without anything that renders them, so the server can give
@@ -34,6 +35,12 @@ export interface ScatterGroup {
   receiveShadow: boolean
   /** How much its instances bend in the wind, 0 not at all (see ScatterBrushEntry.wind) */
   wind: number
+  /** Fewer triangles further away (see ScatterBrushEntry.autoLod) */
+  autoLod?: boolean
+  /** Auto LOD: how far away detail holds (see ScatterBrushEntry.lodScale), 1 when left out */
+  lodScale?: number
+  /** Auto LOD: the most pixels a coarser level may move the surface (see ScatterBrushEntry.lodErrorPixels) */
+  lodErrorPixels?: number
   /** The instances, INSTANCE_STRIDE floats each */
   instances: number[]
 }
@@ -98,6 +105,10 @@ export function scatterPropsFrom(props: Record<string, unknown> = {}): ScatterLa
             wind: typeof g.wind === 'number' && Number.isFinite(g.wind)
               ? Math.min(3, Math.max(0, g.wind))
               : 0,
+            ...(g.autoLod === true
+              ? { autoLod: true }
+              : {}),
+            ...autoLodSettingsOf(g),
             instances,
           },
         ]
@@ -121,6 +132,10 @@ export function serializeScatterProps(props: ScatterLayerProps): Record<string, 
       ...(g.wind
         ? { wind: g.wind }
         : {}),
+      ...(g.autoLod
+        ? { autoLod: true }
+        : {}),
+      ...autoLodSettingsOf(g),
       instances: encodeFloat32(Float32Array.from(g.instances)),
     })),
   }

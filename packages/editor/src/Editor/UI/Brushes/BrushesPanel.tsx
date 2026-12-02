@@ -12,11 +12,12 @@ import { materialGraphs } from '@mavonengine/core/Graph/Material/MaterialGraphs'
 import { modelPieces } from '@mavonengine/core/Prefab/Foliage/modelPieces'
 import { defaultVegetationEntry, VEGETATION_NAME_RE } from '@mavonengine/core/Prefab/Foliage/vegetationGroupData'
 import { applyVegetationGroup, groupKind, registerVegetationGroup, unregisterVegetationGroup } from '@mavonengine/core/Prefab/Foliage/vegetationGroups'
-import { BRUSH_NAME_RE, defaultBrushEntry } from '@mavonengine/core/Scatter/scatterBrush'
+import { BRUSH_NAME_RE, defaultBrushEntry, LOD_PIXELS_MAX, LOD_PIXELS_MIN, LOD_SCALE_MAX, LOD_SCALE_MIN } from '@mavonengine/core/Scatter/scatterBrush'
 import { instanceCount } from '@mavonengine/core/Scatter/scatterData'
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { deleteScatterBrush, fetchScatterBrushes, saveScatterBrush } from '../../Brushes/brushFiles'
 import { deleteVegetationGroup, loadVegetationGroups, saveVegetationGroup } from '../../Brushes/vegetationFiles'
+import ModelLodControl from '../Assets/ModelLodControl'
 import styles from './BrushesPanel.module.css'
 
 /* ── hooks ─────────────────────────────────────────── */
@@ -125,6 +126,48 @@ function RangeRow({ label, value, step, onChange }: { label: string, value: [num
       <span className={styles.dash}>–</span>
       <NumberInput value={value[1]} step={step} onChange={v => onChange([value[0], v])} />
     </Row>
+  )
+}
+
+/**
+ * An entry's Auto LOD settings: how far away its detail holds, how many pixels a coarser level may move the surface,
+ * and the model's own cap on its triangles (shared by everything using the model, as in the asset preview)
+ */
+function AutoLodSettings({ model, lodScale, lodErrorPixels, onChange }: {
+  model: string
+  lodScale?: number
+  lodErrorPixels?: number
+  onChange(changes: { lodScale?: number, lodErrorPixels?: number }): void
+}) {
+  // Undefined at the default 1, so it's left out of the file
+  const value = (v: number) => v === 1
+    ? undefined
+    : v
+  const scene = (window.Game.resources.items[model] as { scene?: Object3D } | undefined)?.scene
+  return (
+    <>
+      <Slider
+        label="LOD distance"
+        value={lodScale ?? 1}
+        min={LOD_SCALE_MIN}
+        max={LOD_SCALE_MAX}
+        step={0.05}
+        onChange={v => onChange({
+          lodScale: value(v),
+        })}
+      />
+      <Slider
+        label="LOD error (px)"
+        value={lodErrorPixels ?? 1}
+        min={LOD_PIXELS_MIN}
+        max={LOD_PIXELS_MAX}
+        step={0.25}
+        onChange={v => onChange({
+          lodErrorPixels: value(v),
+        })}
+      />
+      {scene && <ModelLodControl resource={model} model={scene} />}
+    </>
   )
 }
 
@@ -429,6 +472,8 @@ function EntryEditor({ entry, layerGraphs, readOnly, onChange, onRemove }: {
           )}
           <Check label="cast shadow" checked={entry.castShadow} onChange={v => set({ castShadow: v })} />
           <Check label="receive shadow" checked={entry.receiveShadow} onChange={v => set({ receiveShadow: v })} />
+          <Check label="Auto LOD (fewer triangles far away)" checked={entry.autoLod === true} onChange={v => set({ autoLod: v })} />
+          {entry.autoLod && <AutoLodSettings model={entry.asset} lodScale={entry.lodScale} lodErrorPixels={entry.lodErrorPixels} onChange={set} />}
         </fieldset>
       )}
     </div>
@@ -781,6 +826,8 @@ function VegetationEntryEditor({ entry, onChange, onRemove }: {
           />
           <Check label="cast shadow" checked={entry.castShadow} onChange={v => set({ castShadow: v })} />
           <Check label="receive shadow" checked={entry.receiveShadow} onChange={v => set({ receiveShadow: v })} />
+          <Check label="Auto LOD (fewer triangles far away)" checked={entry.autoLod === true} onChange={v => set({ autoLod: v })} />
+          {entry.autoLod && <AutoLodSettings model={entry.model} lodScale={entry.lodScale} lodErrorPixels={entry.lodErrorPixels} onChange={set} />}
         </fieldset>
       )}
     </div>
@@ -791,6 +838,9 @@ function VegetationEntryEditor({ entry, onChange, onRemove }: {
  * The project's vegetation groups: models put together to paint with the Vegetation brushes, each with how it grows.
  * Picking one paints it; changes apply to what's painted with it right away, Save writes the file
  */
+/** Milliseconds after the last edit of a vegetation group that it's saved */
+const AUTOSAVE_DELAY = 500
+
 function VegetationGroups({ tool }: { tool: BrushTool }) {
   const [groups, setGroups] = useState<VegetationGroup[]>([])
   const [dirty, setDirty] = useState<Set<string>>(() => new Set())
@@ -822,18 +872,6 @@ function VegetationGroups({ tool }: { tool: BrushTool }) {
     void reload()
   }, [reload])
 
-  const edit = (group: VegetationGroup) => {
-    setGroups(list => list.map(g => g.name === group.name
-      ? group
-      : g))
-    setDirty(d => new Set(d).add(group.name))
-    registerVegetationGroup(group)
-    // What's painted with it follows right away
-    const scene = window.Game.activeScene
-    if (scene && applyVegetationGroup(scene, group))
-      tool.sceneChanged()
-  }
-
   const save = async (group = current) => {
     if (!group)
       return
@@ -850,6 +888,42 @@ function VegetationGroups({ tool }: { tool: BrushTool }) {
       setError((err as Error).message)
     }
   }
+
+  /** Edits waiting to be saved, by group: saved a moment after the last one, or when the panel goes */
+  const pending = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>, group: VegetationGroup }>())
+
+  const edit = (group: VegetationGroup) => {
+    setGroups(list => list.map(g => g.name === group.name
+      ? group
+      : g))
+    setDirty(d => new Set(d).add(group.name))
+    registerVegetationGroup(group)
+    // What's painted with it follows right away
+    const scene = window.Game.activeScene
+    if (scene && applyVegetationGroup(scene, group))
+      tool.sceneChanged()
+    // Saved on its own, so nothing dragged in is lost when the panel reloads the groups from disk
+    clearTimeout(pending.current.get(group.name)?.timer)
+    pending.current.set(group.name, {
+      group,
+      timer: setTimeout(() => {
+        pending.current.delete(group.name)
+        void save(group)
+      }, AUTOSAVE_DELAY),
+    })
+  }
+
+  // Leaving the panel: what's still waiting is saved now
+  useEffect(() => {
+    const waiting = pending.current
+    return () => {
+      for (const { timer, group } of waiting.values()) {
+        clearTimeout(timer)
+        void saveVegetationGroup(group).catch(err => console.warn(`Could not save vegetation group ${group.name}:`, err))
+      }
+      waiting.clear()
+    }
+  }, [])
 
   const create = () => {
     const name = naming?.trim() ?? ''

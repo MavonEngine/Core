@@ -1,11 +1,14 @@
 import type { Collider } from '@dimforge/rapier3d-compat'
 import type { BufferGeometry, Material } from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import type { LodCuts } from '../AutoLod/lodCuts'
 import type { PropertyField } from '../Editor/EditorHelper'
 import type { SceneObjectData } from '../Scene/types'
 import type { ScatterBrushEntry } from './scatterBrush'
 import type { ScatterGroup, ScatterInstance, ScatterLayerProps } from './scatterData'
 import { Box3, Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3 } from 'three'
+import { allowedLodError, cameraPixelsPerUnit, INSTANCED_LOD_PIXELS, loadModelLod } from '../AutoLod/instancedLod'
+import { modelLodSettings } from '../AutoLod/modelLodSettings'
 import { WithEditorHelper } from '../Editor/WithEditorHelper'
 import Game from '../Game'
 import { retainWindField } from '../Prefab/Sky/windFieldNode'
@@ -37,7 +40,20 @@ interface Render {
   /** The wind its materials were made for: 0 the model's own, else swaying copies (made here, freed with it) */
   wind: number
   ownMaterials: Material[]
+  /**
+   * Auto LOD: per part, its levels of detail and a mesh for each level past the first (the part's own mesh draws the
+   * full detail). Instances move between them by their distance to the camera
+   */
+  lod?: { cuts: (LodCuts | undefined)[], levels: InstancedMesh[][] }
+  /** The instances need sorting into the levels again, e.g. after painting */
+  lodDirty?: boolean
+  lodRequested?: boolean
+  /** The model's cap on its detail the levels were made for */
+  lodCap?: number
 }
+
+/** Metres the camera moves before instances move between levels of detail */
+const LOD_MOVE = 0.5
 
 /** Marks the meshes of scatter layers, so brushes don't paint onto the instances they painted */
 export const SCATTER_MESH_FLAG = 'scatterInstances'
@@ -61,6 +77,8 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
   private pendingRefresh = new Set<string>()
   /** Keeps the wind texture drawn while vegetation here sways */
   private releaseWind?: () => void
+  /** Where the camera was, in the layer's space, when instances last moved between levels of detail */
+  private lodCamera = new Vector3(Infinity, Infinity, Infinity)
 
   constructor(data: SceneObjectData) {
     super(undefined, new Vector3(...data.transform.position))
@@ -139,6 +157,10 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
       castShadow: entry.castShadow,
       receiveShadow: entry.receiveShadow,
       wind: entry.wind ?? 0,
+      // Undefined rather than false when off, so turning it off clears it
+      autoLod: entry.autoLod || undefined,
+      lodScale: entry.lodScale,
+      lodErrorPixels: entry.lodErrorPixels,
     }
   }
 
@@ -176,6 +198,9 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
       && group.castShadow === next.castShadow
       && group.receiveShadow === next.receiveShadow
       && group.wind === next.wind
+      && !!group.autoLod === !!next.autoLod
+      && (group.lodScale ?? 1) === (next.lodScale ?? 1)
+      && (group.lodErrorPixels ?? 1) === (next.lodErrorPixels ?? 1)
       && JSON.stringify(group.collider) === JSON.stringify(next.collider)
     if (same)
       return false
@@ -442,17 +467,137 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
         mesh.setMatrixAt(i, matrix)
       }
       mesh.count = count
+      mesh.visible = true
       mesh.castShadow = group.castShadow
       mesh.receiveShadow = group.receiveShadow
       mesh.instanceMatrix.needsUpdate = true
       mesh.computeBoundingSphere()
       mesh.computeBoundingBox()
     }
+    if (group.autoLod) {
+      // The model's cap changed: levels made for the new one
+      if (current.lod && current.lodCap !== modelLodSettings(asset).maxTriangles)
+        this.dropLod(current)
+      current.lodDirty = true
+      this.requestLod(asset, current)
+    }
+    else if (current.lod) {
+      this.dropLod(current)
+    }
     this.syncWind()
+  }
+
+  /** Auto LOD: a mesh per coarser level of each part, once the model's levels of detail are loaded */
+  private requestLod(asset: string, render: Render): void {
+    if (render.lod || render.lodRequested)
+      return
+    const loading = loadModelLod(asset)
+    if (!loading)
+      return
+    render.lodRequested = true
+    loading.then((lod) => {
+      render.lodRequested = false
+      if (this.renders.get(asset) !== render || !this.group(asset)?.autoLod || render.lod)
+        return
+      render.lodCap = modelLodSettings(asset).maxTriangles
+      const parts = render.meshes.map(mesh => lod.cuts(mesh.geometry, render.lodCap))
+      render.lod = {
+        cuts: parts,
+        levels: render.meshes.map((full, p) => (parts[p]?.levels.slice(1) ?? []).map((level) => {
+          const mesh = new InstancedMesh(level.geometry, full.material, render.capacity)
+          mesh.userData[SCATTER_MESH_FLAG] = true
+          mesh.userData.partMatrix = full.userData.partMatrix
+          mesh.frustumCulled = false
+          mesh.count = 0
+          this.instance.add(mesh)
+          this.tagWithHelper(mesh)
+          return mesh
+        })),
+      }
+      render.lodDirty = true
+    }, () => {
+      render.lodRequested = false
+    })
+  }
+
+  /** Auto LOD off: every instance back in the full detail meshes (refresh() just put them there) */
+  private dropLod(render: Render): void {
+    render.lod?.levels.flat().forEach(mesh => this.disposeMesh(mesh))
+    render.lod = undefined
+    render.lodDirty = false
+  }
+
+  /** Moves instances of Auto LOD groups between levels of detail when the camera moved or they changed */
+  private updateLod(): void {
+    let any = false
+    for (const render of this.renders.values())
+      any ||= !!render.lod
+    if (!any)
+      return
+    this.instance.updateMatrixWorld()
+    const camera = this.instance.worldToLocal(Game.instance().camera.worldPosition.clone())
+    const moved = camera.distanceToSquared(this.lodCamera) > LOD_MOVE * LOD_MOVE
+    if (moved)
+      this.lodCamera.copy(camera)
+    const pixelsPerUnit = cameraPixelsPerUnit()
+    for (const [asset, render] of this.renders) {
+      const group = this.group(asset)
+      if (!render.lod || !group)
+        continue
+      // The model's cap was changed, e.g. in the editor: all its instances back in full, then levels for the new cap
+      if (render.lodCap !== modelLodSettings(asset).maxTriangles) {
+        this.refresh(asset)
+        continue
+      }
+      if (moved || render.lodDirty)
+        this.sortLod(group, render, camera, pixelsPerUnit)
+    }
+  }
+
+  /** Puts each instance in the coarsest level of each part its distance allows */
+  private sortLod(group: ScatterGroup, render: Render, camera: Vector3, pixelsPerUnit: number): void {
+    render.lodDirty = false
+    const count = instanceCount(group)
+    const bounds = this.boundsOf(group.asset)
+    // Measured to the model's nearest point, at most this far from where it stands
+    const radius = bounds
+      ? new Vector3(...bounds[1]).sub(new Vector3(...bounds[0])).length() / 2
+      : 0
+    const instance = {
+      position: new Vector3(),
+      quaternion: new Quaternion(),
+      scale: new Vector3(),
+    }
+    const matrix = new Matrix4()
+    render.meshes.forEach((full, p) => {
+      const cuts = render.lod!.cuts[p]
+      if (!cuts)
+        return
+      const meshes = [full, ...render.lod!.levels[p]!]
+      const counts = meshes.map(() => 0)
+      const partMatrix = full.userData.partMatrix as Matrix4
+      const partScale = partMatrix.getMaxScaleOnAxis()
+      for (let i = 0; i < count; i++) {
+        readInstance(group, i, instance)
+        const scale = Math.max(instance.scale.x, instance.scale.y, instance.scale.z)
+        const distance = instance.position.distanceTo(camera) - radius * scale
+        const level = cuts.level(allowedLodError(distance, scale * partScale, pixelsPerUnit, (group.lodErrorPixels ?? INSTANCED_LOD_PIXELS) / (group.lodScale ?? 1)))
+        matrix.compose(instance.position, instance.quaternion, instance.scale).multiply(partMatrix)
+        meshes[level]!.setMatrixAt(counts[level]!++, matrix)
+      }
+      meshes.forEach((mesh, level) => {
+        mesh.count = counts[level]!
+        mesh.visible = mesh.count > 0
+        mesh.castShadow = group.castShadow
+        mesh.receiveShadow = group.receiveShadow
+        mesh.instanceMatrix.needsUpdate = true
+      })
+    })
   }
 
   /** An asset's instanced meshes and the materials made for them gone */
   private disposeRender(render: Render): void {
+    this.dropLod(render)
     render.meshes.forEach(mesh => this.disposeMesh(mesh))
     render.ownMaterials.forEach(material => material.dispose())
   }
@@ -517,6 +662,7 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
 
   update(_delta: number): void {
     this.flush()
+    this.updateLod()
     // Moving the layer in the editor moves its colliders; painting rebuilds them on commit()
     if (this.colliderVersion === this.dataVersion || this.colliderVersion < 0)
       this.syncColliders(this.colliderVersion < 0)

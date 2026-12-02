@@ -16,6 +16,8 @@ export type PropertyField
     | { type: 'buttons', label: string, buttons: { label: string, onClick(): void }[] }
     /** A small looping preview of the registered particle effect `getValue()` names, by itself */
     | { type: 'particlePreview', label: string, getValue(): string }
+    /** Text to read, e.g. a status. The panel shows it as it changes */
+    | { type: 'info', label: string, getValue(): string }
 
 export interface EditorHelperAttachment {
   addBindings?(folder: ContainerApi): void

@@ -10,6 +10,7 @@ import canvasStyles from '../CanvasPanel.module.css'
 import ShadeModeButtons from '../ShadeModeButtons'
 import { themeColor } from '../theme'
 import AssetStats from './AssetStats'
+import ModelLodControl from './ModelLodControl'
 import styles from './ModelViewer.module.css'
 
 function fmt(n: number) {
@@ -18,7 +19,8 @@ function fmt(n: number) {
     : String(n)
 }
 
-export default ({ model, animations }: { model: Object3D, animations?: AnimationClip[] }) => {
+/** `resource`: the model's asset name, for its Auto LOD setting */
+export default ({ model, animations, resource }: { model: Object3D, animations?: AnimationClip[], resource?: string }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const cloneRef = useRef<Object3D | null>(null)
   const mixerRef = useRef<AnimationMixer | null>(null)
@@ -216,6 +218,8 @@ export default ({ model, animations }: { model: Object3D, animations?: Animation
             btnClass={canvasStyles.toolBtn}
             activeClass={canvasStyles.active}
             size={16}
+            // The preview has no Auto LOD
+            modes={['solid', 'flat', 'wireframe']}
           />
         </div>
         {selectedAnim && animDuration > 0 && (
@@ -280,7 +284,9 @@ export default ({ model, animations }: { model: Object3D, animations?: Animation
           </div>
         )}
       </div>
-      <AssetStats stats={stats} />
+      <AssetStats stats={stats}>
+        {resource && <ModelLodControl resource={resource} model={model} />}
+      </AssetStats>
     </div>
   )
 }
