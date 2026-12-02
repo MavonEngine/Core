@@ -45,6 +45,8 @@ interface Cluster {
 /** A group must lose more than this much of its triangles to count as simplified */
 const MIN_REDUCTION = 0.85
 const FLT_MAX = 3.4e38
+/** The errors pruning may cause, as fractions of the group's size, tried in turn until one simplifies it */
+const PRUNE_ERRORS = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5]
 
 export async function buildClusterDag(source: ClusterDagSource, options: ClusterDagOptions = {}): Promise<ClusterDag> {
   const maxTriangles = options.maxTriangles ?? 128
@@ -167,7 +169,7 @@ export async function buildClusterDag(source: ClusterDagSource, options: Cluster
       }
 
       const target = Math.floor(merged.length / 6) * 3
-      const [simplified, simplifyError] = MeshoptSimplifier.simplifyWithAttributes(
+      const simplify = (maxError: number, prune: boolean) => MeshoptSimplifier.simplifyWithAttributes(
         mesh.local,
         mesh.positions,
         3,
@@ -176,9 +178,37 @@ export async function buildClusterDag(source: ClusterDagSource, options: Cluster
         weights,
         lock,
         target,
-        FLT_MAX,
-        ['ErrorAbsolute'],
+        maxError,
+        prune
+          ? ['ErrorAbsolute', 'Prune']
+          : ['ErrorAbsolute'],
       )
+      let [simplified, simplifyError] = simplify(FLT_MAX, false)
+
+      if (simplified.length > merged.length * MIN_REDUCTION) {
+        // Loose pieces (leaf cards, bolts) can't be collapsed into their neighbours, only removed whole. Pruning
+        // removes every piece under the error allowed, whatever the target, so allow a little more each try:
+        // otherwise all the leaves go in one step
+        const size = MeshoptSimplifier.getScale(mesh.positions, 3)
+        for (const fraction of PRUNE_ERRORS) {
+          const [pruned, pruneError] = simplify(size * fraction, true)
+          if (pruned.length <= merged.length * MIN_REDUCTION) {
+            simplified = pruned
+            simplifyError = pruneError
+            break
+          }
+        }
+      }
+
+      if (simplified.length > merged.length * MIN_REDUCTION) {
+        // Edge collapses got stuck: merge vertices on a grid instead. Cruder, but it always reduces, and locked
+        // vertices stay put so the borders still match
+        const [sloppy, relativeError] = MeshoptSimplifier.simplifySloppy(mesh.local, mesh.positions, 3, lock, target, FLT_MAX)
+        if (sloppy.length <= merged.length * MIN_REDUCTION) {
+          simplified = sloppy
+          simplifyError = relativeError * MeshoptSimplifier.getScale(mesh.positions, 3)
+        }
+      }
 
       if (simplified.length > merged.length * MIN_REDUCTION) {
         // Try again with other neighbours in the next round

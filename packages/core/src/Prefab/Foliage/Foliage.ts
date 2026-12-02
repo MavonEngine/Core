@@ -7,7 +7,7 @@ import type { WaterSurface } from '../waterSurfaces'
 import type { FoliageChunk, FoliageProps } from './foliageData'
 import type { VegetationEntry } from './vegetationGroupData'
 import { Box3, Group, InstancedMesh, Matrix4, Mesh, Vector3 } from 'three'
-import { allowedLodError, cameraPixelsPerUnit, loadModelLod } from '../../AutoLod/instancedLod'
+import { allowedLodError, cameraPixelsPerUnit, INSTANCED_LOD_PIXELS, loadModelLod } from '../../AutoLod/instancedLod'
 import { modelLodSettings } from '../../AutoLod/modelLodSettings'
 import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
@@ -397,7 +397,7 @@ export default class Foliage extends WithEditorHelper(GameObject) implements Veg
             // Auto LOD: the chunk's plants as coarse as its nearest point allows, sized as the largest of them
             const levels = lod?.cuts(part.geometry, maxTriangles)
             const geometry = levels
-              ? levels.pick(allowedLodError(distance, entry.scale[1] * part.scale, pixelsPerUnit))
+              ? levels.pick(allowedLodError(distance, entry.scale[1] * part.scale, pixelsPerUnit, (entry.lodErrorPixels ?? INSTANCED_LOD_PIXELS) / (entry.lodScale ?? 1)))
               : part.geometry
             if (mesh.geometry !== geometry)
               mesh.geometry = geometry

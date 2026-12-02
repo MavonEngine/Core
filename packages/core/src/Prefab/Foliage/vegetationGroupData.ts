@@ -42,6 +42,10 @@ export interface VegetationEntry {
   receiveShadow: boolean
   /** Fewer triangles further away, from the model's Auto LOD clusters (see `LodCuts`) */
   autoLod?: boolean
+  /** Auto LOD: how far away detail holds, 1 by default, 0.5 coarser at half the distance, 2 at twice it */
+  lodScale?: number
+  /** Auto LOD: the most pixels a coarser level may move the surface on screen, 1 by default */
+  lodErrorPixels?: number
 }
 
 export interface VegetationGroup {
@@ -113,6 +117,17 @@ export function vegetationEntryFrom(value: unknown): VegetationEntry | undefined
     // Left out when off, so entries without it stay as they were
     ...(raw.autoLod === true
       ? { autoLod: true }
+      : {}),
+    // Left out at the default 1 too
+    ...(num(raw.lodScale, 1, 0.05, 2) !== 1
+      ? {
+          lodScale: num(raw.lodScale, 1, 0.05, 2),
+        }
+      : {}),
+    ...(num(raw.lodErrorPixels, 1, 0.25, 8) !== 1
+      ? {
+          lodErrorPixels: num(raw.lodErrorPixels, 1, 0.25, 8),
+        }
       : {}),
   }
 }

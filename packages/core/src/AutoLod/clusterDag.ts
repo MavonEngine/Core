@@ -37,7 +37,8 @@ export interface AutoLodData {
 }
 
 const MAGIC = 0x444F4C4D // 'MLOD', little endian
-const VERSION = 1
+/** 2: built with pruning and the sloppy fallback, so older ones are built again */
+const VERSION = 2
 /** magic, version, mesh count */
 const HEADER_WORDS = 3
 /** present, vertexCount, sourceIndexCount, clusterCount, indexLength */

@@ -47,6 +47,10 @@ export interface ScatterBrushEntry {
   wind: number
   /** Fewer triangles further away, from the model's Auto LOD clusters (see `LodCuts`) */
   autoLod?: boolean
+  /** Auto LOD: how far away detail holds, 1 by default, 0.5 coarser at half the distance, 2 at twice it */
+  lodScale?: number
+  /** Auto LOD: the most pixels a coarser level may move the surface on screen, 1 by default */
+  lodErrorPixels?: number
 }
 
 export interface ScatterBrush {
@@ -76,6 +80,13 @@ export function defaultBrushEntry(asset: string): ScatterBrushEntry {
     wind: 0,
   }
 }
+
+/** The range of `ScatterBrushEntry.lodScale` */
+export const LOD_SCALE_MIN = 0.05
+export const LOD_SCALE_MAX = 2
+/** The range of `ScatterBrushEntry.lodErrorPixels` */
+export const LOD_PIXELS_MIN = 0.25
+export const LOD_PIXELS_MAX = 8
 
 function num(v: unknown, fallback: number, min = -Infinity, max = Infinity): number {
   return typeof v === 'number' && Number.isFinite(v)
@@ -143,6 +154,24 @@ function entryFrom(value: unknown): ScatterBrushEntry | undefined {
     ...(raw.autoLod === true
       ? { autoLod: true }
       : {}),
+    ...autoLodSettingsOf(raw),
+  }
+}
+
+/**
+ * `lodScale` and `lodErrorPixels` of `raw`, each only when it's set and not the default 1, so entries without them
+ * stay as they were
+ */
+export function autoLodSettingsOf(raw: { lodScale?: unknown, lodErrorPixels?: unknown }): { lodScale?: number, lodErrorPixels?: number } {
+  const scale = num(raw.lodScale, 1, LOD_SCALE_MIN, LOD_SCALE_MAX)
+  const pixels = num(raw.lodErrorPixels, 1, LOD_PIXELS_MIN, LOD_PIXELS_MAX)
+  return {
+    ...(scale === 1
+      ? {}
+      : { lodScale: scale }),
+    ...(pixels === 1
+      ? {}
+      : { lodErrorPixels: pixels }),
   }
 }
 

@@ -7,7 +7,7 @@ import type { SceneObjectData } from '../Scene/types'
 import type { ScatterBrushEntry } from './scatterBrush'
 import type { ScatterGroup, ScatterInstance, ScatterLayerProps } from './scatterData'
 import { Box3, Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3 } from 'three'
-import { allowedLodError, cameraPixelsPerUnit, loadModelLod } from '../AutoLod/instancedLod'
+import { allowedLodError, cameraPixelsPerUnit, INSTANCED_LOD_PIXELS, loadModelLod } from '../AutoLod/instancedLod'
 import { modelLodSettings } from '../AutoLod/modelLodSettings'
 import { WithEditorHelper } from '../Editor/WithEditorHelper'
 import Game from '../Game'
@@ -159,6 +159,8 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
       wind: entry.wind ?? 0,
       // Undefined rather than false when off, so turning it off clears it
       autoLod: entry.autoLod || undefined,
+      lodScale: entry.lodScale,
+      lodErrorPixels: entry.lodErrorPixels,
     }
   }
 
@@ -197,6 +199,8 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
       && group.receiveShadow === next.receiveShadow
       && group.wind === next.wind
       && !!group.autoLod === !!next.autoLod
+      && (group.lodScale ?? 1) === (next.lodScale ?? 1)
+      && (group.lodErrorPixels ?? 1) === (next.lodErrorPixels ?? 1)
       && JSON.stringify(group.collider) === JSON.stringify(next.collider)
     if (same)
       return false
@@ -577,7 +581,7 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
         readInstance(group, i, instance)
         const scale = Math.max(instance.scale.x, instance.scale.y, instance.scale.z)
         const distance = instance.position.distanceTo(camera) - radius * scale
-        const level = cuts.level(allowedLodError(distance, scale * partScale, pixelsPerUnit))
+        const level = cuts.level(allowedLodError(distance, scale * partScale, pixelsPerUnit, (group.lodErrorPixels ?? INSTANCED_LOD_PIXELS) / (group.lodScale ?? 1)))
         matrix.compose(instance.position, instance.quaternion, instance.scale).multiply(partMatrix)
         meshes[level]!.setMatrixAt(counts[level]!++, matrix)
       }
