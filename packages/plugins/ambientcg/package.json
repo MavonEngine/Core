@@ -43,7 +43,7 @@
     "lint:fix": "eslint . --fix"
   },
   "peerDependencies": {
-    "@mavonengine/core": ">=0.0.28",
+    "@mavonengine/core": ">=0.0.29",
     "three": "*"
   },
   "devDependencies": {
