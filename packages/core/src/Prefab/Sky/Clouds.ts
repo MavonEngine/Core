@@ -1,9 +1,9 @@
-import type { Camera, DirectionalLight, Node, NodeBuilder, NodeFrame, PassNode, PerspectiveCamera, TextureNode } from 'three/webgpu'
+import type { Camera, Node, NodeBuilder, NodeFrame, PassNode, PerspectiveCamera, TextureNode } from 'three/webgpu'
 import type { PropertyField } from '../../Editor/EditorHelper'
 import type { CloudLayer } from './skyState'
 import type { SkyPart } from './skySystem'
 import * as tsl from 'three/tsl'
-import { Color, Data3DTexture, HalfFloatType, LinearFilter, Matrix4, NodeUpdateType, RedFormat, RenderTarget, RepeatWrapping, ShadowNode, Texture, Node as ThreeNode, Vector2, Vector3 } from 'three/webgpu'
+import { Color, Data3DTexture, HalfFloatType, LinearFilter, Matrix4, NodeUpdateType, RedFormat, RenderTarget, RepeatWrapping, Texture, Node as ThreeNode, Vector2, Vector3 } from 'three/webgpu'
 import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
 import { findSky } from '../../Scene/environmentSun'
@@ -38,7 +38,6 @@ const {
   mod,
   normalize,
   passTexture,
-  positionWorld,
   pow,
   screenCoordinate,
   select,
@@ -224,20 +223,13 @@ let cloudRenderer: unknown
 
 /**
  * How much of the sun (or the moon) gets through the clouds to `world` (0..1). The world's sun light multiplies its
- * light by it while the Clouds are in (CloudShadowNode); a material lit some other way can use it too. 1 in any renderer
+ * light by it while the Clouds are in (skySystem's sunShadow); a material lit some other way can use it too. 1 in any renderer
  * but the game's: the shadow map is the game renderer's render target
  */
 export function cloudSunlight(world: N): Node {
   return Fn((builder: { renderer: unknown }) => builder.renderer === cloudRenderer
     ? exp(max(cloudOpticalDepth(world), 0).mul(-SIGMA).mul(cloudShadowUniforms.strength))
     : float(1))()
-}
-
-/** The world's sun light's shadow, times the clouds' */
-class CloudShadowNode extends ShadowNode {
-  setup(builder: NodeBuilder) {
-    return (super.setup(builder) as N).mul(cloudSunlight(positionWorld))
-  }
 }
 
 function shadowMapPass() {
@@ -644,8 +636,6 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
   readonly props: CloudsProps
   private pass: CloudPassNode
   private removeEffect?: () => void
-  private shadowNode?: CloudShadowNode
-  private shadowLight?: DirectionalLight
   /** The layer the shaders have, to see when skyState's changes (a graph, the server) */
   private appliedLayer = ''
 
@@ -775,21 +765,7 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
 
   /** The clouds' shadow into the world's sun light's, or out of it */
   private setShadows(on: boolean) {
-    const light = skySystem.sunLight
-    if (on && light && !this.shadowNode) {
-      this.shadowNode = new CloudShadowNode(light, light.shadow)
-      this.shadowLight = light
-      light.shadow.shadowNode = this.shadowNode as unknown as Node
-      skySystem.rebuildSunShadow()
-    }
-    else if (!on && this.shadowNode) {
-      const shadow = this.shadowLight!.shadow as { shadowNode?: unknown }
-      if (shadow.shadowNode === this.shadowNode)
-        delete shadow.shadowNode
-      this.shadowNode = undefined
-      this.shadowLight = undefined
-      skySystem.rebuildSunShadow()
-    }
+    skySystem.sunShadow.setFactor(on ? cloudSunlight : undefined, skySystem.sunLight)
     cloudShadowUniforms.strength.value = on && this.layer.mode !== 'off'
       ? 1
       : 0

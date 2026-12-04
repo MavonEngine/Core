@@ -23,8 +23,21 @@ export interface SunProps extends ClockSettings {
   /** The ambient light's intensity at noon when the Sky doesn't light the scene, and at night whether it does or not */
   ambient: number
   castShadow: boolean
-  /** Half the width of the square around the camera that gets shadows (m) */
+  /**
+   * One cascade: half the width of the square around the camera that gets shadows (m). More: where the nearest cascade
+   * ends (m from the camera), the sharpest
+   */
   shadowArea: number
+  /**
+   * The shadow's cascades (1..4). 1: one square around the camera, shadowArea across. More: the view split at distances
+   * from shadowArea out to shadowDistance, a map each, sharp close by and coarser further out, fading into one another.
+   * Each draws the scene into its map again
+   */
+  cascades: number
+  /** With cascades: how far from the camera there are shadows (m) */
+  shadowDistance: number
+  /** With cascades: how far sunward of what it shades each cascade looks for casters (m), as high as a mountain or a mast */
+  shadowMargin: number
 }
 
 export const SUN_DEFAULTS: SunProps = {
@@ -34,6 +47,9 @@ export const SUN_DEFAULTS: SunProps = {
   ambient: 1,
   castShadow: true,
   shadowArea: 50,
+  cascades: 1,
+  shadowDistance: 3000,
+  shadowMargin: 1000,
 }
 
 /** The ambient's colours facing up by day and at night, and facing down */
@@ -199,6 +215,19 @@ export default class Sun extends WithEditorHelper(GameObject) implements SkyPart
       light.color.copy(skySystem.lightColor).multiplyScalar(1 / intensity)
     light.castShadow = p.castShadow
 
+    // Cascades, or the one square below
+    const count = Math.round(MathUtils.clamp(p.cascades, 1, 4))
+    const game = Game.instance()
+    skySystem.sunShadow.setCascades(count > 1
+      ? {
+          count,
+          first: Math.max(p.shadowArea, 1),
+          distance: Math.max(p.shadowDistance, p.shadowArea + 1),
+          margin: Math.max(p.shadowMargin, 0),
+        }
+      : undefined, light, game.camera.instance, game.renderer.instance as never)
+    skySystem.sunShadow.update()
+
     // The shadow's square around the camera, moved in whole texels of the shadow map (in the light's own axes, as the
     // map lies) so the shadows don't crawl and shimmer as the camera moves
     const shadow = light.shadow
@@ -267,7 +296,10 @@ export default class Sun extends WithEditorHelper(GameObject) implements SkyPart
         getValue: () => p.castShadow,
         setValue: (v) => { p.castShadow = v },
       },
-      slider('shadow area (m)', 10, 500, 5, () => p.shadowArea, (v) => { p.shadowArea = v }),
+      slider('cascades (1 = one square)', 1, 4, 1, () => p.cascades, (v) => { p.cascades = v }),
+      slider('shadow area / nearest cascade (m)', 10, 500, 5, () => p.shadowArea, (v) => { p.shadowArea = v }),
+      slider('cascades\' distance (m)', 200, 20000, 100, () => p.shadowDistance, (v) => { p.shadowDistance = v }),
+      slider('cascades\' margin (m)', 0, 5000, 50, () => p.shadowMargin, (v) => { p.shadowMargin = v }),
     ]
   }
 
@@ -275,6 +307,7 @@ export default class Sun extends WithEditorHelper(GameObject) implements SkyPart
 
   destroy(): void {
     skyState.useClock(undefined)
+    skySystem.sunShadow.setCascades(undefined, skySystem.sunLight, Game.instance().camera.instance, Game.instance().renderer.instance as never)
     skySystem.remove('sun', this)
     this.ambientLight.removeFromParent()
     this.ambientLight.dispose()
