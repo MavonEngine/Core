@@ -69,13 +69,22 @@ export interface CloudsProps extends CloudLayer {
   resolution: number
   /** How far out they're drawn (m) */
   maxDistance: number
+  /** How far from the camera their shadows reach (m): the shadow map's half-width, faded out over its last 16% */
+  shadowDistance: number
+  /** The shadow map's texels a side (512, 1024 or 2048): its detail is 2 * shadowDistance / shadowResolution m */
+  shadowResolution: number
 }
+
+/** the shadow map sizes to pick from */
+export const CLOUD_SHADOW_RESOLUTIONS = [512, 1024, 2048]
 
 export const CLOUDS_DEFAULTS: CloudsProps = {
   ...CLOUD_LAYER_DEFAULTS,
   shadows: true,
   resolution: 1,
   maxDistance: 15000,
+  shadowDistance: 10000,
+  shadowResolution: 1024,
 }
 
 /** the layer's settings, shared by its shaders (one cloud layer per game) */
@@ -89,8 +98,8 @@ const config = {
   fadeStart: 3000,
   fadeLength: 3500,
 }
-/** texels, half-width (m), frames between updates */
-const SHADOW = { size: 512, extent: 3000, interval: 4 }
+/** the shadow map's frames between updates (its size and reach are the props') */
+const SHADOW = { interval: 4 }
 /** where the layer's clouds can be, variation included */
 const slab = () => cloudSlab(config)
 /** flat mode: a single sheet at mid-layer, treated as this thick (m) for opacity and shadows */
@@ -179,7 +188,7 @@ const density2D = Fn(([xz]: [N]) => {
 export const cloudShadowUniforms = {
   map: texture(new Texture()) as TextureNode,
   origin: uniform(new Vector2()).setGroup(renderGroup),
-  extent: uniform(SHADOW.extent).setGroup(renderGroup),
+  extent: uniform(CLOUDS_DEFAULTS.shadowDistance).setGroup(renderGroup),
   slab: uniform(new Vector2(slab().bottom, slab().top)).setGroup(renderGroup),
   /** towards the light, never lower than MIN_LIGHT_Y */
   lightDir: uniform(new Vector3(0, 1, 0)).setGroup(renderGroup),
@@ -348,7 +357,7 @@ export function cloudReflection(origin: N, dir: N): Node<'vec4'> {
 class CloudPassNode extends ThreeNode {
   mode: CloudMode = 'volumetric'
   private frame = 0
-  readonly shadowTarget = new RenderTarget(SHADOW.size, SHADOW.size, {
+  readonly shadowTarget = new RenderTarget(CLOUDS_DEFAULTS.shadowResolution, CLOUDS_DEFAULTS.shadowResolution, {
     type: HalfFloatType,
     minFilter: LinearFilter,
     magFilter: LinearFilter,
@@ -556,7 +565,7 @@ class CloudPassNode extends ThreeNode {
 
     // the shadow map follows the camera, snapped to its texels so the shadows don't shimmer
     if (this.frame++ % SHADOW.interval === 0) {
-      const texel = 2 * SHADOW.extent / SHADOW.size
+      const texel = 2 * cloudShadowUniforms.extent.value / this.shadowTarget.width
       cloudShadowUniforms.origin.value.set(Math.round(view.camPos.value.x / texel) * texel, Math.round(view.camPos.value.z / texel) * texel)
       drawQuad(renderer, this.mode === 'flat'
         ? this.flatShadowMaterial
@@ -592,6 +601,16 @@ class CloudPassNode extends ThreeNode {
   /** redraw the shadow map on the next frame */
   redrawShadows() {
     this.frame = 0
+  }
+
+  /** the shadow map `resolution` texels a side, reaching `distance` (m) from the camera; redrawn if either changed */
+  setShadowMap(distance: number, resolution: number) {
+    if (cloudShadowUniforms.extent.value === distance && this.shadowTarget.width === resolution)
+      return
+    cloudShadowUniforms.extent.value = distance
+    if (this.shadowTarget.width !== resolution)
+      this.shadowTarget.setSize(resolution, resolution)
+    this.redrawShadows()
   }
 
   dispose() {
@@ -644,6 +663,9 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
     this.props = readProps(CLOUDS_DEFAULTS, props)
     if (!['volumetric', 'flat', 'off'].includes(this.props.mode))
       this.props.mode = CLOUDS_DEFAULTS.mode
+    if (!CLOUD_SHADOW_RESOLUTIONS.includes(this.props.shadowResolution))
+      this.props.shadowResolution = CLOUDS_DEFAULTS.shadowResolution
+    this.props.shadowDistance = Math.max(this.props.shadowDistance, 100)
 
     noiseNode.value = noiseTexture()
     const game = Game.instance()
@@ -718,6 +740,7 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
     this.appliedLayer = JSON.stringify(this.layer)
     Object.assign(config, p)
     field.base.value = p.base
+    this.pass.setShadowMap(p.shadowDistance, p.shadowResolution)
     field.top.value = Math.max(p.top, p.base + 1)
     field.variation.value = p.variation
     field.coverage.value = p.coverage
@@ -832,7 +855,7 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
       skyState.setClouds({ [key]: v })
       this.applyLayer()
     }
-    const set = (key: 'resolution' | 'maxDistance') => (v: number) => {
+    const set = (key: 'resolution' | 'maxDistance' | 'shadowDistance') => (v: number) => {
       p[key] = v
       this.applyLayer()
     }
@@ -858,6 +881,20 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
       slider('variation (m)', 0, 1000, 5, () => p.variation, layer('variation')),
       slider('resolution', 0.25, 1, 0.05, () => p.resolution, set('resolution')),
       slider('max distance (m)', 1000, 40000, 100, () => p.maxDistance, set('maxDistance')),
+      slider('shadow distance (m)', 1000, 30000, 500, () => p.shadowDistance, set('shadowDistance')),
+      {
+        type: 'select',
+        label: 'shadow resolution',
+        options: () => CLOUD_SHADOW_RESOLUTIONS.map(r => ({
+          value: String(r),
+          label: `${r} (${Math.round(2 * p.shadowDistance / r)} m)`,
+        })),
+        getValue: () => String(p.shadowResolution),
+        setValue: (v) => {
+          p.shadowResolution = Number(v)
+          this.applyLayer()
+        },
+      },
       {
         type: 'checkbox',
         label: 'shadows',
