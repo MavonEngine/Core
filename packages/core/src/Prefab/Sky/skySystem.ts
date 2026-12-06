@@ -8,6 +8,7 @@ import EventEmitter from '../../Utils/EventEmitter'
 import { AirLuts } from './air'
 import { SKY_STATE_REQUEST } from './skyProtocol'
 import { SKY_STATE_EVENT, skyState } from './skyState'
+import { SunShadow } from './sunShadow'
 
 /*
  * What the sky's prefabs share, so each works on its own and they build on each other when several are in the scene:
@@ -94,6 +95,8 @@ export class SkySystem extends EventEmitter {
   private parts = new Map<SkyPartName, SkyPart>()
   private onFrame = (delta: number) => this.frame(delta)
   private listening = false
+  /** The sun light's shadow node: the Sun's cascades and the Clouds' shade on it */
+  readonly sunShadow = new SunShadow(() => this.rebuildSunShadow())
   /** Frames left of the sun light's shadow being rebuilt (rebuildSunShadow) */
   private shadowRebuild = 0
   private castShadowAfter = false

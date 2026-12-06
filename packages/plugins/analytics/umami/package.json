@@ -1,0 +1,63 @@
+{
+  "name": "@mavonengine/umami",
+  "type": "module",
+  "version": "0.0.1",
+  "description": "MavonEngine plugin: send the game's analytics to Umami, self-hosted or Umami Cloud, from the game server",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MavonEngine/Core.git",
+    "directory": "packages/plugins/analytics/umami"
+  },
+  "keywords": [
+    "mavonengine",
+    "mavonengine-plugin",
+    "analytics",
+    "umami"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsup && tsc -p tsconfig.json --emitDeclarationOnly",
+    "dev": "tsup --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.check.json",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix"
+  },
+  "peerDependencies": {
+    "@mavonengine/analytics": ">=0.0.1",
+    "@mavonengine/core": ">=0.0.26"
+  },
+  "devDependencies": {
+    "@geckos.io/server": "^3.1.0",
+    "@mavonengine/analytics": "*",
+    "@mavonengine/core": "*",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.7",
+    "express": "5.3.0",
+    "kysely": "^0.29.9",
+    "tsup": "^9.0.0",
+    "typescript": "7.0.2",
+    "vitest": "^5.1.2",
+    "winston": "^3.19.0"
+  },
+  "mavonengine": {
+    "target": "server",
+    "server": "./dist/index.js",
+    "engine": ">=0.0.26"
+  }
+}

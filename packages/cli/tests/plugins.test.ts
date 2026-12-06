@@ -66,12 +66,14 @@ describe('plugins.json in the repository', () => {
 
   it('describes every plugin of this repository the way its package does', () => {
     for (const plugin of registry.plugins.filter(entry => entry.homepage?.includes('/MavonEngine/Core/tree/main/packages/plugins/'))) {
-      const dir = join(REPO_ROOT, 'packages', 'plugins', plugin.homepage!.split('/').at(-1)!)
+      // Below packages/plugins/, one level or two for families such as analytics/umami
+      const path = plugin.homepage!.split('/tree/main/packages/plugins/')[1]
+      const dir = join(REPO_ROOT, 'packages', 'plugins', ...path.split('/'))
       const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
 
       expect(plugin, plugin.package).toMatchObject({ package: pkg.name, target: pkg.mavonengine.target, engine: pkg.mavonengine.engine })
       // The readme it points to exists next to the package
-      expect(plugin.readme, plugin.package).toBe(`https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/${plugin.homepage!.split('/').at(-1)}/README.md`)
+      expect(plugin.readme, plugin.package).toBe(`https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/${path}/README.md`)
       expect(readFileSync(join(dir, 'README.md'), 'utf8')).toContain(pkg.name)
     }
 
@@ -84,6 +86,8 @@ describe('plugins.json in the repository', () => {
       '@mavonengine/notifications',
       '@mavonengine/polyhaven',
       '@mavonengine/ambientcg',
+      '@mavonengine/analytics',
+      '@mavonengine/umami',
     ])
   })
 
