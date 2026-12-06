@@ -184,7 +184,7 @@ describe('the plugin', () => {
 
   it('sends what the game tracks on to Umami, with the address anonymized', async () => {
     const { umami, game, analytics } = await servers({ websiteId: WEBSITE })
-    expect(analytics.providers).toEqual(['umami'])
+    expect(analytics.providers).toEqual(['memory', 'umami'])
 
     await fetch(`${game}/api/analytics/collect`, {
       method: 'POST',
@@ -210,7 +210,7 @@ describe('the plugin', () => {
 
   it('says what is missing instead of sending', async () => {
     const { logger, analytics } = await servers({})
-    expect(analytics.providers).toEqual([])
+    expect(analytics.providers).toEqual(['memory'])
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('no website id'))
   })
 })
