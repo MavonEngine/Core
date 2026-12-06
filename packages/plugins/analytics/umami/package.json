@@ -40,7 +40,7 @@
   },
   "peerDependencies": {
     "@mavonengine/analytics": ">=0.0.1",
-    "@mavonengine/core": ">=0.0.25"
+    "@mavonengine/core": ">=0.0.26"
   },
   "devDependencies": {
     "@geckos.io/server": "^3.1.0",
@@ -58,6 +58,6 @@
   "mavonengine": {
     "target": "server",
     "server": "./dist/index.js",
-    "engine": ">=0.0.25"
+    "engine": ">=0.0.26"
   }
 }
