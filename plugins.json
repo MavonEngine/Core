@@ -72,6 +72,24 @@
       "engine": ">=0.0.28",
       "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/ambientcg",
       "readme": "https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/ambientcg/README.md"
+    },
+    {
+      "package": "@mavonengine/analytics",
+      "name": "Analytics",
+      "description": "Cookieless, GDPR-friendly analytics of visits, pageviews and game events, with a dashboard in the admin panel and providers such as Umami",
+      "target": "both",
+      "engine": ">=0.0.25",
+      "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/analytics/analytics",
+      "readme": "https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/analytics/analytics/README.md"
+    },
+    {
+      "package": "@mavonengine/umami",
+      "name": "Umami",
+      "description": "Send the game's analytics to Umami, self-hosted or Umami Cloud, from the game server. Needs @mavonengine/analytics",
+      "target": "server",
+      "engine": ">=0.0.25",
+      "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/analytics/umami",
+      "readme": "https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/analytics/umami/README.md"
     }
   ]
 }
