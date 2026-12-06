@@ -20,7 +20,10 @@ export interface UmamiOptions {
   url: string
   /** The website's id, from Umami's website settings */
   websiteId?: string
-  /** Send batches to `/api/batch` rather than one request per event to `/api/send`, which older Umamis only have. Default true */
+  /**
+   * Send batches to `/api/batch` rather than one request per event to `/api/send`, which older Umamis only have.
+   * Default true, and always false for Umami Cloud: its gateway answers `/api/batch` with 400 "Missing website ID"
+   */
   batch: boolean
   /** Give up on a request after this long, in ms. It is tried again later. Default 10000 */
   timeoutMs: number
@@ -31,14 +34,16 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export function parseOptions(raw: Record<string, unknown> = {}, env: NodeJS.ProcessEnv = process.env): UmamiOptions {
   const url = env[URL_ENV] || raw.url
   const websiteId = env[WEBSITE_ID_ENV] || raw.websiteId
+  const base = typeof url === 'string' && url
+    ? url.replace(/\/+$/, '')
+    : UMAMI_CLOUD_URL
   return {
-    url: typeof url === 'string' && url
-      ? url.replace(/\/+$/, '')
-      : UMAMI_CLOUD_URL,
+    url: base,
     websiteId: typeof websiteId === 'string' && UUID_RE.test(websiteId)
       ? websiteId
       : undefined,
-    batch: raw.batch !== false,
+    // Umami Cloud's gateway refuses /api/batch ("Missing website ID") whatever it's given
+    batch: raw.batch !== false && base !== UMAMI_CLOUD_URL,
     timeoutMs: typeof raw.timeoutMs === 'number' && raw.timeoutMs > 0
       ? raw.timeoutMs
       : 10_000,

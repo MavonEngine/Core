@@ -93,9 +93,19 @@ describe('toUmami', () => {
 
 describe('parseOptions', () => {
   it('defaults to Umami Cloud and wants a real website id', () => {
-    expect(parseOptions({}, {})).toMatchObject({ url: UMAMI_CLOUD_URL, websiteId: undefined, batch: true })
+    expect(parseOptions({}, {})).toMatchObject({ url: UMAMI_CLOUD_URL, websiteId: undefined })
     expect(parseOptions({ url: 'https://umami.example.com/', websiteId: 'nope' }, {})).toMatchObject({ url: 'https://umami.example.com', websiteId: undefined })
     expect(parseOptions({ websiteId: 'nope' }, { MAVONENGINE_UMAMI_WEBSITE_ID: WEBSITE }).websiteId).toBe(WEBSITE)
+  })
+
+  it('sends batches to a self-hosted Umami, never to Umami Cloud', () => {
+    expect(parseOptions({ url: 'https://umami.example.com' }, {}).batch).toBe(true)
+    expect(parseOptions({ url: 'https://umami.example.com', batch: false }, {}).batch).toBe(false)
+    expect(parseOptions({}, { MAVONENGINE_UMAMI_URL: 'https://umami.example.com' }).batch).toBe(true)
+    // Umami Cloud's gateway answers /api/batch with 400 "Missing website ID"
+    expect(parseOptions({}, {}).batch).toBe(false)
+    expect(parseOptions({ batch: true }, {}).batch).toBe(false)
+    expect(parseOptions({ url: `${UMAMI_CLOUD_URL}/` }, {}).batch).toBe(false)
   })
 })
 
