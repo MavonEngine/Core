@@ -67,6 +67,14 @@ jobs:
       run: npm run typecheck
       working-directory: ./packages/plugins/notifications
 
+    - name: Typecheck analytics plugin
+      run: npm run typecheck
+      working-directory: ./packages/plugins/analytics/analytics
+
+    - name: Typecheck umami plugin
+      run: npm run typecheck
+      working-directory: ./packages/plugins/analytics/umami
+
     # Run the built file directly: npm ci runs before the build, so npm skipped
     # linking the `mavonengine` bin (its target didn't exist yet) and npx would
     # fall back to looking it up on the registry
