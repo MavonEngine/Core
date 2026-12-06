@@ -24,6 +24,13 @@ Then add the game as a website in Umami and give the plugin its id:
 
 Leave `url` out for Umami Cloud.
 
+Or set them in the game server's environment, which overrides `mavonengine.json`, e.g. to use another website for staging or to keep the id out of the repository:
+
+```sh
+MAVONENGINE_UMAMI_URL=https://umami.example.com
+MAVONENGINE_UMAMI_WEBSITE_ID=5f3a8c1e-1234-4abc-9def-0123456789ab
+```
+
 ## How it works
 
 The game's page never loads Umami's script. The browser sends its events to the game server, as with any provider, and the server sends them to Umami's `/api/batch` in batches of up to 50. They wait on the server's queue: while Umami can't be reached they are tried again (5 times, after 10 seconds, a minute, then 5 minutes), also after a restart when the queue is in the database.
