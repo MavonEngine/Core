@@ -134,6 +134,6 @@ export interface AnalyticsApi {
   readonly providers: string[]
   /** Track something that happened on the server, e.g. `track('match_finished', { mode: 'duel' })`. Not tied to a visitor */
   track(name: string, data?: EventData): void
-  /** Stats from the plugin's own database. Undefined when it keeps none: no database plugin, or `store: false` */
+  /** Stats of the events the plugin keeps, in the database or else in memory. Undefined with `store: false` */
   stats(range?: StatsRange): Promise<AnalyticsStats | undefined>
 }

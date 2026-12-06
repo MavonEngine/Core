@@ -7,7 +7,7 @@ npx @mavonengine/cli install @mavonengine/sqlite      # to keep events and see t
 npx @mavonengine/cli install @mavonengine/analytics
 ```
 
-Without a database plugin nothing is kept on the server, but events still go to the providers.
+Without a database plugin, events are kept in the server's memory until it restarts: enough to see the admin page and `stats()` while you build the game. Add one to keep them.
 
 ## What it does
 
@@ -90,7 +90,8 @@ Set them under the plugin in `mavonengine.json`. All are optional. The client pl
 | `respectDoNotTrack` | `true` | Track nobody whose browser sends Do Not Track or Global Privacy Control |
 | `autoTrack` | `true` | Track pageviews by itself |
 | `trackingParams` | `utm_*`, `ref` | Query parameters page URLs keep |
-| `store` | `true` | Keep events in the server's database, for the admin page and `stats()` |
+| `store` | `true` | Keep events for the admin page and `stats()`: in the server's database, or in memory until it restarts without one |
+| `memoryEvents` | `100000` | Without a database, how many events memory keeps before the oldest go |
 | `retentionDays` | `365` | Delete kept events after this many days. `0` keeps them |
 | `sessionMinutes` | `30` | A visit ends after this long without anything tracked |
 | `ip` | `anonymized` | What providers that want the address get: `anonymized`, `full` (only providers that aren't queued) or `none` |
@@ -104,7 +105,7 @@ Visitors are told apart by `req.ip`. Behind a reverse proxy, set Express's `trus
 
 ## Providers
 
-A provider is where events go. The plugin's own database is one, named `database`. Others come from provider plugins, which add theirs in `setup()`:
+A provider is where events go. The plugin's own store is one, named `database`, or `memory` without a database plugin. Others come from provider plugins, which add theirs in `setup()`:
 
 ```ts
 import type { AnalyticsProvider } from '@mavonengine/analytics/server'

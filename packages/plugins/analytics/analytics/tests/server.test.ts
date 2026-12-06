@@ -341,7 +341,7 @@ describe('providers', () => {
   })
 
   it('replaces a provider of the same name, closing the one before', async () => {
-    const { api } = await started({}, { database: false })
+    const { api } = await started({ store: false }, { database: false })
     const close = vi.fn()
     api.useProvider({
       name: 'x',
@@ -479,6 +479,40 @@ describe('the database', () => {
 
   it('keeps nothing with store off', async () => {
     const { api } = await started({ store: false })
+    expect(api.providers).toEqual([])
+    expect(await api.stats()).toBeUndefined()
+  })
+})
+
+describe('without a database', () => {
+  it('keeps events in memory and counts them', async () => {
+    const { api, send, logger } = await started({}, { database: false })
+    expect(api.providers).toEqual(['memory'])
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('in memory'))
+
+    await send([
+      { type: 'pageview', url: '/' },
+      { type: 'event', name: 'jump', url: '/' },
+    ])
+    await vi.waitFor(async () => {
+      expect((await api.stats('24h'))!.pageviews).toBe(1)
+    })
+    expect(await api.stats('24h')).toMatchObject({
+      pageviews: 1,
+      events: 1,
+      visitors: 1,
+      visits: 1,
+      pages: [
+        { value: '/', count: 1 },
+      ],
+      eventNames: [
+        { value: 'jump', count: 1 },
+      ],
+    })
+  })
+
+  it('keeps nothing with store off', async () => {
+    const { api } = await started({ store: false }, { database: false })
     expect(api.providers).toEqual([])
     expect(await api.stats()).toBeUndefined()
   })

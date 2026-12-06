@@ -1,6 +1,6 @@
 import type { AdminApi } from '@mavonengine/core/Plugins/types'
 import type { Request } from 'express'
-import type AnalyticsStore from './store'
+import type { EventStore } from './store'
 import type { AnalyticsStats, StatsRange, StatsRow } from './types'
 import { isRange } from './store'
 
@@ -72,12 +72,17 @@ export function chart(series: AnalyticsStats['series'], hourly: boolean): string
 </svg>`
 }
 
-export function renderStats(stats: AnalyticsStats, providers: string[], pageUrl: string): string {
+export function renderStats(stats: AnalyticsStats, providers: string[], pageUrl: string, inMemory = false): string {
   const ranges = (Object.keys(RANGE_LABELS) as StatsRange[]).map(range => range === stats.range
     ? `<a class="adm-button adm-button-primary" aria-current="page">${RANGE_LABELS[range]}</a>`
     : `<a class="adm-button" href="${escapeHtml(`${pageUrl}?range=${range}`)}">${RANGE_LABELS[range]}</a>`).join('')
 
+  const memoryNotice = inMemory
+    ? `<p class="adm-notice">Kept in memory: these are gone when the server restarts. Add a database plugin such as <code>@mavonengine/sqlite</code> to keep them.</p>`
+    : ''
+
   return `<div class="adm-page">
+  ${memoryNotice}
   <div class="adm-toolbar">${ranges}<span class="adm-spacer"></span><span class="adm-muted">Sent to: ${escapeHtml(providers.join(', ') || 'none')}</span></div>
   <div class="adm-cards">
     ${card('Visitors', stats.visitors)}
@@ -100,7 +105,7 @@ export function renderStats(stats: AnalyticsStats, providers: string[], pageUrl:
 }
 
 /** The Analytics page of the admin panel, from the plugin's own database */
-export function mountAdminPage(admin: AdminApi, store: () => AnalyticsStore | undefined, providers: () => string[]): void {
+export function mountAdminPage(admin: AdminApi, store: () => EventStore | undefined, providers: () => string[]): void {
   const pageUrl = `${admin.url(ADMIN_PAGE)}/`
   admin.page({
     path: ADMIN_PAGE,
@@ -110,13 +115,13 @@ export function mountAdminPage(admin: AdminApi, store: () => AnalyticsStore | un
     async render(req: Request) {
       const current = store()
       if (!current) {
-        return `<div class="adm-page"><p class="adm-notice">Events aren't kept on this server: it needs a database plugin such as <code>@mavonengine/sqlite</code>, and the <code>store</code> option on. They go to: ${escapeHtml(providers().join(', ') || 'no provider')}.</p></div>`
+        return `<div class="adm-page"><p class="adm-notice">Events aren't kept on this server: the <code>store</code> option is off. They go to: ${escapeHtml(providers().join(', ') || 'no provider')}.</p></div>`
       }
       const range = isRange(req.query.range)
         ? req.query.range
         : '7d'
       return {
-        html: renderStats(await current.stats(range), providers(), pageUrl),
+        html: renderStats(await current.stats(range), providers(), pageUrl, current.kind === 'memory'),
         title: 'Analytics',
       }
     },

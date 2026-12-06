@@ -3,13 +3,15 @@ import type { JobContext } from '@mavonengine/core/Queue/Job'
 import type { Express, Request, RequestHandler, Response } from 'express'
 import type { IpMode } from './privacy'
 import type { CollectEvent, EventData } from './protocol'
+import type { EventStore } from './store'
 import type { AnalyticsApi, AnalyticsEvent, AnalyticsProvider, StatsRange } from './types'
 import { randomUUID } from 'node:crypto'
 import Job from '@mavonengine/core/Queue/Job'
 import { mountAdminPage } from './admin'
+import MemoryStore, { MEMORY_EVENTS } from './memoryStore'
 import { DailySalt, ipFor, Sessions, visitorId } from './privacy'
 import { cleanUrl, COLLECT_ROUTE, DEFAULT_PATH, MAX_BODY_BYTES, MAX_DATA_KEYS, MAX_DATA_VALUE, MAX_EVENTS, MAX_NAME, MAX_URL, referrerOrigin, TRACKING_PARAMS } from './protocol'
-import AnalyticsStore, { databaseProvider, isRange, migrations } from './store'
+import AnalyticsStore, { isRange, migrations, storeProvider } from './store'
 import { isBot, parseUserAgent } from './userAgent'
 
 export type { IpMode } from './privacy'
@@ -33,8 +35,13 @@ declare module '@mavonengine/core/Plugins/types' {
 export interface AnalyticsOptions {
   /** Where the browser sends what it tracks. Default `/api/analytics` */
   path: string
-  /** Keep events in the server's database, for the admin page and `stats()`. Needs a database plugin. Default true */
+  /**
+   * Keep events for the admin page and `stats()`: in the server's database, or in memory until the server restarts
+   * when there is no database plugin. Default true
+   */
   store: boolean
+  /** Without a database, how many events memory keeps before the oldest go. Default 100000 */
+  memoryEvents: number
   /** Delete kept events after this many days. 0 keeps them. Default 365 */
   retentionDays: number
   /** A visit ends after the visitor did nothing for this many minutes. Default 30 */
@@ -71,6 +78,7 @@ export function parseOptions(raw: Record<string, unknown> = {}): AnalyticsOption
       ? raw.path.replace(/\/+$/, '')
       : DEFAULT_PATH,
     store: raw.store !== false,
+    memoryEvents: Math.floor(number(raw.memoryEvents, MEMORY_EVENTS, 1)),
     retentionDays: number(raw.retentionDays, 365),
     sessionMinutes: number(raw.sessionMinutes, 30, 1),
     respectDoNotTrack: raw.respectDoNotTrack !== false,
@@ -102,7 +110,7 @@ interface AnalyticsState {
   providers: Map<string, Registered>
   salt: DailySalt
   sessions: Sessions
-  store?: AnalyticsStore
+  store?: EventStore
   pruner?: ReturnType<typeof setInterval>
   requests: Map<string, { count: number, resetAt: number }>
   /** When a provider's failure was last logged, so one that is down doesn't flood the log */
@@ -524,16 +532,19 @@ export default {
     if (!state)
       return
     state.salt = new DailySalt(ctx.db, ctx.table('salts'))
-    if (ctx.db && state.options.store) {
+    if (!state.options.store)
+      return
+    if (ctx.db) {
       state.store = new AnalyticsStore(ctx.db, ctx.table('events'))
-      state.api.useProvider(databaseProvider(state.store))
-      void prune(state)
-      state.pruner = setInterval(() => void prune(state), 3_600_000)
-      state.pruner.unref?.()
     }
-    else if (state.options.store) {
-      ctx.logger?.info(`Analytics: no database plugin such as @mavonengine/sqlite, so events aren't kept here. They still go to providers such as @mavonengine/umami`)
+    else {
+      state.store = new MemoryStore(state.options.memoryEvents)
+      ctx.logger?.info(`Analytics: no database plugin such as @mavonengine/sqlite, so events are kept in memory until the server restarts`)
     }
+    state.api.useProvider(storeProvider(state.store))
+    void prune(state)
+    state.pruner = setInterval(() => void prune(state), 3_600_000)
+    state.pruner.unref?.()
   },
 
   http(app: Express, ctx: ServerPluginContext) {

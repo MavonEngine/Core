@@ -57,8 +57,51 @@ export function isRange(value: unknown): value is StatsRange {
 /** How many rows each top list of the stats has */
 export const TOP = 10
 
+/**
+ * The time the stats of `range` cover: whole hours or days up to now, so the first bar of the chart isn't a part of
+ * one. `slotChars` is how much of an ISO time names its slot
+ */
+export function statsWindow(range: StatsRange, now: number): { fromMs: number, from: string, to: string, slotMs: number, slotChars: number } {
+  const { ms, slotMs, slotChars } = RANGES[range]
+  const fromMs = Math.floor((now - ms) / slotMs) * slotMs + slotMs
+  return {
+    fromMs,
+    from: new Date(fromMs).toISOString(),
+    to: new Date(now).toISOString(),
+    slotMs,
+    slotChars,
+  }
+}
+
+/** The chart's slots from `fromMs` to `now`, with the counts found for them */
+export function fillSeries(fromMs: number, now: number, slotMs: number, slotChars: number, bySlot: Map<string, { pageviews: number, visitors: number }>): AnalyticsStats['series'] {
+  const series: AnalyticsStats['series'] = []
+  for (let at = fromMs; at <= now; at += slotMs) {
+    const iso = new Date(at).toISOString()
+    const row = bySlot.get(iso.slice(0, slotChars))
+    series.push({
+      at: iso,
+      pageviews: Number(row?.pageviews ?? 0),
+      visitors: Number(row?.visitors ?? 0),
+    })
+  }
+  return series
+}
+
+/** Where the plugin keeps events for its admin page and `stats()`: the database, or memory without one */
+export interface EventStore {
+  /** Shown on the admin page: `database` or `memory` */
+  readonly kind: 'database' | 'memory'
+  add(events: AnalyticsEvent[]): Promise<void>
+  /** Delete what is older than `days`. Returns how many */
+  prune(days: number): Promise<number>
+  stats(range?: StatsRange): Promise<AnalyticsStats>
+}
+
 /** Events kept in the plugin's own table, for its admin page and `stats()` */
-export default class AnalyticsStore {
+export default class AnalyticsStore implements EventStore {
+  readonly kind = 'database'
+
   constructor(private db: Kysely<any>, private table: string, private now: () => number = Date.now) {}
 
   async add(events: AnalyticsEvent[]): Promise<void> {
@@ -96,12 +139,8 @@ export default class AnalyticsStore {
   }
 
   async stats(range: StatsRange = '7d'): Promise<AnalyticsStats> {
-    const { ms, slotMs, slotChars } = RANGES[range]
     const now = this.now()
-    // Whole slots, so the first bar of the chart isn't a part of an hour or day
-    const fromMs = Math.floor((now - ms) / slotMs) * slotMs + slotMs
-    const from = new Date(fromMs).toISOString()
-    const to = new Date(now).toISOString()
+    const { fromMs, from, to, slotMs, slotChars } = statsWindow(range, now)
     const inRange = () => this.db.selectFrom(this.table).where('created_at', '>=', from)
 
     const totals = await inRange()
@@ -131,17 +170,7 @@ export default class AnalyticsStore {
         eb.lit(slotChars),
       ]))
       .execute() as { slot: string, pageviews: number, visitors: number }[]
-    const bySlot = new Map(seriesRows.map(row => [row.slot, row]))
-    const series: AnalyticsStats['series'] = []
-    for (let at = fromMs; at <= now; at += slotMs) {
-      const iso = new Date(at).toISOString()
-      const row = bySlot.get(iso.slice(0, slotChars))
-      series.push({
-        at: iso,
-        pageviews: Number(row?.pageviews ?? 0),
-        visitors: Number(row?.visitors ?? 0),
-      })
-    }
+    const series = fillSeries(fromMs, now, slotMs, slotChars, new Map(seriesRows.map(row => [row.slot, row])))
 
     const top = async (column: string, type?: 'pageview' | 'event', count: 'rows' | 'visitors' = 'rows'): Promise<StatsRow[]> => {
       let query = inRange().where(column, 'is not', null)
@@ -195,10 +224,10 @@ export default class AnalyticsStore {
   }
 }
 
-/** The plugin's own provider: events into its table. Not queued: it writes to the database the queue would */
-export function databaseProvider(store: AnalyticsStore): AnalyticsProvider {
+/** The plugin's own provider: events into its store, named after it. Not queued: it writes to the database the queue would, or to memory */
+export function storeProvider(store: EventStore): AnalyticsProvider {
   return {
-    name: 'database',
+    name: store.kind,
     queued: false,
     collect: event => store.add([event]),
     collectBatch: events => store.add(events),
