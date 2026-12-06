@@ -78,7 +78,7 @@ export function renderStats(stats: AnalyticsStats, providers: string[], pageUrl:
     : `<a class="adm-button" href="${escapeHtml(`${pageUrl}?range=${range}`)}">${RANGE_LABELS[range]}</a>`).join('')
 
   const memoryNotice = inMemory
-    ? `<p class="adm-notice">Kept in memory: these are gone when the server restarts. Add a database plugin such as <code>@mavonengine/sqlite</code> to keep them.</p>`
+    ? `<p class="adm-notice">Kept in memory: these are gone when the server restarts. Add a database plugin such as <code>@mavonengine/sqlite</code> to keep them here, or a provider such as <code>@mavonengine/umami</code> to keep them with a third party.</p>`
     : ''
 
   return `<div class="adm-page">
