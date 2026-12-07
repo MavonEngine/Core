@@ -22,7 +22,7 @@
     "@mavonengine/cli": "0.0.11",
     "@mavonengine/editor": "0.0.15",
     "@types/three": "0.187.0",
-    "eslint": "^10.15.0",
+    "eslint": "^10.16.0",
     "tsup": "^9.0.0",
     "typescript": "7.0.2"
   },
