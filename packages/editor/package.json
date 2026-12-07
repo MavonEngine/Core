@@ -48,7 +48,7 @@
     "@tweakpane/plugin-essentials": "^0.2.1",
     "@wavesurfer/react": "^1.0.12",
     "@xyflow/react": "^13.0.3",
-    "react-resizable-panels": "^4.24.3",
+    "react-resizable-panels": "^4.27.0",
     "react-rnd": "^10.5.2",
     "wavesurfer.js": "^8.1.1"
   },
