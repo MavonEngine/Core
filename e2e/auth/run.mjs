@@ -26,7 +26,7 @@ import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
-import { base, check, linkIntoTemplate, log, repo, run, snapshotFiles, startServer, template } from '../helpers.mjs'
+import { base, check, chrome, linkIntoTemplate, log, repo, run, snapshotFiles, startServer, template } from '../helpers.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const AUTH = 'e2e-token-auth'
@@ -168,7 +168,6 @@ async function main() {
     server = await startServer({ LOG_LEVEL: 'debug', MAVONENGINE_DEV_CLIENT: '1' })
     const { STORAGE_KEY } = await import(pathToFileURL(join(repo, 'packages/plugins/auth/dist/client.js')).href)
     // Chrome, as in CI. MAVONENGINE_E2E_CHROME points at another Chromium, e.g. one `npx playwright install` downloaded
-    const chrome = process.env.MAVONENGINE_E2E_CHROME ? { executablePath: process.env.MAVONENGINE_E2E_CHROME } : { channel: 'chrome' }
     browser = await chromium.launch({ ...chrome, headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
 
     const player = await (await browser.newContext({ viewport: { width: 1000, height: 700 } })).newPage()
