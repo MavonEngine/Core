@@ -3,12 +3,13 @@ import type { PropertyField } from '../../Editor/EditorHelper'
 import type { CloudLayer } from './skyState'
 import type { SkyPart } from './skySystem'
 import * as tsl from 'three/tsl'
-import { Color, Data3DTexture, HalfFloatType, LinearFilter, Matrix4, NodeUpdateType, RedFormat, RenderTarget, RepeatWrapping, Texture, Node as ThreeNode, Vector2, Vector3 } from 'three/webgpu'
+import { ClampToEdgeWrapping, Color, Data3DTexture, DataTexture, HalfFloatType, LinearFilter, Matrix4, NodeUpdateType, RedFormat, RenderTarget, RepeatWrapping, RGBAFormat, Texture, Node as ThreeNode, UnsignedByteType, Vector2, Vector3 } from 'three/webgpu'
 import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
 import { findSky } from '../../Scene/environmentSun'
 import GameObject from '../../World/GameObject'
 import { aerialPerspective } from './air'
+import { CELL_MAP_SIZE } from './cloudCells'
 import { cloudDensityAt, cloudNoise, cloudSlab, cloudTransmittance, FLAT_THICKNESS, flatHeight, NOISE_SIZE, SIGMA } from './cloudNoise'
 import { readProps, slider } from './props'
 import { drawQuad, quadMaterial } from './quad'
@@ -100,7 +101,7 @@ const config = {
 /** the shadow map's frames between updates (its size and reach are the props') */
 const SHADOW = { interval: 4 }
 /** where the layer's clouds can be, variation included */
-const slab = () => cloudSlab(config)
+const slab = () => cloudSlab(config, skyState.cloudCells)
 /** flat mode: a single sheet at mid-layer, treated as this thick (m) for opacity and shadows */
 const FLAT = {
   height: () => flatHeight(config),
@@ -130,6 +131,58 @@ const noiseNode = texture3D(new Data3DTexture(new Uint8Array(1), 1, 1, 1)) as Te
 /** the noise at p (in repeats), unfiltered across mips (it has none): also inside loops and branches */
 const sampleNoise = (p: N) => noiseNode.sample(p).level(float(0)).r
 
+/**
+ * the game's cloud cells (cloudCells.ts: skyState.useCloudCells) as a texture over the world: the coverage they bring
+ * (r), their own base and top as shares of low..high, times (a) how much a cell's own heights hold there
+ */
+const cellsNode = texture(new DataTexture(new Uint8Array(4), 1, 1, RGBAFormat, UnsignedByteType)) as TextureNode
+const cells = {
+  /** the map's corner (x, z) and side (m) */
+  origin: uniform(new Vector2()),
+  extent: uniform(1),
+  /** the heights' range (m) */
+  low: uniform(0),
+  high: uniform(1),
+  /** 1 while there's a map, 0 not */
+  on: uniform(0),
+}
+/** the cells at xz: the map's, nothing outside it (its edge texels are nothing) */
+const cellsAt = (xz: N) => cellsNode.sample(xz.sub(cells.origin).div(cells.extent)).level(float(0)).mul(cells.on)
+/** where the clouds can be (m): the layer's slab and the cells' heights (cloudSlab); the march and the shadow map's */
+const bounds = {
+  bottom: uniform(0),
+  top: uniform(1),
+}
+
+/** skyState's cells into the texture the shaders read */
+function uploadCells(): void {
+  const map = skyState.cloudCells
+  if (!map) {
+    cells.on.value = 0
+    return
+  }
+  const bytes = new Uint8Array(map.data.length)
+  for (let k = 0; k < bytes.length; k++)
+    bytes[k] = Math.round(map.data[k]! * 255)
+  const tex = new DataTexture(bytes, CELL_MAP_SIZE, CELL_MAP_SIZE, RGBAFormat, UnsignedByteType)
+  tex.minFilter = LinearFilter
+  tex.magFilter = LinearFilter
+  tex.wrapS = ClampToEdgeWrapping
+  tex.wrapT = ClampToEdgeWrapping
+  tex.unpackAlignment = 1
+  tex.needsUpdate = true
+  const old = cellsNode.value
+  cellsNode.value = tex
+  // the last map's texture (not the 1-texel stand-in, which the shaders were built with)
+  if ((old as DataTexture).isDataTexture && (old.image as { width?: number }).width === CELL_MAP_SIZE)
+    old.dispose()
+  cells.origin.value.set(map.x0, map.z0)
+  cells.extent.value = map.extent
+  cells.low.value = map.low
+  cells.high.value = map.high
+  cells.on.value = 1
+}
+
 // The density fields below mirror cloudDensityAt (cloudNoise.ts), which the game uses on the CPU: change one, change both
 
 /** the density fields' inputs (shared by the march, the shadow map and every pass reading them) */
@@ -149,14 +202,22 @@ const remap = (v: N, a: N | number, b: N | number, c: number, d: number) => floa
 const density = Fn(([p]: [N]) => {
   const result = float(0).toVar()
   const q = p.add(field.windOffset).toVar()
+  // the cells here: their coverage, and their own base and top where they have them (cellHeightsShare)
+  const cell = cellsAt(p.xz).toVar()
+  const w = max(cell.a, 1e-3)
+  const m = clamp(cell.a.mul(2), 0, 1).toVar()
+  const span = cells.high.sub(cells.low)
+  const base = mix(field.base, cells.low.add(span.mul(cell.g.div(w))), m).toVar()
+  const top = max(mix(field.top, cells.low.add(span.mul(cell.b.div(w))), m), base.add(1)).toVar()
   // per-cloud height (a field at about one cloud's size): bases move by up to `variation`, tops by half
-  const shift = clamp(sampleNoise(vec3(q.xz.div(2000), 0.71)).sub(0.5).mul(4), -1, 1).mul(field.variation).toVar()
-  const h = clamp(p.y.sub(field.base).sub(shift).div(field.top.sub(field.base).sub(shift.mul(0.5))), 0, 1).toVar()
+  const shift = clamp(sampleNoise(vec3(q.xz.div(2000), 0.71)).sub(0.5).mul(4), -1, 1).mul(field.variation).mul(float(1).sub(m.mul(0.7))).toVar()
+  const h = clamp(p.y.sub(base).sub(shift).div(top.sub(base).sub(shift.mul(0.5))), 0, 1).toVar()
   const profile = smoothstep(0, 0.12, h).mul(float(1).sub(smoothstep(0.45, 1, h))).toVar() // flat-ish bases, rounded tops
   If(profile.greaterThan(0), () => {
     const coverage = sampleNoise(vec3(q.xz.div(16000), 0.37))
     const shape = sampleNoise(q.div(1800).add(vec3(0, field.time.mul(0.00002), 0)))
-    const c = clamp(remap(coverage, 0.25, 0.75, 0, 1), 0, 1).mul(field.coverage).mul(1.6).toVar()
+    // the layer's own, or more where the game wants clouds (its cells: in world space, not carried by the wind)
+    const c = max(clamp(remap(coverage, 0.25, 0.75, 0, 1), 0, 1).mul(field.coverage).mul(1.6), cell.r).toVar()
     const d = remap(shape.mul(profile), float(1).sub(c), 1, 0, 1).toVar()
     If(d.greaterThan(0), () => {
       const detail = sampleNoise(q.div(380).add(vec3(field.time.mul(0.00005))))
@@ -173,7 +234,7 @@ const density2D = Fn(([xz]: [N]) => {
   const q = vec3(xz.x, field.flatHeight, xz.y).add(field.windOffset).toVar()
   const coverage = sampleNoise(vec3(q.xz.div(16000), 0.37))
   const shape = sampleNoise(q.div(1800))
-  const c = clamp(remap(coverage, 0.25, 0.75, 0, 1), 0, 1).mul(field.coverage).mul(1.6).toVar()
+  const c = max(clamp(remap(coverage, 0.25, 0.75, 0, 1), 0, 1).mul(field.coverage).mul(1.6), cellsAt(xz).r).toVar()
   const d = remap(shape, float(1).sub(c), 1, 0, 1).toVar()
   If(d.greaterThan(0), () => {
     const detail = sampleNoise(q.div(380).add(vec3(field.time.mul(0.00005))))
@@ -234,8 +295,8 @@ export function cloudSunlight(world: N): Node {
 
 function shadowMapPass() {
   return quadMaterial(() => {
-    const bottom = field.base.sub(field.variation)
-    const top = field.top.add(field.variation.mul(0.5))
+    const bottom = bounds.bottom
+    const top = bounds.top
     const xz = cloudShadowUniforms.origin.add(uv().sub(0.5).mul(2).mul(cloudShadowUniforms.extent))
     const q = vec3(xz.x, bottom, xz.y).toVar()
     const light = cloudShadowUniforms.lightDir
@@ -442,8 +503,8 @@ class CloudPassNode extends ThreeNode {
     const sceneDist = this.sceneDistance().toVar()
     const result = vec4(0).toVar()
     // ray / slab intersection
-    const bottom = field.base.sub(field.variation)
-    const top = field.top.add(field.variation.mul(0.5))
+    const bottom = bounds.bottom
+    const top = bounds.top
     If(abs(rd.y).greaterThanEqual(1e-4), () => {
       const tb = bottom.sub(ro.y).div(rd.y).toVar()
       const tt = top.sub(ro.y).div(rd.y).toVar()
@@ -638,6 +699,8 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
   private removeEffect?: () => void
   /** The layer the shaders have, to see when skyState's changes (a graph, the server) */
   private appliedLayer = ''
+  /** The cells' version the shaders have (skyState.cloudCellsVersion) */
+  private appliedCells = -1
 
   /** Null when there are Clouds in the scene already */
   static create(position: Vector3, props?: Record<string, unknown>): Clouds | null {
@@ -738,15 +801,7 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
     view.maxDistance.value = p.maxDistance
     this.pass.mode = p.mode
     this.pass.redrawShadows()
-    // the slab the composite trims against and receivers look shadows up in; 'off' puts it out of reach
-    const { bottom, top } = slab()
-    const flat = FLAT.height()
-    const [from, to] = p.mode === 'volumetric'
-      ? [bottom, top]
-      : p.mode === 'flat'
-        ? [flat, flat + 1]
-        : [-1e5, -1e5 + 1]
-    cloudShadowUniforms.slab.value.set(from, to)
+    this.applySlab()
     cloudsShown.value = p.mode === 'off'
       ? 0
       : 1
@@ -771,12 +826,32 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
       : 0
   }
 
+  /** the slab the clouds can be in (the layer's and its cells'): the march's, the shadow map's, and the one the composite trims against and receivers look shadows up in; 'off' puts it out of reach */
+  private applySlab(): void {
+    const { bottom, top } = slab()
+    bounds.bottom.value = bottom
+    bounds.top.value = top
+    const flat = FLAT.height()
+    const [from, to] = config.mode === 'volumetric'
+      ? [bottom, top]
+      : config.mode === 'flat'
+        ? [flat, flat + 1]
+        : [-1e5, -1e5 + 1]
+    cloudShadowUniforms.slab.value.set(from, to)
+  }
+
   frame(_delta: number, _camera: Camera): void {
     // skyState moves them: the time they change shape over, how far the wind has carried them
     field.time.value = skyState.cloudTime
     field.windOffset.value.copy(skyState.windOffset)
     if (JSON.stringify(this.layer) !== this.appliedLayer)
       this.applyLayer()
+    if (skyState.cloudCellsVersion !== this.appliedCells) {
+      this.appliedCells = skyState.cloudCellsVersion
+      uploadCells()
+      this.applySlab()
+      this.pass.redrawShadows()
+    }
 
     const dir = skySystem.lightDirection
     const lightDir = cloudShadowUniforms.lightDir.value.copy(dir)
@@ -815,12 +890,12 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
 
   /** The cloud layer's density at `p` (0..1), as the GPU reads it: e.g. to fog the view or wet a lens inside a cloud */
   densityAt(p: Vector3): number {
-    return cloudDensityAt(p, this.layer, skyState.windOffset, skyState.cloudTime)
+    return cloudDensityAt(p, this.layer, skyState.windOffset, skyState.cloudTime, skyState.cloudCells)
   }
 
   /** How much light gets through the clouds from `origin` along `dir` (0..1), e.g. towards the sun for a lens flare */
   transmittance(origin: Vector3, dir: Vector3, steps = 24): number {
-    return cloudTransmittance(origin, dir, this.layer, skyState.windOffset, skyState.cloudTime, this.props.maxDistance, steps)
+    return cloudTransmittance(origin, dir, this.layer, skyState.windOffset, skyState.cloudTime, this.props.maxDistance, steps, skyState.cloudCells)
   }
 
   private properties(): PropertyField[] {
