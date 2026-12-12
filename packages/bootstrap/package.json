@@ -1,9 +1,22 @@
 {
   "name": "@mavonengine/create-bootstrap",
   "type": "module",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Deprecated: use 'npx @mavonengine/cli create'. Forwards to it.",
   "license": "MIT",
+  "homepage": "https://mavonengine.com/getting-started/installation",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MavonEngine/Core.git",
+    "directory": "packages/bootstrap"
+  },
+  "keywords": [
+    "mavonengine",
+    "create",
+    "scaffold",
+    "game-engine",
+    "threejs"
+  ],
   "bin": {
     "create-bootstrap": "./dist/index.js"
   },

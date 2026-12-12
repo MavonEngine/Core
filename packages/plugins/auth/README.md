@@ -2,6 +2,8 @@
 
 A [MavonEngine](https://mavonengine.com) plugin that gives a multiplayer game player accounts. Players register and log in with a username and password, and the game server only lets clients connect with a session that works. Every connection then has a stable identity, the same account id on every reconnect, so mutes, scores and saves can be kept per player instead of per connection.
 
+Documentation: [Player accounts for multiplayer games](https://mavonengine.com/tooling/auth)
+
 ```sh
 npx @mavonengine/cli install @mavonengine/sqlite
 npx @mavonengine/cli install @mavonengine/auth

@@ -1,9 +1,10 @@
 {
   "name": "@mavonengine/http-monitoring",
   "type": "module",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "description": "MavonEngine plugin: the game server dashboard in the browser, behind HTTP Basic auth",
   "license": "MIT",
+  "homepage": "https://mavonengine.com/tooling/monitoring",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/MavonEngine/Core.git",

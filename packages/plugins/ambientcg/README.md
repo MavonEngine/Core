@@ -2,6 +2,8 @@
 
 Browse [ambientCG](https://ambientcg.com)'s 2000+ CC0 PBR materials and 400+ HDRIs in the editor, and pull them into your project with one click. A material arrives as a ready material graph you can edit in the Graphs view. An HDRI lights the scene.
 
+Documentation: [Asset libraries in the MavonEngine editor](https://mavonengine.com/tooling/asset-libraries)
+
 ```bash
 npx @mavonengine/cli install @mavonengine/ambientcg
 ```

@@ -2,6 +2,8 @@
 
 A [MavonEngine](https://mavonengine.com) plugin that tracks visits, pageviews and the game's own events, like Google Analytics or Umami, but cookieless and run by the game's own server. Events are kept in the game's database and shown on an **Analytics** page in the admin panel. Provider plugins such as [`@mavonengine/umami`](../umami) send them on to other services.
 
+Documentation: [Cookieless game analytics](https://mavonengine.com/tooling/analytics)
+
 ```sh
 npx @mavonengine/cli install @mavonengine/sqlite      # to keep events and see them in the admin panel
 npx @mavonengine/cli install @mavonengine/analytics
@@ -65,6 +67,16 @@ import { analytics } from '@mavonengine/analytics/server'
 analytics(server)?.track('match_finished', { mode: 'duel' })
 const stats = await analytics(server)?.stats('7d')
 ```
+
+### In logic graphs
+
+The plugin adds an **Analytics** category to the logic graph editor (core 0.0.28 or newer):
+
+| Node | |
+| --- | --- |
+| Track Event | Sends the event named by its Event input. Name up to 3 keys on the node to send the values wired to them; vectors go as `x,y,z`. Runs on the client and the server |
+| Set Consent | The player's choice, e.g. from a cookie banner made in a graph. Does nothing on the server |
+| Is Tracking | Whether events are sent now. False on the server |
 
 ## Options
 

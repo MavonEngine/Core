@@ -4,6 +4,8 @@
 
 A [MavonEngine](https://mavonengine.com) plugin that serves the game server dashboard in the browser. It has the same tabs and data as [`mavonengine dashboard`](https://github.com/MavonEngine/Core/tree/main/packages/cli#mavonengine-dashboard): Overview, Players, Logs and HTTP. The Overview graphs the server's job queue when it has one, and the Players tab shows each player's account when the server has an auth plugin. It runs inside the game server and sits behind HTTP Basic auth, with users from an htpasswd file.
 
+Documentation: [Game server monitoring dashboard](https://mavonengine.com/tooling/monitoring)
+
 ```sh
 npx @mavonengine/cli install @mavonengine/http-monitoring
 ```
