@@ -68,6 +68,16 @@ analytics(server)?.track('match_finished', { mode: 'duel' })
 const stats = await analytics(server)?.stats('7d')
 ```
 
+### In logic graphs
+
+The plugin adds an **Analytics** category to the logic graph editor (core 0.0.28 or newer):
+
+| Node | |
+| --- | --- |
+| Track Event | Sends the event named by its Event input. Name up to 3 keys on the node to send the values wired to them; vectors go as `x,y,z`. Runs on the client and the server |
+| Set Consent | The player's choice, e.g. from a cookie banner made in a graph. Does nothing on the server |
+| Is Tracking | Whether events are sent now. False on the server |
+
 ## Options
 
 Set them under the plugin in `mavonengine.json`. All are optional. The client plugin reads `path`, `requireConsent`, `respectDoNotTrack`, `autoTrack`, `trackingParams` and `flushMs`, the server the rest and `path`, `respectDoNotTrack` and `trackingParams` too.
