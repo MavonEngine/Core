@@ -1,6 +1,8 @@
+import type { CloudCell, CloudCellMap } from './cloudCells'
 import type { SkyTime } from './solar'
 import { MathUtils, Matrix4, Vector3 } from 'three'
 import EventEmitter from '../../Utils/EventEmitter'
+import { cloudCellMap } from './cloudCells'
 import { moonAge, moonDirection, starRotation, sunDirection } from './solar'
 import { windFieldAt } from './windField'
 
@@ -111,6 +113,10 @@ export class SkyState extends EventEmitter {
   wind?: WindSettings
   /** The cloud layer's, while there are Clouds */
   clouds?: CloudLayer
+  /** Where the game wants clouds over the layer's own (cloudCells.ts: useCloudCells), drawn into a map */
+  cloudCells?: CloudCellMap
+  /** Bumped with every useCloudCells, for the shaders to see the map change */
+  cloudCellsVersion = 0
 
   /** 'local': this side decides (single player, the editor, the server). 'remote': it follows the server's snapshots */
   authority: 'local' | 'remote' = 'local'
@@ -288,11 +294,23 @@ export class SkyState extends EventEmitter {
     this.trigger('changed', 'snapshot')
   }
 
+  /**
+   * Clouds where the game wants them, over the layer's own coverage (cumulus over thermals, a cap on a peak): each
+   * cell's middle in world space, its radius and the coverage it brings. The game's own, never sent: each side works
+   * its cells out. None: the layer alone
+   */
+  useCloudCells(cells: readonly CloudCell[] | undefined): void {
+    this.cloudCells = cells && cloudCellMap(cells)
+    this.cloudCellsVersion++
+  }
+
   /** Back to where it starts: no parts, deciding for itself */
   reset(): void {
     this.clock = undefined
     this.wind = undefined
     this.clouds = undefined
+    this.cloudCells = undefined
+    this.cloudCellsVersion++
     this.authority = 'local'
     this.time = 12
     this.windClock = 0
