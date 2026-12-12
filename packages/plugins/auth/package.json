@@ -4,6 +4,7 @@
   "version": "0.0.6",
   "description": "MavonEngine plugin: player accounts, logins and sessions, so the game server knows who connects",
   "license": "MIT",
+  "homepage": "https://mavonengine.com/tooling/auth",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/MavonEngine/Core.git",

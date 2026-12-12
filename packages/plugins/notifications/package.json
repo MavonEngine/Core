@@ -4,6 +4,7 @@
   "version": "0.0.4",
   "description": "MavonEngine plugin: notifications for players and anything else notifiable, in the game and by mail",
   "license": "MIT",
+  "homepage": "https://mavonengine.com/tooling/notifications",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/MavonEngine/Core.git",
@@ -12,7 +13,10 @@
   "keywords": [
     "mavonengine",
     "mavonengine-plugin",
-    "notifications"
+    "notifications",
+    "game-server",
+    "multiplayer",
+    "email"
   ],
   "exports": {
     "./client": {

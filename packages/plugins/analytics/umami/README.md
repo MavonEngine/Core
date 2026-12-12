@@ -2,6 +2,8 @@
 
 A [MavonEngine](https://mavonengine.com) plugin that sends the game's analytics to [Umami](https://umami.is), self-hosted or Umami Cloud. It is a provider for [`@mavonengine/analytics`](../analytics), which tracks the visits, pageviews and events and does the privacy work: this plugin only hands them on.
 
+Documentation: [Game analytics with Umami](https://mavonengine.com/tooling/analytics)
+
 ```sh
 npx @mavonengine/cli install @mavonengine/analytics
 npx @mavonengine/cli install @mavonengine/umami

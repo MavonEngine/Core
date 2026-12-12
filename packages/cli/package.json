@@ -4,6 +4,12 @@
   "version": "0.0.11",
   "description": "MavonEngine command line tools",
   "license": "MIT",
+  "homepage": "https://mavonengine.com/tooling/cli",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MavonEngine/Core.git",
+    "directory": "packages/cli"
+  },
   "keywords": [
     "mavonengine",
     "cli",

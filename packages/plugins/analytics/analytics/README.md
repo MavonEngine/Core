@@ -2,6 +2,8 @@
 
 A [MavonEngine](https://mavonengine.com) plugin that tracks visits, pageviews and the game's own events, like Google Analytics or Umami, but cookieless and run by the game's own server. Events are kept in the game's database and shown on an **Analytics** page in the admin panel. Provider plugins such as [`@mavonengine/umami`](../umami) send them on to other services.
 
+Documentation: [Cookieless game analytics](https://mavonengine.com/tooling/analytics)
+
 ```sh
 npx @mavonengine/cli install @mavonengine/sqlite      # to keep events and see them in the admin panel
 npx @mavonengine/cli install @mavonengine/analytics

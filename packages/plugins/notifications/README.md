@@ -12,6 +12,8 @@ npx @mavonengine/cli install @mavonengine/notifications
 
 `player.notify()` and `notify()` are part of the engine, so your game's code uses them without this plugin in its `package.json`. Without a notifications plugin they send nothing and say so in the server's log. With this plugin they reach the player.
 
+Documentation: [In-game and email notifications](https://mavonengine.com/tooling/notifications)
+
 ## Writing a notification
 
 A notification is a class. `via()` says which channels it goes to, and a `to<Channel>()` method what it says on each:

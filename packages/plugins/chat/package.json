@@ -4,6 +4,7 @@
   "version": "0.0.5",
   "description": "MavonEngine plugin: in-game text chat with rate limiting, mutes, proximity chat and an admin API",
   "license": "MIT",
+  "homepage": "https://mavonengine.com/tooling/chat",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/MavonEngine/Core.git",

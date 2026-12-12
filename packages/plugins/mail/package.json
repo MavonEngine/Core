@@ -4,6 +4,7 @@
   "version": "0.0.4",
   "description": "MavonEngine plugin: send mail from the game server, queued and retried, through a transport plugin such as @mavonengine/smtp",
   "license": "MIT",
+  "homepage": "https://mavonengine.com/tooling/mail",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/MavonEngine/Core.git",
