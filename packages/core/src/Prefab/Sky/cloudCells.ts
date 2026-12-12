@@ -44,6 +44,10 @@ export interface CellSample {
 
 /** The map's texels a side */
 export const CELL_MAP_SIZE = 128
+/** The cells' heights' range goes in steps of this (m) */
+const HEIGHT_STEP = 500
+/** The map's texel sizes go in steps of this factor (m: 1, 1.25, 1.56 ...) */
+const EXTENT_STEP = 1.25
 /** A cell's coverage is full out to this share of its radius, then falls off to none at its edge */
 const CORE = 0.35
 
@@ -86,13 +90,21 @@ export function cloudCellMap(cells: readonly CloudCell[]): CloudCellMap | undefi
     low = 0
     high = 1
   }
+  else {
+    // in whole HEIGHT_STEPs: the range sets the clouds' slab (cloudSlab), the march's and the shadows' bounds, so a
+    // cumulus a little taller each time mustn't move them (every cloud would be sampled elsewhere: they'd flicker)
+    low = Math.floor(low / HEIGHT_STEP) * HEIGHT_STEP
+    high = Math.ceil(high / HEIGHT_STEP) * HEIGHT_STEP
+  }
   const n = CELL_MAP_SIZE
-  // the cells' square, and a texel more each side
+  // the cells' square, and a texel more each side, on a grid that holds still: its texel a whole step of EXTENT_STEP
+  // (so it changes only when the cells spread much further or draw in), its corner on whole texels. Remade round
+  // cells that hardly moved, a map fitted to them exactly would shift its texels under them: their edges would jump
   const inner = Math.max(maxX - minX, maxZ - minZ, 1)
-  const extent = inner * n / (n - 2)
-  const texel = extent / n
-  const x0 = (minX + maxX) / 2 - extent / 2
-  const z0 = (minZ + maxZ) / 2 - extent / 2
+  const texel = EXTENT_STEP ** Math.ceil(Math.log(inner / (n - 4)) / Math.log(EXTENT_STEP))
+  const extent = texel * n
+  const x0 = (Math.floor(minX / texel) - 1) * texel
+  const z0 = (Math.floor(minZ / texel) - 1) * texel
   const data = new Float32Array(n * n * 4)
   for (const c of live) {
     const own = c.base !== undefined && c.top !== undefined

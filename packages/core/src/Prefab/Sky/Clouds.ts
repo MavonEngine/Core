@@ -161,21 +161,21 @@ function uploadCells(): void {
     cells.on.value = 0
     return
   }
-  const bytes = new Uint8Array(map.data.length)
+  // the last map's texture, written over (the game updates its cells a few times a second), else a new one (not the
+  // 1-texel stand-in the shaders were built with)
+  const old = cellsNode.value as DataTexture
+  const reuse = old.isDataTexture && (old.image as { width?: number }).width === CELL_MAP_SIZE
+  const bytes = reuse ? old.image.data as Uint8Array : new Uint8Array(map.data.length)
   for (let k = 0; k < bytes.length; k++)
     bytes[k] = Math.round(map.data[k]! * 255)
-  const tex = new DataTexture(bytes, CELL_MAP_SIZE, CELL_MAP_SIZE, RGBAFormat, UnsignedByteType)
+  const tex = reuse ? old : new DataTexture(bytes, CELL_MAP_SIZE, CELL_MAP_SIZE, RGBAFormat, UnsignedByteType)
   tex.minFilter = LinearFilter
   tex.magFilter = LinearFilter
   tex.wrapS = ClampToEdgeWrapping
   tex.wrapT = ClampToEdgeWrapping
   tex.unpackAlignment = 1
   tex.needsUpdate = true
-  const old = cellsNode.value
   cellsNode.value = tex
-  // the last map's texture (not the 1-texel stand-in, which the shaders were built with)
-  if ((old as DataTexture).isDataTexture && (old.image as { width?: number }).width === CELL_MAP_SIZE)
-    old.dispose()
   cells.origin.value.set(map.x0, map.z0)
   cells.extent.value = map.extent
   cells.low.value = map.low
@@ -254,6 +254,11 @@ export const cloudShadowUniforms = {
   lightDir: uniform(new Vector3(0, 1, 0)).setGroup(renderGroup),
   /** 1: the clouds shade what's under them, 0: not */
   strength: uniform(0).setGroup(renderGroup),
+  /**
+   * how far the wind has moved the clouds since the map was drawn (m, x and z: the wind offset now less then's): it's
+   * drawn every SHADOW.interval frames, and looked up this much further on, so the shadows move every frame with them
+   */
+  drift: uniform(new Vector2()).setGroup(renderGroup),
 }
 
 /**
@@ -265,7 +270,7 @@ const cloudOpticalDepth = Fn(([p]: [N]) => {
   const result = float(0).toVar()
   If(p.y.lessThan(s.y), () => {
     const q = p.xz.sub(lightDir.xz.mul(p.y.sub(s.x)).div(lightDir.y))
-    const at = q.sub(origin).div(extent.mul(2)).add(0.5).toVar()
+    const at = q.add(cloudShadowUniforms.drift).sub(origin).div(extent.mul(2)).add(0.5).toVar()
     const edge = max(abs(at.x.sub(0.5)), abs(at.y.sub(0.5))).toVar()
     If(edge.greaterThan(0.5), () => {
       result.assign(-1)
@@ -410,6 +415,8 @@ export function cloudReflection(origin: N, dir: N): Node<'vec4'> {
 class CloudPassNode extends ThreeNode {
   mode: CloudMode = 'volumetric'
   private frame = 0
+  /** the wind's offset the shadow map was last drawn at (cloudShadowUniforms.drift) */
+  readonly shadowWind = new Vector3()
   readonly shadowTarget = new RenderTarget(CLOUDS_DEFAULTS.shadowResolution, CLOUDS_DEFAULTS.shadowResolution, {
     type: HalfFloatType,
     minFilter: LinearFilter,
@@ -496,8 +503,16 @@ class CloudPassNode extends ThreeNode {
     return exp(max(t.sub(config.fadeStart), 0).negate().div(config.fadeLength)).mul(step(t, view.maxDistance))
   }
 
+  /**
+   * The volumetric march, front to back through the clouds' slab in three stretches of the ray: the layer's own
+   * (its base less its variation to its top and half its variation: LAYER_STEPS of them), and what's before and after
+   * it, where only the game's cells (a cumulus towering over the layer, one under it) can be: OUTER_STEPS shared
+   * between them by length. Marched as one, a tall cumulus stretched every step through the layer: its steps and its
+   * dither showed (bands across the clouds, a grid in the haze). A stretch the ray doesn't cross costs nothing
+   */
   private march() {
-    const STEPS = 48
+    const LAYER_STEPS = 36
+    const OUTER_STEPS = 20
     const ro = view.camPos
     const rd = this.viewRay().toVar()
     const sceneDist = this.sceneDistance().toVar()
@@ -511,10 +526,19 @@ class CloudPassNode extends ThreeNode {
       const t0 = max(min(tb, tt), 0).toVar()
       const t1 = min(max(tb, tt), min(sceneDist, view.maxDistance)).toVar()
       If(t1.greaterThan(t0), () => {
-        const dt = t1.sub(t0).div(STEPS).toVar()
+        // the layer's stretch of [t0, t1]
+        const lb = field.base.sub(field.variation).sub(ro.y).div(rd.y)
+        const lt = field.top.add(field.variation.mul(0.5)).sub(ro.y).div(rd.y)
+        const la = clamp(min(lb, lt), t0, t1).toVar()
+        const lz = clamp(max(lb, lt), t0, t1).toVar()
+        const before = la.sub(t0).toVar()
+        const after = t1.sub(lz).toVar()
+        const outer = max(before.add(after), 1e-3)
+        // the outer steps by length, at least one for a stretch there is
+        const nBefore = select(before.greaterThan(0.5), max(floor(before.div(outer).mul(OUTER_STEPS).add(0.5)), 1), float(0)).toVar()
+        const nAfter = select(after.greaterThan(0.5), max(float(OUTER_STEPS).sub(nBefore), 1), float(0)).toVar()
         const b = mod(floor(screenCoordinate.xy), 4)
-        const jitter = array(BAYER.map(b => float(b))).element(int(b.y.mul(4).add(b.x)))
-        const t = t0.add(dt.mul(jitter)).toVar()
+        const jitter = array(BAYER.map(b => float(b))).element(int(b.y.mul(4).add(b.x))).toVar()
         const light = skySystem.uniforms.lightDirection
         const cosLight = dot(rd, light).toVar()
         const phase = mix(hg(cosLight, 0.6), hg(cosLight, -0.25), 0.3).mul(4 * 3.14159).toVar()
@@ -522,30 +546,40 @@ class CloudPassNode extends ThreeNode {
         const T = float(1).toVar()
         const depth = vec2(0).toVar() // distance weighted by the light each step adds, and the weights
         const lightColor = skySystem.uniforms.lightColor.mul(LIGHT_GAIN).toVar()
-        Loop(STEPS, () => {
-          const p = ro.add(rd.mul(t)).toVar()
-          const d = density(p).toVar()
-          If(d.greaterThan(0.001), () => {
-            const od = cloudOpticalDepth(p).toVar()
-            If(od.lessThan(0), () => { // beyond the shadow map: a short march towards the light
-              od.assign(0)
-              for (let j = 1; j <= 4; j++)
-                od.addAssign(density(p.add(light.mul(j * j * 15))).mul((2 * j - 1) * 15))
-            })
-            const Ts = exp(od.mul(-SIGMA))
-            const powder = float(1).sub(exp(d.mul(-2)))
-            const h = clamp(p.y.sub(field.base).div(field.top.sub(field.base)), 0, 1)
-            const lit = lightColor.mul(Ts).mul(phase).mul(mix(0.35, 1, powder)).add(skyAmbient(h.mul(h)))
-            const a = float(1).sub(exp(d.mul(-SIGMA).mul(dt))).toVar()
-            col.addAssign(T.mul(a).mul(lit))
-            depth.addAssign(vec2(t, 1).mul(T).mul(a))
-            T.mulAssign(float(1).sub(a))
-            If(T.lessThan(0.02), () => {
-              Break()
+        /** `n` steps from `from` to `to`, each at its jitter's share in, until the clouds hide what's behind */
+        const stretch = (from: N, to: N, n: N) => {
+          If(n.greaterThan(0).and(T.greaterThanEqual(0.02)), () => {
+            const dt = to.sub(from).div(n).toVar()
+            const t = from.add(dt.mul(jitter)).toVar()
+            Loop({ start: int(0), end: int(n), type: 'int', condition: '<' }, () => {
+              const p = ro.add(rd.mul(t)).toVar()
+              const d = density(p).toVar()
+              If(d.greaterThan(0.001), () => {
+                const od = cloudOpticalDepth(p).toVar()
+                If(od.lessThan(0), () => { // beyond the shadow map: a short march towards the light
+                  od.assign(0)
+                  for (let j = 1; j <= 4; j++)
+                    od.addAssign(density(p.add(light.mul(j * j * 15))).mul((2 * j - 1) * 15))
+                })
+                const Ts = exp(od.mul(-SIGMA))
+                const powder = float(1).sub(exp(d.mul(-2)))
+                const h = clamp(p.y.sub(field.base).div(field.top.sub(field.base)), 0, 1)
+                const lit = lightColor.mul(Ts).mul(phase).mul(mix(0.35, 1, powder)).add(skyAmbient(h.mul(h)))
+                const a = float(1).sub(exp(d.mul(-SIGMA).mul(dt))).toVar()
+                col.addAssign(T.mul(a).mul(lit))
+                depth.addAssign(vec2(t, 1).mul(T).mul(a))
+                T.mulAssign(float(1).sub(a))
+                If(T.lessThan(0.02), () => {
+                  Break()
+                })
+              })
+              t.addAssign(dt)
             })
           })
-          t.addAssign(dt)
-        })
+        }
+        stretch(t0, la, nBefore)
+        stretch(la, lz, select(lz.sub(la).greaterThan(0.5), float(LAYER_STEPS), float(0)))
+        stretch(lz, t1, nAfter)
         If(depth.y.greaterThan(0), () => {
           const air = haze(ro.add(rd.mul(depth.x.div(depth.y)))).toVar()
           col.assign(col.mul(air.a).add(air.rgb.mul(float(1).sub(T))))
@@ -579,8 +613,11 @@ class CloudPassNode extends ThreeNode {
   }
 
   /**
-   * One direction of the march's blur: a Gaussian whose taps are weighted down by how far their scene distance is from
-   * this pixel's (the march stops there), so clouds in front of a ridge don't bleed onto the sky beside it
+   * One direction of the march's blur: 8 texels wide (9 taps, the end ones at half weight), its taps weighted down by
+   * how far their scene distance is from this pixel's (the march stops there), so clouds in front of a ridge don't
+   * bleed onto the sky beside it. Each of the Bayer pattern's 4 offsets a row gets the same weight (2), so at the
+   * default blur (a tap a texel) the pattern averages out exactly; a Gaussian's unequal weights left a faint grid
+   * where the march's steps are long
    */
   private blur(source: TextureNode, stepNode: N) {
     const sceneLogDistance = (at: N) => {
@@ -592,7 +629,7 @@ class CloudPassNode extends ThreeNode {
     const weights = float(0).toVar()
     for (let i = -4; i <= 4; i++) {
       const at = uv().add(stepNode.mul(i)).toVar()
-      const w = float(Math.exp(-(i * i) / 18)).mul(exp(abs(sceneLogDistance(at).sub(centre)).mul(-12))).toVar()
+      const w = float(Math.abs(i) === 4 ? 0.5 : 1).mul(exp(abs(sceneLogDistance(at).sub(centre)).mul(-12))).toVar()
       sum.addAssign(source.sample(at).mul(w))
       weights.addAssign(w)
     }
@@ -623,6 +660,8 @@ class CloudPassNode extends ThreeNode {
       drawQuad(renderer, this.mode === 'flat'
         ? this.flatShadowMaterial
         : this.shadowMaterial, this.shadowTarget)
+      // the wind's offset it was drawn at: frame() looks it up as far on as the clouds have moved since
+      this.shadowWind.copy(field.windOffset.value)
     }
 
     drawQuad(renderer, this.mode === 'flat'
@@ -844,6 +883,7 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
     // skyState moves them: the time they change shape over, how far the wind has carried them
     field.time.value = skyState.cloudTime
     field.windOffset.value.copy(skyState.windOffset)
+    cloudShadowUniforms.drift.value.set(skyState.windOffset.x - this.pass.shadowWind.x, skyState.windOffset.z - this.pass.shadowWind.z)
     if (JSON.stringify(this.layer) !== this.appliedLayer)
       this.applyLayer()
     if (skyState.cloudCellsVersion !== this.appliedCells) {

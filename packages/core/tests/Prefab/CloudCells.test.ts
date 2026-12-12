@@ -120,7 +120,23 @@ describe('cloud cells', () => {
     // the low one: cloud under the layer's base (1000 to 2000)... none over its own top
     expect(most(low.x, 1150)).toBeGreaterThan(0.2)
     expect(most(low.x, 1800)).toBe(0)
-    // the slab the march and the shadows cover reaches them
-    expect(cloudSlab(clear, towers)).toEqual({ bottom: 900, top: 4200 })
+    // the slab the march and the shadows cover reaches them, in whole 500 m steps (it holds still as they grow a little)
+    expect(cloudSlab(clear, towers)).toEqual({ bottom: 500, top: 4500 })
+  })
+
+  it('keeps its texels still when the cells hardly move, so their edges don\'t jump', () => {
+    const cells = [{ x: 0, z: 0, radius: 400, strength: 1 }, { x: 9000, z: 7000, radius: 600, strength: 1 }]
+    const a = cloudCellMap(cells)!
+    // a few seconds on: one a little wider, the other moved a little
+    const b = cloudCellMap([{ ...cells[0], radius: 430 }, { ...cells[1], x: 9040 }])!
+    expect(b.extent).toBe(a.extent)
+    expect(b.x0).toBe(a.x0)
+    expect(b.z0).toBe(a.z0)
+    // a cell that stayed is drawn the same, texel for texel
+    expect(sampleCells(b, 0, 0).coverage).toBe(sampleCells(a, 0, 0).coverage)
+    // and every cell still fits, a texel of nothing round the edge
+    const texel = a.extent / 128
+    expect(a.x0).toBeLessThanOrEqual(-400 - texel)
+    expect(a.x0 + a.extent).toBeGreaterThanOrEqual(9600 + texel)
   })
 })
