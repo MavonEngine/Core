@@ -4,6 +4,7 @@
   "version": "0.0.3",
   "description": "MavonEngine plugin: a SQLite database for the game server and its plugins, on Node's built-in node:sqlite",
   "license": "MIT",
+  "homepage": "https://mavonengine.com/tooling/database",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/MavonEngine/Core.git",

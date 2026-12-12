@@ -2,6 +2,8 @@
 
 Command line tools for [MavonEngine](https://mavonengine.com).
 
+Documentation: [MavonEngine CLI reference](https://mavonengine.com/tooling/cli)
+
 Requires Node 24 or newer.
 
 ```sh

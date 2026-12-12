@@ -2,6 +2,8 @@
 
 A [MavonEngine](https://mavonengine.com) plugin that gives the game server and its plugins a SQLite database. It uses Node's built-in `node:sqlite`, so there is nothing native to compile, and [Kysely](https://kysely.dev) to build the queries.
 
+Documentation: [SQLite database for game servers](https://mavonengine.com/tooling/database)
+
 ```sh
 npx @mavonengine/cli install @mavonengine/sqlite
 ```
