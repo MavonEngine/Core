@@ -48,15 +48,15 @@
     "three": "0.187.0"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^5.3.0",
-    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@tweakpane/core": "^2.0.5",
     "@tweakpane/plugin-essentials": "^0.2.1",
     "@wavesurfer/react": "^1.0.12",
     "@xyflow/react": "^13.0.3",
-    "react-resizable-panels": "^4.24.3",
-    "react-rnd": "^10.5.2",
-    "wavesurfer.js": "^8.1.1"
+    "react-resizable-panels": "^4.27.2",
+    "react-rnd": "^10.5.6",
+    "wavesurfer.js": "^8.1.2"
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
