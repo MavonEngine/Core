@@ -1,7 +1,7 @@
 {
   "name": "@mavonengine/core",
   "type": "module",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "Three.js game engine for browser games, single player or real-time multiplayer: rendering, physics, networking and a level editor in one TypeScript package",
   "author": "",
   "license": "MIT",

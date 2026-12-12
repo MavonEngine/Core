@@ -1,7 +1,7 @@
 {
   "name": "@mavonengine/umami",
   "type": "module",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "MavonEngine plugin: send the game's analytics to Umami, self-hosted or Umami Cloud, from the game server",
   "license": "MIT",
   "homepage": "https://mavonengine.com/tooling/analytics",

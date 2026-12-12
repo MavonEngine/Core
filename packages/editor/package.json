@@ -1,6 +1,6 @@
 {
   "name": "@mavonengine/editor",
-  "version": "0.0.15",
+  "version": "0.0.16",
   "description": "Level editor for MavonEngine: boots inside the running Three.js game and stays connected to the game server",
   "author": "",
   "license": "MIT",

@@ -1,7 +1,7 @@
 {
   "name": "@mavonengine/analytics",
   "type": "module",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "MavonEngine plugin: cookieless, GDPR-friendly analytics of visits, pageviews and game events, kept in the game's database and sent on to providers such as Umami",
   "license": "MIT",
   "homepage": "https://mavonengine.com/tooling/analytics",
