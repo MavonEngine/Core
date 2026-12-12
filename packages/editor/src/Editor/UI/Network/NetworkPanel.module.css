@@ -57,6 +57,20 @@
     color: var(--text-3);
     font-family: var(--font-mono);
     white-space: nowrap;
+    /* A fixed width: the text changes every update, and would move the toolbar's checkboxes and where it wraps */
+    flex: 0 0 auto;
+    width: 36ch;
+}
+
+.statusText {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dotOn,
+.dotOff {
+    flex-shrink: 0;
 }
 
 .dotOn,

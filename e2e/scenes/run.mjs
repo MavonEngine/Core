@@ -167,6 +167,9 @@ async function main() {
     check(!server.output().includes(' joined the game!') || server.output().split(' joined the game!').length === 3, 'it never joins, so nobody is told it came in')
     // It was opened last, so it is the foreground tab and the editor's rendering is throttled behind it
     await watcher.close()
+    // Closing it doesn't bring the editor forward everywhere: on Windows Chrome went on throttling it as a
+    // background tab, so a click never saw the animation frames it waits on
+    await editor.bringToFront()
 
     log('\n== custom panel')
     await editor.evaluate(() => window.Game.editor.addPanel({
