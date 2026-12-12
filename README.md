@@ -1,6 +1,6 @@
 # MavonEngine — Three.js Game Engine for Browser Games
 
-MavonEngine is an open-source Three.js game engine built for single player or real-time multiplayer. It combines
+MavonEngine is an open-source [Three.js game engine](https://mavonengine.com) built for single player or real-time multiplayer. It combines
 rendering, physics, networking, animation, and debugging into a single cohesive TypeScript package
 — so you're not assembling a stack, you're building a game.
 

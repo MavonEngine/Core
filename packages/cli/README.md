@@ -1,6 +1,6 @@
 # @mavonengine/cli
 
-Command line tools for [MavonEngine](https://mavonengine.com).
+Command line tools for [MavonEngine](https://mavonengine.com), the Three.js game engine.
 
 Documentation: [MavonEngine CLI reference](https://mavonengine.com/tooling/cli)
 

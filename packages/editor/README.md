@@ -1,6 +1,6 @@
 # @mavonengine/editor
 
-The level editor for [MavonEngine](https://mavonengine.com), the Three.js game engine. It boots inside the running game instead of a separate app, so the scene stays loaded and the game stays connected to its server while you edit: other players and everything the server sends keep showing.
+The level editor for MavonEngine, the [Three.js game engine](https://mavonengine.com). It boots inside the running game instead of a separate app, so the scene stays loaded and the game stays connected to its server while you edit: other players and everything the server sends keep showing.
 
 Documentation: [Level editor](https://mavonengine.com/core-concepts/level-editor)
 
