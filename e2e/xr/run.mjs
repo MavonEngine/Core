@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import process from 'node:process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
-import { base, check, log, run, startServer, template } from '../helpers.mjs'
+import { base, check, chrome, log, run, startServer, template } from '../helpers.mjs'
 
 const require = createRequire(import.meta.url)
 const iwer = readFileSync(require.resolve('iwer/build/iwer.min.js'), 'utf8')
@@ -102,7 +102,7 @@ async function main() {
 
     log('\n== join')
     browser = await chromium.launch({
-      channel: 'chrome',
+      ...chrome,
       headless: true,
       args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
     })

@@ -2,6 +2,8 @@
 
 Browse [Poly Haven](https://polyhaven.com)'s CC0 textures, models and HDRIs in the editor, and pull them into your project with one click. Textures arrive as a ready material graph you can edit in the Graphs view. HDRIs light the scene.
 
+Documentation: [Asset libraries in the MavonEngine editor](https://mavonengine.com/tooling/asset-libraries)
+
 ```bash
 npx @mavonengine/cli install @mavonengine/polyhaven
 ```

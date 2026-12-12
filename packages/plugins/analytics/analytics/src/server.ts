@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto'
 import Job from '@mavonengine/core/Queue/Job'
 import { mountAdminPage } from './admin'
 import MemoryStore, { MEMORY_EVENTS } from './memoryStore'
+import { registerAnalyticsNodes } from './nodes'
 import { DailySalt, ipFor, Sessions, visitorId } from './privacy'
 import { cleanUrl, COLLECT_ROUTE, DEFAULT_PATH, MAX_BODY_BYTES, MAX_DATA_KEYS, MAX_DATA_VALUE, MAX_EVENTS, MAX_NAME, MAX_URL, referrerOrigin, TRACKING_PARAMS } from './protocol'
 import AnalyticsStore, { isRange, migrations, storeProvider } from './store'
@@ -531,6 +532,7 @@ export default {
     const state = registry().get(ctx.server)
     if (!state)
       return
+    registerAnalyticsNodes(ctx, { track: state.api.track })
     state.salt = new DailySalt(ctx.db, ctx.table('salts'))
     if (!state.options.store)
       return

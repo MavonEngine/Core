@@ -16,6 +16,14 @@ export const PORT = 8050
 export const base = `http://localhost:${PORT}`
 export const isWindows = process.platform === 'win32'
 
+/**
+ * Which browser playwright launches: Chrome, as in CI, or the Chromium MAVONENGINE_E2E_CHROME points at, e.g. a
+ * distribution's chromium or one `npx playwright install` downloaded
+ */
+export const chrome = process.env.MAVONENGINE_E2E_CHROME
+  ? { executablePath: process.env.MAVONENGINE_E2E_CHROME }
+  : { channel: 'chrome' }
+
 export const log = text => process.stdout.write(`${text}\n`)
 
 export function check(condition, message) {

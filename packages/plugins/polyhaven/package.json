@@ -1,9 +1,10 @@
 {
   "name": "@mavonengine/polyhaven",
   "type": "module",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "MavonEngine plugin: browse Poly Haven's CC0 textures and models in the editor and import them, textures as material graphs",
   "license": "MIT",
+  "homepage": "https://mavonengine.com/tooling/asset-libraries",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/MavonEngine/Core.git",

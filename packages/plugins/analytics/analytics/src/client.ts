@@ -1,5 +1,6 @@
 import type { ClientPlugin, ClientPluginContext } from '@mavonengine/core/Plugins/types'
 import type { CollectBody, CollectEvent, EventData } from './protocol'
+import { registerAnalyticsNodes } from './nodes'
 import { cleanUrl, COLLECT_ROUTE, DEFAULT_PATH, MAX_EVENTS, MAX_NAME, referrerOrigin, TRACKING_PARAMS } from './protocol'
 
 export type { EventData } from './protocol'
@@ -277,6 +278,7 @@ const plugin: ClientPlugin = {
   setup(ctx: ClientPluginContext) {
     const current = state()
     current.options = parseClientOptions(ctx.options)
+    registerAnalyticsNodes(ctx, { track, setConsent, isTracking })
     if (typeof window === 'undefined')
       return
     // Hidden is the last moment a page reliably gets on mobile

@@ -19,7 +19,7 @@ import process from 'node:process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
-import { base, check, log, run, snapshotFiles, startServer, template, waitForEditorUi } from '../helpers.mjs'
+import { base, check, chrome, log, run, snapshotFiles, startServer, template, waitForEditorUi } from '../helpers.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const screenshots = join(here, 'screenshots')
@@ -78,7 +78,7 @@ async function main() {
     check(server.output().includes('Loaded scene main (4 of 6 objects on the server)'), 'the server loads scenes/main.json and builds the tree field, the ground collider, the Server NPC and its logic graph')
 
     log('\n== player')
-    browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+    browser = await chromium.launch({ ...chrome, headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 } })
     const watch = (page, who) => {
       page.on('console', (message) => {
@@ -167,6 +167,9 @@ async function main() {
     check(!server.output().includes(' joined the game!') || server.output().split(' joined the game!').length === 3, 'it never joins, so nobody is told it came in')
     // It was opened last, so it is the foreground tab and the editor's rendering is throttled behind it
     await watcher.close()
+    // Closing it doesn't bring the editor forward everywhere: on Windows Chrome went on throttling it as a
+    // background tab, so a click never saw the animation frames it waits on
+    await editor.bringToFront()
 
     log('\n== custom panel')
     await editor.evaluate(() => window.Game.editor.addPanel({

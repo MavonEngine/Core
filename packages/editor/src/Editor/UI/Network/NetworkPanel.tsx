@@ -65,26 +65,30 @@ function useConnection() {
 function Status() {
   const connection = useConnection()
   if (!connection)
-    return <span className={styles.status}>This tab has no game connection</span>
+    return <span className={styles.status}><span className={styles.statusText}>This tab has no game connection</span></span>
 
   if (!connection.connected && connection.refused) {
+    const text = `${connection.refused.short} · ${connection.refused.detail}`
     return (
-      <span className={styles.status} title={connection.refused.detail}>
+      <span className={styles.status} title={text}>
         <span className={styles.dotOff} />
-        {`${connection.refused.short} · ${connection.refused.detail}`}
+        <span className={styles.statusText}>{text}</span>
       </span>
     )
   }
 
+  const text = [
+    connection.connected
+      ? `${connection.ping} ms`
+      : 'disconnected',
+    connection.tick !== null && `tick ${connection.tick}`,
+    connection.stateAge !== null && `state ${connection.stateAge} ms ago`,
+    connection.missedStates > 0 && `${connection.missedStates} missed`,
+  ].filter(Boolean).join(' · ')
   return (
-    <span className={styles.status}>
+    <span className={styles.status} title={text}>
       <span className={connection.connected ? styles.dotOn : styles.dotOff} />
-      {connection.connected
-        ? `${connection.ping} ms`
-        : 'disconnected'}
-      {connection.tick !== null && ` · tick ${connection.tick}`}
-      {connection.stateAge !== null && ` · state ${connection.stateAge} ms ago`}
-      {connection.missedStates > 0 && ` · ${connection.missedStates} missed`}
+      <span className={styles.statusText}>{text}</span>
     </span>
   )
 }

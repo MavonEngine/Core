@@ -1,5 +1,7 @@
 import type { Vector3 } from 'three'
+import type { CloudCellMap } from './cloudCells'
 import type { CloudLayer } from './skyState'
+import { cellHeightsShare, sampleCells } from './cloudCells'
 
 /*
  * The clouds' noise and their density on the CPU, the same on the server and the client: the client's shaders read
@@ -91,9 +93,16 @@ function sample(data: Uint8Array, sx: number, sy: number, sz: number): number {
   return lerp(plane(z), plane(z + 1), tz) / 255
 }
 
-/** Where a layer's clouds can be (m), its variation included */
-export function cloudSlab(layer: CloudLayer): { bottom: number, top: number } {
-  return { bottom: layer.base - layer.variation, top: layer.top + layer.variation * 0.5 }
+/** Where a layer's clouds can be (m), its variation included, and its cells' (cloudCells.ts) if it has any */
+export function cloudSlab(layer: CloudLayer, cells?: CloudCellMap): { bottom: number, top: number } {
+  const bottom = layer.base - layer.variation
+  const top = layer.top + layer.variation * 0.5
+  return cells && cells.high > cells.low + 1
+    ? {
+        bottom: Math.min(bottom, cells.low),
+        top: Math.max(top, cells.high),
+      }
+    : { bottom, top }
 }
 
 /** The flat sheet's height (m) */
@@ -102,16 +111,19 @@ export function flatHeight(layer: CloudLayer): number {
 }
 
 /**
- * The layer's density at `p` (0..1), with the air having moved it by `windOffset` and its shapes changed for `time` s.
- * Mirrors the shaders' density (Clouds): change one, change both
+ * The layer's density at `p` (0..1), with the air having moved it by `windOffset` and its shapes changed for `time` s,
+ * its coverage raised where the game wants clouds (`cells`, cloudCells.ts). Mirrors the shaders' density (Clouds):
+ * change one, change both
  */
-export function cloudDensityAt(p: Vector3, layer: CloudLayer, windOffset: Vector3, time: number): number {
+export function cloudDensityAt(p: Vector3, layer: CloudLayer, windOffset: Vector3, time: number, cells?: CloudCellMap): number {
   if (layer.mode === 'off')
     return 0
   const data = cloudNoise()
   const qx = p.x + windOffset.x
   const qz = p.z + windOffset.z
-  const coverage = clamp(remap(sample(data, qx / 16000, qz / 16000, 0.37), 0.25, 0.75, 0, 1), 0, 1) * layer.coverage * 1.6
+  const own = clamp(remap(sample(data, qx / 16000, qz / 16000, 0.37), 0.25, 0.75, 0, 1), 0, 1) * layer.coverage * 1.6
+  const cell = sampleCells(cells, p.x, p.z)
+  const coverage = Math.max(own, cell.coverage)
   if (coverage <= 0)
     return 0
   const detailAt = (qy: number) => sample(data, qx / 380 + time * 0.00005, qy / 380 + time * 0.00005, qz / 380 + time * 0.00005)
@@ -126,9 +138,12 @@ export function cloudDensityAt(p: Vector3, layer: CloudLayer, windOffset: Vector
     return clamp((d - (1 - detailAt(qy)) * 0.22) * 3, 0, 1)
   }
   const qy = p.y + windOffset.y
-  const top = Math.max(layer.top, layer.base + 1)
-  const shift = clamp((sample(data, qx / 2000, qz / 2000, 0.71) - 0.5) * 4, -1, 1) * layer.variation
-  const h = clamp((p.y - layer.base - shift) / (top - layer.base - shift * 0.5), 0, 1)
+  // a cell's own base and top where it has them (a cumulus on its thermal), the layer's elsewhere
+  const m = cellHeightsShare(cell)
+  const base = layer.base + (cell.base - layer.base) * m
+  const top = Math.max(layer.top + (cell.top - layer.top) * m, base + 1)
+  const shift = clamp((sample(data, qx / 2000, qz / 2000, 0.71) - 0.5) * 4, -1, 1) * layer.variation * (1 - 0.7 * m)
+  const h = clamp((p.y - base - shift) / (top - base - shift * 0.5), 0, 1)
   const profile = smooth(0, 0.12, h) * (1 - smooth(0.45, 1, h))
   if (profile <= 0)
     return 0
@@ -141,10 +156,10 @@ export function cloudDensityAt(p: Vector3, layer: CloudLayer, windOffset: Vector
 }
 
 /** How much light gets through the layer from `origin` along `dir` (0..1), marched in `steps` out to `maxDistance` */
-export function cloudTransmittance(origin: Vector3, dir: Vector3, layer: CloudLayer, windOffset: Vector3, time: number, maxDistance = 15000, steps = 24): number {
+export function cloudTransmittance(origin: Vector3, dir: Vector3, layer: CloudLayer, windOffset: Vector3, time: number, maxDistance = 15000, steps = 24, cells?: CloudCellMap): number {
   if (layer.mode === 'off' || Math.abs(dir.y) < 1e-3)
     return 1
-  const { bottom, top } = cloudSlab(layer)
+  const { bottom, top } = cloudSlab(layer, cells)
   const t0 = Math.max(Math.min((bottom - origin.y) / dir.y, (top - origin.y) / dir.y), 0)
   const t1 = Math.min(Math.max((bottom - origin.y) / dir.y, (top - origin.y) / dir.y), maxDistance)
   if (t1 <= t0)
@@ -153,6 +168,6 @@ export function cloudTransmittance(origin: Vector3, dir: Vector3, layer: CloudLa
   const p = origin.clone()
   let depth = 0
   for (let i = 0; i < steps; i++)
-    depth += cloudDensityAt(p.copy(origin).addScaledVector(dir, t0 + (i + 0.5) * dt), layer, windOffset, time) * dt
+    depth += cloudDensityAt(p.copy(origin).addScaledVector(dir, t0 + (i + 0.5) * dt), layer, windOffset, time, cells) * dt
   return Math.exp(-depth * SIGMA)
 }

@@ -2,6 +2,8 @@
 
 A [MavonEngine](https://mavonengine.com) plugin that sends mail from the game server: welcome mails, password resets, receipts. Mail goes on the server's queue and is tried again when the mail server is down, so a slow or failing provider never holds up the game.
 
+Documentation: [Sending mail from a game server](https://mavonengine.com/tooling/mail)
+
 ```sh
 npx @mavonengine/cli install @mavonengine/mail
 ```

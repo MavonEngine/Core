@@ -2,6 +2,8 @@
 
 A [MavonEngine](https://mavonengine.com) plugin that adds text chat to a multiplayer game. It puts a chat box in the bottom left corner of the game, passes what players type to each other over the game's own connection, and gives the server the usual protections: a length limit, a rate limit, mutes and an admin API.
 
+Documentation: [In-game chat for multiplayer games](https://mavonengine.com/tooling/chat)
+
 ```sh
 npx @mavonengine/cli install @mavonengine/chat
 ```

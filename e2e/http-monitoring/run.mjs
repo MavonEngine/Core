@@ -21,7 +21,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import bcrypt from 'bcryptjs'
 import { chromium } from 'playwright-core'
-import { base, check, linkIntoTemplate, log, repo, run, snapshotFiles, startServer, status, template } from '../helpers.mjs'
+import { base, check, chrome, linkIntoTemplate, log, repo, run, snapshotFiles, startServer, status, template } from '../helpers.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const screenshots = join(here, 'screenshots')
@@ -73,7 +73,6 @@ async function main() {
     check(await status('/monitoring/api/metrics') === 401 && await status('/monitoring/api/metrics', { headers: { Authorization: basic(USER, PASSWORD) } }) === 200, 'its data endpoints still answer, behind the same login')
 
     log('\n== browser')
-    const chrome = process.env.MAVONENGINE_E2E_CHROME ? { executablePath: process.env.MAVONENGINE_E2E_CHROME } : { channel: 'chrome' }
     browser = await chromium.launch({ ...chrome, headless: true })
     const context = await browser.newContext({ httpCredentials: { username: USER, password: PASSWORD }, viewport: { width: 1400, height: 900 } })
     page = await context.newPage()
