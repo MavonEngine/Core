@@ -125,10 +125,21 @@ describe('cloud cells', () => {
   })
 
   it('keeps its texels still when the cells hardly move, so their edges don\'t jump', () => {
-    const cells = [{ x: 0, z: 0, radius: 400, strength: 1 }, { x: 9000, z: 7000, radius: 600, strength: 1 }]
+    const cells = [
+      { x: 0, z: 0, radius: 400, strength: 1 },
+      {
+        x: 9000,
+        z: 7000,
+        radius: 600,
+        strength: 1,
+      },
+    ]
     const a = cloudCellMap(cells)!
     // a few seconds on: one a little wider, the other moved a little
-    const b = cloudCellMap([{ ...cells[0], radius: 430 }, { ...cells[1], x: 9040 }])!
+    const b = cloudCellMap([
+      { ...cells[0], radius: 430 },
+      { ...cells[1], x: 9040 },
+    ])!
     expect(b.extent).toBe(a.extent)
     expect(b.x0).toBe(a.x0)
     expect(b.z0).toBe(a.z0)

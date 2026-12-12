@@ -165,10 +165,14 @@ function uploadCells(): void {
   // 1-texel stand-in the shaders were built with)
   const old = cellsNode.value as DataTexture
   const reuse = old.isDataTexture && (old.image as { width?: number }).width === CELL_MAP_SIZE
-  const bytes = reuse ? old.image.data as Uint8Array : new Uint8Array(map.data.length)
+  const bytes = reuse
+    ? old.image.data as Uint8Array
+    : new Uint8Array(map.data.length)
   for (let k = 0; k < bytes.length; k++)
     bytes[k] = Math.round(map.data[k]! * 255)
-  const tex = reuse ? old : new DataTexture(bytes, CELL_MAP_SIZE, CELL_MAP_SIZE, RGBAFormat, UnsignedByteType)
+  const tex = reuse
+    ? old
+    : new DataTexture(bytes, CELL_MAP_SIZE, CELL_MAP_SIZE, RGBAFormat, UnsignedByteType)
   tex.minFilter = LinearFilter
   tex.magFilter = LinearFilter
   tex.wrapS = ClampToEdgeWrapping
@@ -551,7 +555,12 @@ class CloudPassNode extends ThreeNode {
           If(n.greaterThan(0).and(T.greaterThanEqual(0.02)), () => {
             const dt = to.sub(from).div(n).toVar()
             const t = from.add(dt.mul(jitter)).toVar()
-            Loop({ start: int(0), end: int(n), type: 'int', condition: '<' }, () => {
+            Loop({
+              start: int(0),
+              end: int(n),
+              type: 'int',
+              condition: '<',
+            }, () => {
               const p = ro.add(rd.mul(t)).toVar()
               const d = density(p).toVar()
               If(d.greaterThan(0.001), () => {
@@ -629,7 +638,9 @@ class CloudPassNode extends ThreeNode {
     const weights = float(0).toVar()
     for (let i = -4; i <= 4; i++) {
       const at = uv().add(stepNode.mul(i)).toVar()
-      const w = float(Math.abs(i) === 4 ? 0.5 : 1).mul(exp(abs(sceneLogDistance(at).sub(centre)).mul(-12))).toVar()
+      const w = float(Math.abs(i) === 4
+        ? 0.5
+        : 1).mul(exp(abs(sceneLogDistance(at).sub(centre)).mul(-12))).toVar()
       sum.addAssign(source.sample(at).mul(w))
       weights.addAssign(w)
     }
