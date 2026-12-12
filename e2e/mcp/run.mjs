@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { chromium } from 'playwright-core'
-import { base, check, cli, log, PORT, run, startServer, template, waitForEditorUi } from '../helpers.mjs'
+import { base, check, chrome, cli, log, PORT, run, startServer, template, waitForEditorUi } from '../helpers.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const screenshots = join(here, 'screenshots')
@@ -102,7 +102,7 @@ async function main() {
     server = await startServer({ MAVONENGINE_DEV_CLIENT: '1' })
 
     log('\n== player')
-    browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+    browser = await chromium.launch({ ...chrome, headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
     context = await browser.newContext({ viewport: { width: 1200, height: 800 } })
     const player = await context.newPage()
     player.on('pageerror', error => errors.push(`player: ${error.message}`))

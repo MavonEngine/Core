@@ -19,7 +19,7 @@ import process from 'node:process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
-import { base, check, log, repo, run, startServer, template } from '../helpers.mjs'
+import { base, check, chrome, log, repo, run, startServer, template } from '../helpers.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const screenshots = join(here, 'screenshots')
@@ -49,7 +49,7 @@ async function main() {
     server = await startServer({ MAVONENGINE_DEV_CLIENT: '1', MAVONENGINE_USE_DIST: '1' })
 
     log('\n== editor')
-    browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+    browser = await chromium.launch({ ...chrome, headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } })
     page.on('console', (message) => {
       if (message.type() === 'error')
