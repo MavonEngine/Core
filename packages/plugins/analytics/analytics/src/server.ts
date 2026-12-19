@@ -244,7 +244,7 @@ function sanitizeData(raw: unknown): EventData | undefined {
     return undefined
   const data: EventData = {}
   let keys = 0
-  for (const [key, value] of Object.entries(raw)) {
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     if (keys >= MAX_DATA_KEYS)
       break
     const name = key.slice(0, MAX_DATA_VALUE)

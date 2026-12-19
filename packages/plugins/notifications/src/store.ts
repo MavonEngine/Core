@@ -1,5 +1,5 @@
-import type { PluginMigration } from '@mavonengine/core/Plugins/types'
-import type { Kysely } from 'kysely'
+import type { PluginDatabase, PluginMigration, PluginTable } from '@mavonengine/core/Plugins/types'
+import type { WhereInterface } from 'kysely'
 import type { StoredNotification } from './protocol'
 
 /** Who a stored notification is for */
@@ -69,7 +69,12 @@ function fromRow(row: Row): StoredNotification {
 
 /** The notifications of the `database` channel, in the plugin's table */
 export default class NotificationStore {
-  constructor(private db: Kysely<any>, private table: string) {}
+  /** The plugin's table, its rows typed (as core's `pluginTable()` has it, not imported: older cores lack it) */
+  private db: PluginTable<Row>
+
+  constructor(db: PluginDatabase, private table: string) {
+    this.db = db as unknown as PluginTable<Row>
+  }
 
   async add(owner: Owner, notification: { notificationId: string, type: string, data: unknown, createdAt: string }): Promise<StoredNotification> {
     const json = JSON.stringify(notification.data ?? null)
@@ -103,7 +108,7 @@ export default class NotificationStore {
       .limit(Math.min(Math.max(1, Math.floor(limit) || 1), MAX_PAGE))
       .offset(Math.max(0, Math.floor(offset) || 0))
       .execute()
-    return (rows as Row[]).map(fromRow)
+    return rows.map(fromRow)
   }
 
   async unreadCount(owner: Owner): Promise<number> {
@@ -157,7 +162,8 @@ export default class NotificationStore {
     return Number(result.numDeletedRows)
   }
 
-  private owned<Q extends { where(...args: any[]): Q }>(query: Q, owner: Owner): Q {
-    return query.where('notifiable_type', '=', owner.type).where('notifiable_id', '=', owner.id)
+  private owned<Q extends WhereInterface<Record<string, Row>, string>>(query: Q, owner: Owner): Q {
+    // where() gives the same kind of query back: a select, an update or a delete
+    return query.where('notifiable_type', '=', owner.type).where('notifiable_id', '=', owner.id) as Q
   }
 }

@@ -71,7 +71,12 @@ export function statusClass(status) {
   return 'success'
 }
 
-/** Players in the order the CLI shows them */
+/**
+ * Players in the order the CLI shows them
+ * @template {{ id: string }} T
+ * @param {T[]} players
+ * @returns {T[]} a sorted copy
+ */
 export function sortedPlayers(players) {
   return [...players].sort((a, b) => a.id.localeCompare(b.id))
 }
@@ -99,7 +104,13 @@ export function trimMessage(message) {
   return lines.join('\n')
 }
 
-/** Delay before the next poll: the interval, doubling per failure up to `maxMs`, like the CLI */
+/**
+ * Delay before the next poll: the interval, doubling per failure up to `maxMs`, like the CLI
+ * @param {number} intervalMs
+ * @param {number} failures
+ * @param {number} [maxMs]
+ * @returns {number} ms
+ */
 export function backoff(intervalMs, failures, maxMs = 10000) {
   return failures === 0
     ? intervalMs

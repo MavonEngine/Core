@@ -34,15 +34,19 @@ function event(overrides: Partial<AnalyticsEvent> = {}): AnalyticsEvent {
   }
 }
 
+/** What the plugin sends Umami, one per event */
+interface UmamiItem { payload: { url: string, id?: string } & Record<string, unknown> }
+
 /** A stand-in for Umami: keeps what it is sent */
 async function fakeUmami(status = 200) {
-  const requests: { path: string, userAgent?: string, body: any }[] = []
+  const requests: { path: string, userAgent?: string, body: UmamiItem[] }[] = []
   const app = express()
   app.use(express.json())
   app.post(['/api/send', '/api/batch'], (req, res) => {
-    requests.push({ path: req.path, userAgent: req.headers['user-agent'], body: req.body })
+    const body = req.body as UmamiItem[]
+    requests.push({ path: req.path, userAgent: req.headers['user-agent'], body })
     res.status(status).json(req.path === '/api/batch'
-      ? { size: req.body.length, processed: req.body.length, errors: 0 }
+      ? { size: body.length, processed: body.length, errors: 0 }
       : { sessionId: 'x' })
   })
   const listening = app.listen(0)
@@ -123,7 +127,7 @@ describe('the provider', () => {
     ])
     expect(umami.requests).toHaveLength(1)
     expect(umami.requests[0]).toMatchObject({ path: '/api/batch', userAgent: USER_AGENT })
-    expect(umami.requests[0].body.map((item: any) => item.payload.url)).toEqual(['/play?utm_source=x', '/shop'])
+    expect(umami.requests[0]!.body.map(item => item.payload.url)).toEqual(['/play?utm_source=x', '/shop'])
   })
 
   it('sends one event to /api/send as the visitor\'s browser', async () => {
@@ -207,15 +211,15 @@ describe('the plugin', () => {
     })
 
     await vi.waitFor(() => expect(umami.requests).toHaveLength(1), { timeout: 2000 })
-    const [item] = umami.requests[0].body
-    expect(item.payload).toMatchObject({
+    const [item] = umami.requests[0]!.body
+    expect(item!.payload).toMatchObject({
       website: WEBSITE,
       url: '/',
       ip: '203.0.113.0',
       userAgent: CHROME,
       hostname: 'mygame.example',
     })
-    expect(item.payload.id).toMatch(/^[0-9a-f]{32}$/)
+    expect(item!.payload.id).toMatch(/^[0-9a-f]{32}$/)
   })
 
   it('says what is missing instead of sending', async () => {

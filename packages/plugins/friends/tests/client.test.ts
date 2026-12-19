@@ -1,3 +1,4 @@
+import type { NodeDefinition } from '@mavonengine/core/Graph/NodeRegistry'
 // @vitest-environment jsdom
 import type { ClientPluginContext } from '@mavonengine/core/Plugins/types'
 import type { FriendEntry, FriendNotice } from '../src/client'
@@ -182,12 +183,12 @@ describe('the friends client', () => {
 
   it('registers the graph nodes, which act as the player', () => {
     const { registerNode, socket } = setup({ ui: false })
-    const definitions = registerNode.mock.calls.map(([definition]) => definition as unknown as { type: string, run?(...args: any[]): unknown, eval?(...args: any[]): unknown })
+    const definitions = registerNode.mock.calls.map(([definition]) => definition as NodeDefinition)
     expect(definitions).toHaveLength(14)
 
     definitions.find(d => d.type === 'block')!.run!({ player: 'someone-else', friend: 'bob' }, {
       log: vi.fn(),
-    })
+    } as never)
     expect(socket.emit).toHaveBeenCalledWith(ACTION_MESSAGE, { requestId: 'r1', action: 'block', id: 'bob' }, { reliable: true })
 
     socket.receive(LIST_MESSAGE, {
@@ -197,7 +198,7 @@ describe('the friends client', () => {
       first: true,
       last: true,
     })
-    expect(definitions.find(d => d.type === 'is')!.eval!({ player: '', friend: 'bob' }, {})).toEqual({ friends: true, online: true, blocked: false })
+    expect(definitions.find(d => d.type === 'is')!.eval!({ player: '', friend: 'bob' }, {} as never)).toEqual({ friends: true, online: true, blocked: false })
   })
 })
 

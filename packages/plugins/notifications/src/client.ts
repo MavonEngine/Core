@@ -126,7 +126,7 @@ function stateOf(game: object): ClientState {
     nextRequest: 0,
     api: {
       on,
-      onType: (type, listener) => on(n => n.type === type && listener(n as GameNotification<any>)),
+      onType: <T>(type: string, listener: (notification: GameNotification<T>) => void) => on(n => n.type === type && listener(n as GameNotification<T>)),
       stored: async (options = {}) => {
         const result = await request(created, LIST_MESSAGE, options)
         return { notifications: result.notifications ?? [], unread: result.unread }
