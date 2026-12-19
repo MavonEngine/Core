@@ -232,7 +232,7 @@ const GRAPH_FILE_EXT = '.graph.json'
 export default abstract class Server<TClient extends GameObject> implements ServerMetricsSource, WorldInspectorSource, NetDebugSource, DatabaseSource {
   game: BaseGame
 
-  private commandBuffer: IncomingClientCommandPacket<ClientCommand>[] = []
+  private commandBuffer: IncomingClientCommandPacket[] = []
 
   gameSocket: GeckosServer
   protected logger: winston.Logger
@@ -316,7 +316,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
   private notifications?: { provider?: string, notifier: Notifier, warned?: boolean }
 
   protected abstract onConnection(channel: ServerChannel): TClient
-  protected abstract onCommand(command: IncomingClientCommandPacket<ClientCommand>, delta: number): void
+  protected abstract onCommand(command: IncomingClientCommandPacket, delta: number): void
 
   constructor(logger: winston.Logger, phyicsWorld?: RAPIER.World, options?: ServerOptions) {
     instance = this as unknown as Server<GameObject>
@@ -573,8 +573,9 @@ export default abstract class Server<TClient extends GameObject> implements Serv
 
   private bufferIncomingCommand(channel: ServerChannel, command: Data) {
     this.commandBuffer.push({
+      ...(command as CommandPacket<string>),
+      // Last: the connection says whose it is, not the command, so a client can't act as another player
       playerId: channel.id!,
-      ...(command) as CommandPacket<ClientCommand>,
     })
   }
 

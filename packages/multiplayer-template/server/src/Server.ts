@@ -1,6 +1,6 @@
 import type RAPIER from '@dimforge/rapier3d-compat'
 import type { ServerChannel } from '@geckos.io/server'
-import type { CommandPacket } from '@mavonengine/core/Networking/Server/Commands'
+import type { IncomingClientCommandPacket } from '@mavonengine/core/Networking/Server/Commands'
 import type { ServerOptions } from '@mavonengine/core/Networking/Server/Server'
 import type winston from 'winston'
 import type { CL_CHAT, CL_INIT, CL_MOVE, CL_NPC_CLICK } from './Commands/Client'
@@ -123,10 +123,7 @@ export default class Server extends BaseServer<Player> {
     return player
   }
 
-  // The game's own commands as well as the engine's: `type` is any command name, and a command without a player is left
-  protected onCommand(command: CommandPacket<string> & { playerId?: string }, _delta: number): void {
-    if (!command.playerId)
-      return
+  protected onCommand(command: IncomingClientCommandPacket, _delta: number): void {
     const player = this.game.world.entities.items.get(command.playerId) as Player | null
     if (!player || player.isDead())
       return

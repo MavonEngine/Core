@@ -175,6 +175,23 @@ describe('server', () => {
     })
   })
 
+  it('takes whose a command is from its connection, not from what the client says', () => {
+    const server = new TestServer(logger)
+    const onCallback: Handlers = {}
+    mockGeckosOnConnection.mock.calls[0][0]({
+      id: 'cheater',
+      on: (event: string, cb: () => void) => {
+        onCallback[event] = cb
+      },
+      onDisconnect: vi.fn(),
+    })
+
+    onCallback.command({ type: 'cl_move', playerId: 'victim' })
+    expect(server['commandBuffer']).toEqual([
+      { type: 'cl_move', playerId: 'cheater' },
+    ])
+  })
+
   it('should call onCommand', () => {
     const server = new TestServer(logger)
 
