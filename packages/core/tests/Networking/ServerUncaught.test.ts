@@ -22,8 +22,8 @@ class TestClient extends Player {
   maxHealth = 100
   takeDamage(_amount: number): void { }
   heal(_amount: number): void { }
-  update(_delta: number): void { }
-  updateFromNetwork(_data: object): void { }
+  override update(_delta: number): void { }
+  override updateFromNetwork(_data: object): void { }
 }
 
 class TestServer extends Server<TestClient> {
@@ -41,7 +41,7 @@ class TestServer extends Server<TestClient> {
 class Capture extends Transport {
   lines: { level: string, message: string }[] = []
 
-  log(info: { level: string, message: string }, next: () => void) {
+  override log(info: { level: string, message: string }, next: () => void) {
     this.lines.push({ level: info.level, message: info.message })
     next()
   }
