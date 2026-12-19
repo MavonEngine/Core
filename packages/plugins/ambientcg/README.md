@@ -74,6 +74,12 @@ The import tool doesn't place anything in a scene. The assistant does that with 
 
 The downloaded files stay out of your git. An import writes them to `.mavonengine/plugins/@mavonengine/ambientcg/files/<id>/`, which isn't committed, and the dev server serves them from there at `/plugins/@mavonengine/ambientcg/<id>/…`. What you commit is small: the import list in `mavonengine.json`, the material graphs in `graphs/`, and the scenes that use them.
 
+### Working in a team
+
+Someone who pulls your commit, or clones the project, gets the import list but not the files. The dev server fetches them: when it starts, and when a pull changes `mavonengine.json` while it runs, it downloads every import this machine has no files of, at the resolution it was imported at, and logs each one. The open game then loads them, or reloads if it was still waiting for them. This needs internet access, and big imports take a while. Nothing is written to `mavonengine.json`, so it leaves no changes to commit.
+
+An import that can't be fetched, for example without a connection, is warned about once in the dev server's log. Restart the dev server to try again, or import it again from the ambientCG panel.
+
 When you build the client, the plugin ships only the imports your scenes use. That covers a material whose graph is on a primitive and an HDRI set as a scene's environment. Imports that are missing from `.mavonengine`, for example on a fresh clone or in CI, are downloaded again at the resolution they were imported at, so building needs internet access the first time. Imports no scene uses are left out of the release, and the game skips them. A resource you only load from your own code, by name, isn't seen as used.
 
 Imports made before this version were copied into `client/public/ambientcg/` and are shipped from there as before. Import them again to move them to `.mavonengine`, then delete `client/public/ambientcg/`.
@@ -115,7 +121,7 @@ The browser never talks to ambientCG. The plugin's dev entry fetches everything 
 | Asset lists, download lists | `api/` | A day, then refreshed. Used however old when ambientCG can't be reached |
 | Thumbnails | `thumbs/<id>.png` | Until you delete them |
 | Maps and `.exr` files | `downloads/<id>/<attribute>/` | Until you delete them: importing again or at another resolution reuses them |
-| Imported files | `files/<id>/` | What the game loads: hard links to the downloads, so they take no extra space. Downloaded again by the release build when missing |
+| Imported files | `files/<id>/` | What the game loads: hard links to the downloads, so they take no extra space. Downloaded again by the dev server and the release build when missing |
 
 The ZIP is unpacked as soon as it's downloaded and then deleted. Only the maps or the `.exr` are kept. Delete the directory to start over. The next build downloads again what the scenes use.
 

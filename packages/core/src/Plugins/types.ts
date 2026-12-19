@@ -398,6 +398,12 @@ export interface DevPlugin {
    * for `@mavonengine/kenney`, while the dev server runs. Called once, after `setup()`
    */
   mcpTools?(ctx: DevPluginContext): PluginTool[]
+  /**
+   * Called when mavonengine.json was written while the entry keeps running, e.g. a `git pull` brought in other options:
+   * `ctx.options` reads the new ones. Also called for writes that leave this plugin's options alone, and for its own
+   * `updateOptions()`. Not waited for: start what takes long and return
+   */
+  configChanged?(ctx: DevPluginContext): void
   /** Called when the dev server stops or the plugin was removed */
   destroy?(ctx: DevPluginContext): void | Promise<void>
   /**
