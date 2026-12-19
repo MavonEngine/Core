@@ -1027,7 +1027,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
       starting = Promise.reject(err)
     }
 
-    return starting.catch((err) => {
+    return starting.catch((err: unknown) => {
       this.logger.error(`The server could not start: ${errorText(err)}`)
       if (typeof err === 'object' && err !== null)
         loggedErrors.add(err)
