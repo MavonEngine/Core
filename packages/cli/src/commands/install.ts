@@ -1,5 +1,6 @@
 import type { InstalledPlugin } from '@mavonengine/core/Plugins/ProjectConfig'
 import type { PluginTarget } from '@mavonengine/core/Plugins/types'
+import type { PackageJson } from '@mavonengine/core/Utils/json'
 import type { PackageManager } from './dev'
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -100,7 +101,7 @@ export function packageNameFromSpec(spec: string, root: string): string | undefi
     const packageJson = join(resolve(root, localPath), 'package.json')
     try {
       return existsSync(packageJson)
-        ? JSON.parse(readFileSync(packageJson, 'utf8')).name
+        ? (JSON.parse(readFileSync(packageJson, 'utf8')) as PackageJson).name
         : undefined
     }
     catch {
@@ -128,11 +129,11 @@ function dependencyNames(root: string): Map<string, string> {
   if (!existsSync(path))
     return new Map()
 
-  const pkg = JSON.parse(readFileSync(path, 'utf8'))
+  const pkg = JSON.parse(readFileSync(path, 'utf8')) as PackageJson
   return new Map(Object.entries({
     ...pkg.devDependencies,
     ...pkg.dependencies,
-  }) as [string, string][])
+  }))
 }
 
 /**

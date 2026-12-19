@@ -1,3 +1,4 @@
+import type { PackageJson } from '@mavonengine/core/Utils/json'
 import type { PackageManager } from '../commands/dev'
 import type { NpmRegistry, Packument } from '../doctor/npm'
 import { existsSync, readFileSync } from 'node:fs'
@@ -41,13 +42,13 @@ export class UpgradeError extends Error {}
 const EXACT_RE = /^v?\d+\.\d+\.\d+(?:-[\w.-]+)?$/
 const REGISTRY_SPEC_RE = /^[\s\d.<>=^~xX*|v-]*$/
 
-function installedJson(root: string, name: string): Record<string, any> | undefined {
+function installedJson(root: string, name: string): PackageJson | undefined {
   const dir = findPackageDir(root, name)
   const path = dir && join(dir, 'package.json')
   if (!path || !existsSync(path))
     return undefined
   try {
-    return JSON.parse(readFileSync(path, 'utf8'))
+    return JSON.parse(readFileSync(path, 'utf8')) as PackageJson
   }
   catch {
     return undefined
@@ -65,7 +66,7 @@ function newer(a: string | undefined, than: string | undefined): boolean {
 }
 
 /** The newest stable version of a package that works with core `core`, by `fits` */
-function newestFitting(packument: Packument, fits: (json: Record<string, any>) => boolean): string | undefined {
+function newestFitting(packument: Packument, fits: (json: PackageJson) => boolean): string | undefined {
   const versions = stable(Object.keys(packument.versions)).filter(version => fits(packument.versions[version]))
   return maxSatisfying(versions, '*')
 }
@@ -74,7 +75,7 @@ function newestFitting(packument: Packument, fits: (json: Record<string, any>) =
  * The plan for the project at `root`. Throws UpgradeError when the registry doesn't know @mavonengine/core or
  * `to` isn't one of its versions.
  */
-export async function planUpgrade(root: string, packageJson: Record<string, any>, npm: NpmRegistry, to?: string): Promise<UpgradePlan> {
+export async function planUpgrade(root: string, packageJson: PackageJson, npm: NpmRegistry, to?: string): Promise<UpgradePlan> {
   const corePackument = await npm.get('@mavonengine/core')
   if (!corePackument)
     throw new UpgradeError(npm.unreachable ?? `${npm.url} doesn't know @mavonengine/core`)

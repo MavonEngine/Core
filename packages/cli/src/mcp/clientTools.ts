@@ -99,7 +99,7 @@ export function registerClientTools(server: McpServer, client: GameServerClient)
       + 'its player id on the server (playerId), visibility, focus and FPS. The other client_* tools take one of these ids.',
     annotations: READ_ONLY,
   }, () => run(async () => {
-    const { clients } = await client.clients()
+    const { clients } = await client.clients<{ clients: unknown[] }>()
     return {
       devServer: client.clientUrl,
       clients,
@@ -141,7 +141,7 @@ export function registerClientTools(server: McpServer, client: GameServerClient)
     },
     annotations: READ_ONLY,
   }, ({ id, clientId }) => run(async () => {
-    const { entity } = await client.client('entity', { id }, clientId)
+    const { entity } = await client.client<{ entity: Entity | null }>('entity', { id }, clientId)
     if (!entity)
       throw new Error(`The client has no entity with id "${id}". client_entities shows its ids`)
     return entity
@@ -156,7 +156,7 @@ export function registerClientTools(server: McpServer, client: GameServerClient)
     },
     annotations: READ_ONLY,
   }, ({ clientId, includeObjects }) => run(async () => {
-    const { scene } = await client.client('scene', {}, clientId)
+    const { scene } = await client.client<{ scene: { objects?: unknown[] } | null }>('scene', {}, clientId)
     if (!scene)
       return { scene: null, note: 'No scene is loaded in this tab. The client opens one with game.openScene(name)' }
     if (includeObjects)
@@ -186,11 +186,11 @@ export function registerClientTools(server: McpServer, client: GameServerClient)
     },
     annotations: READ_ONLY,
   }, ({ clientId, level, contains, afterId, limit }) => run(async () => {
-    const { entries = [], latestId = 0 } = await client.client('logs', { after: afterId }, clientId)
+    const { entries = [], latestId = 0 } = await client.client<{ entries?: { id: number, timestamp: number, level: string, message: string }[], latestId?: number }>('logs', { after: afterId }, clientId)
     const maxSeverity = level ? SEVERITY[level]! : Infinity
     const needle = contains?.toLowerCase()
 
-    const matches = (entries as { id: number, timestamp: number, level: string, message: string }[])
+    const matches = entries
       .filter(entry => (SEVERITY[entry.level] ?? 2) <= maxSeverity && (!needle || entry.message.toLowerCase().includes(needle)))
 
     return {
@@ -214,7 +214,7 @@ export function registerClientTools(server: McpServer, client: GameServerClient)
     annotations: READ_ONLY,
   }, async ({ clientId, maxWidth, format }): Promise<CallToolResult> => {
     try {
-      const shot = await client.client('screenshot', { maxWidth, format }, clientId)
+      const shot = await client.client<{ data: string, mimeType: string, width: number, height: number }>('screenshot', { maxWidth, format }, clientId)
       return {
         content: [
           { type: 'image', data: shot.data, mimeType: shot.mimeType },
@@ -288,8 +288,8 @@ export function registerClientTools(server: McpServer, client: GameServerClient)
   }, ({ id, clientId }) => run(async () => {
     const [onServer, onClient] = await Promise.all([
       client.entity(id),
-      client.client('entity', { id }, clientId),
+      client.client<{ entity: Entity | null }>('entity', { id }, clientId),
     ])
-    return compareEntities(id, onServer.entity, onClient.entity)
+    return compareEntities(id, onServer.entity as Entity | null, onClient.entity)
   }))
 }

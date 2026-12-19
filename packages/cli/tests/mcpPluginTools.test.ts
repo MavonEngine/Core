@@ -8,6 +8,9 @@ import GameServerClient from '../src/mcp/GameServerClient'
 import { ProjectPluginTools } from '../src/mcp/projectPluginTools'
 import { createMcpServer } from '../src/mcp/server'
 
+/** What an MCP tool answered */
+interface ToolResult { isError?: boolean, content: { type?: string, text?: string, data?: string, mimeType?: string }[] }
+
 const importTool: PluginToolInfo = {
   name: 'kenney_import',
   plugin: '@mavonengine/kenney',
@@ -53,7 +56,7 @@ function devServer(tools: { list: PluginToolInfo[] | null }) {
       return Response.json({ tools: tools.list })
     if (url.pathname.startsWith('/__mavonengine/mcp/tools/') && init?.method === 'POST') {
       const name = decodeURIComponent(url.pathname.split('/').pop()!)
-      const { arguments: args } = JSON.parse(String(init.body))
+      const { arguments: args } = JSON.parse(String(init.body)) as { arguments: Record<string, unknown> }
       calls.push({ name, args })
       return name === 'kenney_import' && args.slug === 'nope'
         ? Response.json({ error: 'No pack nope in the catalog' })
@@ -135,8 +138,8 @@ describe('plugin tools in mavonengine mcp', () => {
         slug: 'mini-forest',
         files: ['tree.glb'],
       },
-    }) as any
-    expect(JSON.parse(ok.content[0].text)).toEqual({ ok: true, name: 'kenney_import' })
+    }) as ToolResult
+    expect(JSON.parse(ok.content[0]!.text!) as unknown).toEqual({ ok: true, name: 'kenney_import' })
     expect(dev.calls).toEqual([
       {
         name: 'kenney_import',
@@ -150,7 +153,7 @@ describe('plugin tools in mavonengine mcp', () => {
     const failed = await client.callTool({
       name: 'kenney_import',
       arguments: { slug: 'nope', files: [] },
-    }) as any
+    }) as ToolResult
     expect(failed.isError).toBe(true)
     expect(failed.content[0].text).toBe('No pack nope in the catalog')
   })
@@ -163,7 +166,7 @@ describe('plugin tools in mavonengine mcp', () => {
     const result = await client.callTool({
       name: 'kenney_import',
       arguments: { slug: 'mini-forest' },
-    }) as any
+    }) as ToolResult
     expect(result.isError).toBe(true)
     expect(dev.calls).toEqual([])
   })

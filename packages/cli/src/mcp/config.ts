@@ -33,7 +33,7 @@ export function writeMcpConfig(dir: string): boolean {
   let config: { mcpServers?: Record<string, unknown>, [key: string]: unknown } = {}
   if (existsSync(file)) {
     try {
-      config = JSON.parse(readFileSync(file, 'utf8'))
+      config = JSON.parse(readFileSync(file, 'utf8')) as typeof config
     }
     catch {
       // Not ours to fix: leave a file we can't read untouched

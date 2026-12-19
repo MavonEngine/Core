@@ -20,6 +20,7 @@ export interface PackageJson {
   dependencies?: Record<string, string>
   devDependencies?: Record<string, string>
   peerDependencies?: Record<string, string>
+  engines?: Record<string, string>
   /** A plugin's manifest, or an engine range: see `PluginManifest` and `engineRangeOf()` */
   mavonengine?: unknown
   [key: string]: unknown

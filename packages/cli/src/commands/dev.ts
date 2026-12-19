@@ -1,3 +1,4 @@
+import type { PackageJson } from '@mavonengine/core/Utils/json'
 import type { DashboardOptions } from './dashboard'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -119,13 +120,13 @@ export function toDevOptions(values: DevFlags, cwd: string, env: Record<string, 
   }
 }
 
-function readPackageJson(dir: string): Record<string, any> | undefined {
+function readPackageJson(dir: string): PackageJson | undefined {
   const path = join(dir, 'package.json')
   if (!existsSync(path))
     return undefined
 
   try {
-    return JSON.parse(readFileSync(path, 'utf8'))
+    return JSON.parse(readFileSync(path, 'utf8')) as PackageJson
   }
   catch {
     return undefined
@@ -135,7 +136,7 @@ function readPackageJson(dir: string): Record<string, any> | undefined {
 /**
  * The script that starts the dev servers: `dev:server` when the project has one, otherwise `dev`
  */
-export function devScriptOf(pkg: Record<string, any> | undefined): string | undefined {
+export function devScriptOf(pkg: PackageJson | undefined): string | undefined {
   const scripts = pkg?.scripts ?? {}
   if (typeof scripts[DEV_SERVER_SCRIPT] === 'string')
     return DEV_SERVER_SCRIPT

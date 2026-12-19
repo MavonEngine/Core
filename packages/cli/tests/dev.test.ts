@@ -1,3 +1,5 @@
+import type { DashboardOptions } from '../src/commands/dashboard'
+import type { DevOptions } from '../src/commands/dev'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -193,7 +195,7 @@ describe('parseDevArgs', () => {
     expect(options).toMatchObject({
       dashboard: { intervalMs: 1000, transparent: false },
     })
-    expect((options as any).dashboard.source.label).toBe('http://localhost:8050/api/game/metrics')
+    expect(((options as DevOptions).dashboard as DashboardOptions).source.label).toBe('http://localhost:8050/api/game/metrics')
   })
 
   it('passes dashboard options on', () => {
@@ -208,7 +210,7 @@ describe('parseDevArgs', () => {
     expect(options).toMatchObject({
       dashboard: { theme: 'nord', transparent: true },
     })
-    expect((options as any).dashboard.source.label).toBe('http://localhost:9000/api/game/metrics')
+    expect(((options as DevOptions).dashboard as DashboardOptions).source.label).toBe('http://localhost:9000/api/game/metrics')
   })
 
   it('turns the dashboard off with --no-dashboard', () => {
@@ -360,7 +362,7 @@ describe.skipIf(process.platform === 'win32')('startDevSession', () => {
       onOutput: text => output.push(text),
     })
     // No package manager here: the install itself is covered by the install command's tests
-    ;(installer as any).options.install = async (_root: string, packages: string[], write: (text: string) => void) => {
+    installer['options'].install = async (_root: string, packages: string[], write: (text: string) => void) => {
       write(`installed ${packages.join(' ')}\n`)
       return 0
     }
