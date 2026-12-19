@@ -76,7 +76,7 @@
     {
       "package": "@mavonengine/stripe",
       "name": "Stripe",
-      "description": "Subscriptions billed by Stripe: Checkout, the customer portal and webhooks, for the accounts of @mavonengine/auth. Needs @mavonengine/auth",
+      "description": "Subscriptions and one-off purchases by Stripe: Checkout, the customer portal and webhooks, with plans, products, orders and payments in the admin panel. Needs @mavonengine/auth",
       "target": "both",
       "engine": ">=0.0.25",
       "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/stripe",

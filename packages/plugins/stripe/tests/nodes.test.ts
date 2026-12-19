@@ -41,6 +41,7 @@ describe('the stripe graph nodes', () => {
   it('are named after the plugin, with an event node for everything that happens', () => {
     const nodes = byType(stripeNodes(PKG, {
       subscriptions: () => [],
+      orders: () => [],
     }))
 
     expect([
@@ -51,6 +52,10 @@ describe('the stripe graph nodes', () => {
       'on.updated',
       'on.paid',
       'on.paymentFailed',
+      'on.purchased',
+      'on.refunded',
+      'buy',
+      'has',
       'subscribe',
       'manage',
       'is',
@@ -63,6 +68,7 @@ describe('the stripe graph nodes', () => {
   it('pass on what an event tells', () => {
     const nodes = byType(stripeNodes(PKG, {
       subscriptions: () => [],
+      orders: () => [],
     }))
 
     expect(run(nodes.get('on.started')!, {}, { player: 'acc-1', plan: 'pro', status: 'active' })).toEqual({
@@ -77,7 +83,10 @@ describe('the stripe graph nodes', () => {
     const subscriptions = vi.fn((player: string) => player === 'acc-1'
       ? [pro]
       : [])
-    const is = byType(stripeNodes(PKG, { subscriptions })).get('is')!
+    const is = byType(stripeNodes(PKG, {
+      subscriptions,
+      orders: () => [],
+    })).get('is')!
 
     expect(evaluate(is, { player: 'acc-1' })).toEqual({ subscribed: true, plan: 'pro', ending: true })
     expect(evaluate(is, { player: 'acc-1' }, { plan: 'pro' })).toMatchObject({ subscribed: true })
@@ -85,18 +94,70 @@ describe('the stripe graph nodes', () => {
     expect(evaluate(is, { player: 'acc-2' })).toMatchObject({ subscribed: false })
   })
 
+  it('say whether a player bought a product, and how many', () => {
+    const order = {
+      id: 'cs_1',
+      product: 'gems',
+      quantity: 2,
+      amount: 998,
+      currency: 'usd',
+      status: 'paid' as const,
+      createdAt: '2027-01-15T00:00:00.000Z',
+    }
+    const nodes = byType(stripeNodes(PKG, {
+      subscriptions: () => [],
+      orders: player => player === 'acc-1'
+        ? [
+            order,
+            { ...order, id: 'cs_2', quantity: 1 },
+            { ...order, id: 'cs_3', status: 'refunded' as const },
+          ]
+        : [],
+    }))
+    const has = nodes.get('has')!
+
+    expect(evaluate(has, { player: 'acc-1' }, { product: 'gems' })).toEqual({ bought: true, count: 3 })
+    expect(evaluate(has, { player: 'acc-1' }, { product: 'skin' })).toEqual({ bought: false, count: 0 })
+    expect(evaluate(has, { player: 'acc-2' }, { product: 'gems' })).toEqual({ bought: false, count: 0 })
+    expect(run(nodes.get('on.purchased')!, {}, { player: 'acc-1', product: 'gems', quantity: 2 })).toEqual({
+      outputs: { player: 'acc-1', product: 'gems', quantity: 2 },
+    })
+    expect(nodes.get('on.refunded')!.trigger).toBe(`${PKG}:refunded`)
+  })
+
+  it('send the player to buy with what the node is set to', () => {
+    const buy = vi.fn()
+    const nodes = byType(stripeNodes(PKG, {
+      subscriptions: () => [],
+      orders: () => [],
+      buy,
+    }))
+
+    run(nodes.get('buy')!, { product: 'gems', quantity: 3 })
+    run(nodes.get('buy')!, { product: 'skin', quantity: 0 })
+    run(nodes.get('buy')!, { product: '' })
+
+    expect(buy.mock.calls).toEqual([
+      ['gems', 3],
+      ['skin', 1],
+    ])
+  })
+
   it('do nothing on the server, where nobody can be sent to Stripe', () => {
     const nodes = byType(stripeNodes(PKG, {
       subscriptions: () => [],
+      orders: () => [],
     }))
 
     expect(() => run(nodes.get('subscribe')!, { plan: 'pro' })).not.toThrow()
     expect(() => run(nodes.get('manage')!)).not.toThrow()
+    expect(() => run(nodes.get('buy')!, { product: 'gems' })).not.toThrow()
   })
 
   it('aren\'t registered on a core without nodes for plugins', () => {
     expect(() => registerStripeNodes({ package: PKG }, {
       subscriptions: () => [],
+      orders: () => [],
     })).not.toThrow()
   })
 })

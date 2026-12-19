@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-import type { SubscriptionInfo } from '../src/client'
+import type { OrderInfo, SubscriptionInfo } from '../src/client'
 import { AUTH_EVENT, STORAGE_KEY } from '@mavonengine/auth/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import plugin, { cancel, checkoutUrl, completeCheckout, current, isLoaded, isSubscribed, onChange, plans, portalUrl, StripeError, subscriptions, SUBSCRIPTIONS_CHANGE_EVENT, SUBSCRIPTIONS_MESSAGE } from '../src/client'
+import plugin, { bought, buyUrl, cancel, checkoutUrl, completeCheckout, current, currentOrders, hasBought, isLoaded, isSubscribed, onChange, onOrders, orders, ORDERS_CHANGE_EVENT, ORDERS_MESSAGE, plans, portalUrl, products, StripeError, subscriptions, SUBSCRIPTIONS_CHANGE_EVENT, SUBSCRIPTIONS_MESSAGE } from '../src/client'
 
 const session = {
   token: 'tok-1',
@@ -17,6 +17,15 @@ const pro: SubscriptionInfo = {
   active: true,
   cancelAtPeriodEnd: false,
   currentPeriodEnd: '2027-02-15T00:00:00.000Z',
+}
+const gems: OrderInfo = {
+  id: 'cs_test_1',
+  product: 'gems',
+  quantity: 2,
+  amount: 998,
+  currency: 'usd',
+  status: 'paid',
+  createdAt: '2027-01-15T00:00:00.000Z',
 }
 
 let fetchMock: ReturnType<typeof vi.fn>
@@ -133,7 +142,7 @@ describe('stripe client', () => {
     expect(isLoaded()).toBe(false)
     await vi.waitFor(() => expect(isLoaded()).toBe(true))
 
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/stripe/subscriptions')
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/stripe/me')
     expect(current()).toEqual([pro])
     expect(isSubscribed()).toBe(true)
     expect(isSubscribed('pro')).toBe(true)
@@ -211,6 +220,7 @@ describe('coming back from Stripe', () => {
     expect(await completeCheckout()).toEqual({
       result: 'success',
       subscriptions: [pro],
+      orders: [],
     })
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -225,7 +235,7 @@ describe('coming back from Stripe', () => {
     history.replaceState(null, '', '/?stripe=cancelled')
     setup()
 
-    expect(await completeCheckout()).toEqual({ result: 'cancelled', subscriptions: [] })
+    expect(await completeCheckout()).toEqual({ result: 'cancelled', subscriptions: [], orders: [] })
     expect(location.search).toBe('')
     expect(fetchMock).not.toHaveBeenCalled()
   })
@@ -246,7 +256,7 @@ describe('coming back from Stripe', () => {
         { cancelAtPeriodEnd: true },
       ],
     })
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/stripe/subscriptions')
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/stripe/me')
   })
 
   it('rejects when the server couldn\'t be asked, and ignores a result it doesn\'t know', async () => {
@@ -260,6 +270,124 @@ describe('coming back from Stripe', () => {
     history.replaceState(null, '', '/?stripe=free-stuff')
     setup()
     expect(await completeCheckout()).toBeUndefined()
+  })
+})
+
+describe('buying once', () => {
+  it('lists what there is to buy', async () => {
+    setup()
+    answer(200, {
+      products: [
+        {
+          id: 'gems',
+          name: '500 gems',
+          amount: 499,
+          currency: 'usd',
+        },
+      ],
+    })
+
+    expect(await products()).toEqual([
+      {
+        id: 'gems',
+        name: '500 gems',
+        amount: 499,
+        currency: 'usd',
+      },
+    ])
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/stripe/products')
+  })
+
+  it('asks the server for the Checkout of a product, to come back to this page', async () => {
+    logIn()
+    setup()
+    history.replaceState(null, '', '/shop?tab=gems')
+    answer(200, { url: 'https://checkout.stripe.test/cs_test_1' })
+
+    expect(await buyUrl('gems', { quantity: 2 })).toBe('https://checkout.stripe.test/cs_test_1')
+
+    const [url, init] = fetchMock.mock.calls.at(-1)!
+    expect(url).toBe('/api/stripe/buy')
+    expect(JSON.parse(init.body)).toEqual({ product: 'gems', quantity: 2, returnTo: '/shop?tab=gems' })
+  })
+
+  it('says why a product can\'t be bought', async () => {
+    logIn()
+    setup()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    answer(409, { code: 'alreadyBought', error: 'You have this already' })
+
+    await expect(buyUrl('skin')).rejects.toMatchObject({ code: 'alreadyBought', status: 409 })
+    answer(409, { code: 'alreadyBought', error: 'You have this already' })
+    await expect(buyUrl('skin').catch(err => err)).resolves.toBeInstanceOf(StripeError)
+  })
+
+  it('knows what the player bought, and tells who listens', async () => {
+    logIn()
+    answer(200, {
+      subscriptions: [],
+      orders: [
+        gems,
+        { ...gems, id: 'cs_test_2', quantity: 1 },
+        { ...gems, id: 'cs_test_3', status: 'refunded' },
+      ],
+    })
+    const heard = vi.fn()
+    const stop = onOrders(heard)
+    const trigger = vi.fn()
+
+    setup({
+      game: { trigger },
+    })
+    await vi.waitFor(() => expect(hasBought('gems')).toBe(true))
+
+    expect(bought('gems')).toBe(3)
+    expect(hasBought('skin')).toBe(false)
+    expect(currentOrders()).toHaveLength(3)
+    expect(heard).toHaveBeenCalledWith(currentOrders())
+    expect(trigger).toHaveBeenCalledWith(ORDERS_CHANGE_EVENT, currentOrders())
+    stop()
+
+    answer(200, {
+      subscriptions: [],
+      orders: [gems],
+    })
+    expect(await orders()).toEqual([gems])
+    expect(heard).toHaveBeenCalledTimes(1)
+  })
+
+  it('comes back from a purchase with its order', async () => {
+    logIn()
+    history.replaceState(null, '', '/shop?stripe=success&stripe_session=cs_test_1')
+    answer(200, {
+      subscriptions: [],
+      orders: [gems],
+      order: gems,
+    })
+    setup()
+
+    expect(await completeCheckout()).toEqual({
+      result: 'success',
+      subscriptions: [],
+      orders: [gems],
+      order: gems,
+    })
+    expect(bought('gems')).toBe(2)
+  })
+
+  it('forgets what was bought when the account changes', async () => {
+    logIn()
+    answer(200, {
+      subscriptions: [],
+      orders: [gems],
+    })
+    setup()
+    await vi.waitFor(() => expect(hasBought('gems')).toBe(true))
+
+    localStorage.clear()
+    window.dispatchEvent(new CustomEvent(AUTH_EVENT, { detail: null }))
+
+    expect(hasBought('gems')).toBe(false)
   })
 })
 
@@ -282,12 +410,13 @@ describe('the game\'s connection', () => {
     return {
       socket,
       send: (data: unknown) => handlers.get(SUBSCRIPTIONS_MESSAGE)!(data),
+      sendOrders: (data: unknown) => handlers.get(ORDERS_MESSAGE)!(data),
     }
   }
 
   it('keeps what the server sends, listening once per connection', () => {
     const { socket, send } = connected()
-    expect(socket.on).toHaveBeenCalledTimes(1)
+    expect(socket.on.mock.calls.map(call => call[0])).toEqual([SUBSCRIPTIONS_MESSAGE, ORDERS_MESSAGE])
 
     send({
       subscriptions: [pro],
@@ -329,5 +458,48 @@ describe('the game\'s connection', () => {
       event: { type: 'hacked', id: 'sub_1', plan: 'pro' },
     })
     expect(triggerGraphEvent).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the orders the server sends, and fires their events in the logic graphs', () => {
+    const triggerGraphEvent = vi.fn()
+    const { sendOrders } = connected({
+      triggerGraphEvent,
+      registerNode: vi.fn(),
+    })
+
+    sendOrders({
+      orders: [gems],
+    })
+    expect(bought('gems')).toBe(2)
+    expect(triggerGraphEvent).not.toHaveBeenCalled()
+
+    sendOrders({
+      orders: [gems],
+      event: {
+        type: 'purchased',
+        id: 'cs_test_1',
+        product: 'gems',
+        quantity: 2,
+      },
+    })
+    expect(triggerGraphEvent).toHaveBeenCalledWith('purchased', { player: '', product: 'gems', quantity: 2 })
+
+    sendOrders({
+      orders: [
+        { ...gems, status: 'refunded' },
+      ],
+      event: {
+        type: 'refunded',
+        id: 'cs_test_1',
+        product: 'gems',
+        quantity: 2,
+      },
+    })
+    expect(hasBought('gems')).toBe(false)
+    expect(triggerGraphEvent).toHaveBeenLastCalledWith('refunded', { player: '', product: 'gems', quantity: 2 })
+
+    sendOrders(null)
+    sendOrders({ orders: 'none' })
+    expect(currentOrders()).toHaveLength(1)
   })
 })

@@ -1,7 +1,7 @@
 import type { NodeDefinition, PortSpec } from '@mavonengine/core/Graph/NodeRegistry'
 import type { GraphValue } from '@mavonengine/core/Graph/types'
-import type { SubscriptionInfo } from './protocol'
-import { activeSubscription } from './protocol'
+import type { OrderInfo, SubscriptionInfo } from './protocol'
+import { activeSubscription, boughtCount } from './protocol'
 
 /*
  * Logic graph nodes for subscriptions: actions that send the player to Stripe, a value to branch on, and events for
@@ -48,6 +48,10 @@ export interface StripeNodeSide {
   manage?(): void
   /** The subscriptions of `player`, as far as this side knows: on the server, of players who are connected */
   subscriptions(player: string): readonly SubscriptionInfo[]
+  /** Leave for Stripe's Checkout to buy a product. Unset on the server */
+  buy?(product: string, quantity: number): void
+  /** What `player` bought, as far as this side knows: on the server, of players who are connected */
+  orders(player: string): readonly OrderInfo[]
 }
 
 type Node = Omit<NodeDefinition, 'plugin'>
@@ -70,6 +74,27 @@ export function eventValues(event: { player?: unknown, plan?: unknown, status?: 
     player: text(event?.player),
     plan: text(event?.plan),
     status: text(event?.status),
+  }
+}
+
+/** The plugin's graph events for orders */
+export const ORDER_GRAPH_EVENTS = {
+  purchased: {
+    label: 'On Purchased',
+    description: 'When a player bought a product and it is paid. E.g. to hand out what it is. On the server for every player, in the browser for the player itself while the game is connected',
+  },
+  refunded: {
+    label: 'On Refunded',
+    description: 'When a purchase was paid back in full, e.g. to take back what it brought',
+  },
+} as const
+
+/** What an order's event tells the graphs */
+export function orderValues(event: { player?: unknown, product?: unknown, quantity?: unknown } | undefined): Record<string, GraphValue> {
+  return {
+    player: text(event?.player),
+    product: text(event?.product),
+    quantity: Math.max(0, Math.floor(Number(event?.quantity)) || 0),
   }
 }
 
@@ -101,8 +126,68 @@ export function stripeNodes(pkg: string, side: StripeNodeSide): Node[] {
     }),
   }))
 
+  const orderEvents = (Object.keys(ORDER_GRAPH_EVENTS) as (keyof typeof ORDER_GRAPH_EVENTS)[]).map((event): Node => ({
+    type: `on.${event}`,
+    label: ORDER_GRAPH_EVENTS[event].label,
+    category: CATEGORY,
+    description: `${ORDER_GRAPH_EVENTS[event].description}. Product is the product's id`,
+    kinds: LOGIC,
+    trigger: `${pkg}:${event}`,
+    inputs: {},
+    outputs: {
+      then: exec,
+      player: { type: 'string', label: 'Player' },
+      product: { type: 'string', label: 'Product' },
+      quantity: { type: 'int', label: 'Quantity' },
+    },
+    run: (_, context) => ({
+      outputs: orderValues(context.event),
+    }),
+  }))
+
   return [
     ...events,
+    ...orderEvents,
+    {
+      type: 'buy',
+      label: 'Buy',
+      category: CATEGORY,
+      description: 'Send the player to Stripe\'s Checkout to buy a product once. The page is left: the graph starts again when the player is back. Client only',
+      kinds: LOGIC,
+      settings: {
+        product: { type: 'string', label: 'Product', default: '' },
+        quantity: { type: 'int', label: 'Quantity', default: 1 },
+      },
+      inputs: { run: exec },
+      outputs: { then: exec },
+      run: (_, context) => {
+        const product = text(context.values.product)
+        if (!product) {
+          context.log('Buy: no product')
+          return
+        }
+        side.buy?.(product, Math.max(1, Math.floor(Number(context.values.quantity)) || 1))
+      },
+    },
+    {
+      type: 'has',
+      label: 'Has Bought',
+      category: CATEGORY,
+      description: 'Whether a player bought the Product set here, and how many of it. A purchase that was refunded doesn\'t count. On the server only known of players who are connected',
+      kinds: LOGIC,
+      settings: {
+        product: { type: 'string', label: 'Product', default: '' },
+      },
+      inputs: { player },
+      outputs: {
+        bought: { type: 'bool', label: 'Bought' },
+        count: { type: 'int', label: 'Count' },
+      },
+      eval: (inputs, context) => {
+        const count = boughtCount(side.orders(text(inputs.player)), text(context.values.product))
+        return { bought: count > 0, count }
+      },
+    },
     {
       type: 'subscribe',
       label: 'Subscribe',
@@ -158,7 +243,7 @@ export function stripeNodes(pkg: string, side: StripeNodeSide): Node[] {
       type: 'onFailed',
       label: 'On Checkout Failed',
       category: CATEGORY,
-      description: 'When Subscribe or Manage Subscription couldn\'t send the player to Stripe. Code says why (notLoggedIn, guest, alreadySubscribed, unavailable, …), Message in words for the player. Client only',
+      description: 'When Subscribe, Buy or Manage Subscription couldn\'t send the player to Stripe. Code says why (notLoggedIn, guest, alreadySubscribed, unavailable, …), Message in words for the player. Client only',
       kinds: LOGIC,
       trigger: `${pkg}:${FAILED_EVENT}`,
       inputs: {},

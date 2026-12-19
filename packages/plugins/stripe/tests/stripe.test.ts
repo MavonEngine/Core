@@ -1,80 +1,67 @@
 import { Buffer } from 'node:buffer'
 import { describe, expect, it } from 'vitest'
-import { encodeForm, idOf, signWebhook, verifyWebhook, WebhookError } from '../src/stripe'
+import { createStripeClient, currencyDigits, formatAmount, idOf, isStripeError, signWebhook } from '../src/stripe'
 
 const SECRET = 'whsec_test'
-const NOW = 1_800_000_000_000
-const T = NOW / 1000
 
-function body(event: unknown = {
-  id: 'evt_1',
-  type: 'invoice.paid',
-  data: {
-    object: { id: 'in_1' },
-  },
-}): Buffer {
-  return Buffer.from(JSON.stringify(event))
-}
+describe('the Stripe client', () => {
+  it('asks Stripe itself unless told another address', () => {
+    expect(createStripeClient({ secretKey: 'sk_test_1' }).getApiField('host')).toBe('api.stripe.com')
 
-describe('encodeForm', () => {
-  it('nests the way Stripe reads a form', () => {
-    const form = new URLSearchParams(encodeForm({
-      mode: 'subscription',
-      line_items: [
-        { price: 'price_1', quantity: 1 },
-      ],
-      metadata: { account: 'a b' },
-      allow_promotion_codes: true,
-      left_out: undefined,
-    }))
+    const local = createStripeClient({ secretKey: 'sk_test_1', apiUrl: 'http://localhost:12111' })
+    expect(local.getApiField('host')).toBe('localhost')
+    expect(local.getApiField('port')).toBe('12111')
+    expect(local.getApiField('protocol')).toBe('http')
+  })
 
-    expect([
-      ...form.entries(),
-    ]).toEqual([
-      ['mode', 'subscription'],
-      ['line_items[0][price]', 'price_1'],
-      ['line_items[0][quantity]', '1'],
-      ['metadata[account]', 'a b'],
-      ['allow_promotion_codes', 'true'],
-    ])
+  it('asks with the API version of the options, else the SDK\'s', () => {
+    const pinned = createStripeClient({ secretKey: 'sk_test_1', apiVersion: '2025-03-31.basil' })
+
+    expect(pinned.getApiField('version')).toBe('2025-03-31.basil')
+    expect(createStripeClient({ secretKey: 'sk_test_1' }).getApiField('version')).not.toBe('2025-03-31.basil')
+  })
+
+  it('tells Stripe\'s refusals from other errors', async () => {
+    const client = createStripeClient({ secretKey: 'sk_test_1', apiUrl: 'http://127.0.0.1:1' })
+    const err = await client.customers.retrieve('cus_1').catch((e: unknown) => e)
+
+    expect(isStripeError(err)).toBe(true)
+    expect(isStripeError(new Error('other'))).toBe(false)
   })
 })
 
-describe('verifyWebhook', () => {
-  it('takes an event signed with the endpoint\'s secret', () => {
-    const payload = body()
-    expect(verifyWebhook(payload, signWebhook(payload, SECRET, T), SECRET, 300, NOW)).toMatchObject({ id: 'evt_1', type: 'invoice.paid' })
+describe('signWebhook', () => {
+  const client = createStripeClient({ secretKey: 'sk_test_1' })
+  const payload = JSON.stringify({
+    id: 'evt_1',
+    type: 'invoice.paid',
+    data: {
+      object: { id: 'in_1' },
+    },
   })
 
-  it('takes any of the signatures sent while a secret is rolled', () => {
-    const payload = body()
-    const [t, good] = signWebhook(payload, SECRET, T).split(',')
-    expect(verifyWebhook(payload, `${t},v1=${'0'.repeat(64)},${good},v0=ignored`, SECRET, 300, NOW).id).toBe('evt_1')
+  it('signs the way Stripe does, so the SDK takes it', () => {
+    expect(client.webhooks.constructEvent(Buffer.from(payload), signWebhook(payload, SECRET), SECRET).id).toBe('evt_1')
+    expect(client.webhooks.constructEvent(payload, signWebhook(Buffer.from(payload), SECRET), SECRET).type).toBe('invoice.paid')
   })
 
-  it('turns down another secret, a changed body and a missing header', () => {
-    const payload = body()
-    expect(() => verifyWebhook(payload, signWebhook(payload, 'whsec_other', T), SECRET, 300, NOW)).toThrow(WebhookError)
-    expect(() => verifyWebhook(body({
-      id: 'evt_2',
-      type: 'x',
-      data: { object: {} },
-    }), signWebhook(payload, SECRET, T), SECRET, 300, NOW)).toThrow(WebhookError)
-    expect(() => verifyWebhook(payload, undefined, SECRET, 300, NOW)).toThrow(WebhookError)
-    expect(() => verifyWebhook(payload, 'v1=abc', SECRET, 300, NOW)).toThrow(WebhookError)
+  it('is turned down with another secret, a changed body or an old time', () => {
+    expect(() => client.webhooks.constructEvent(payload, signWebhook(payload, 'whsec_other'), SECRET)).toThrow()
+    expect(() => client.webhooks.constructEvent(`${payload} `, signWebhook(payload, SECRET), SECRET)).toThrow()
+    expect(() => client.webhooks.constructEvent(payload, signWebhook(payload, SECRET, Math.floor(Date.now() / 1000) - 301), SECRET)).toThrow()
+  })
+})
+
+describe('amounts', () => {
+  it('knows how many digits a currency has', () => {
+    expect(currencyDigits('usd')).toBe(2)
+    expect(currencyDigits('jpy')).toBe(0)
+    expect(currencyDigits('nonsense')).toBe(2)
   })
 
-  it('turns down one that is too old, so a recorded webhook can\'t be sent again later', () => {
-    const payload = body()
-    expect(() => verifyWebhook(payload, signWebhook(payload, SECRET, T - 301), SECRET, 300, NOW)).toThrow('too old')
-    expect(verifyWebhook(payload, signWebhook(payload, SECRET, T - 299), SECRET, 300, NOW).id).toBe('evt_1')
-  })
-
-  it('turns down what is signed but no event', () => {
-    const payload = Buffer.from('{"hello":1}')
-    expect(() => verifyWebhook(payload, signWebhook(payload, SECRET, T), SECRET, 300, NOW)).toThrow('no event')
-    const text = Buffer.from('not json')
-    expect(() => verifyWebhook(text, signWebhook(text, SECRET, T), SECRET, 300, NOW)).toThrow('no JSON')
+  it('says an amount in words', () => {
+    expect(formatAmount(499, 'usd')).toBe('$4.99')
+    expect(formatAmount(500, 'jpy')).toBe('¥500')
   })
 })
 

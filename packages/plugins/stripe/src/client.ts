@@ -1,8 +1,8 @@
 import type { ClientPlugin, ClientPluginContext } from '@mavonengine/core/Plugins/types'
-import type { ErrorResponse, PlanInfo, PlansResponse, ReturnResult, StripeErrorCode, SubscriptionInfo, SubscriptionsMessage, SubscriptionsResponse, UrlResponse } from './protocol'
+import type { CompleteResponse, ErrorResponse, OrderInfo, OrdersMessage, OrdersResponse, PlanInfo, PlansResponse, ProductInfo, ProductsResponse, ReturnResult, StripeErrorCode, SubscriptionInfo, SubscriptionsMessage, SubscriptionsResponse, UrlResponse } from './protocol'
 import { AUTH_EVENT, sessionToken } from '@mavonengine/auth/client'
 import { FAILED_EVENT, failureValues, registerStripeNodes } from './nodes'
-import { activeSubscription, DEFAULT_PATH, ERROR_MESSAGES, isErrorCode, isReturnResult, RESULT_PARAM, SESSION_PARAM, SUBSCRIPTION_EVENTS, SUBSCRIPTIONS_CHANGE_EVENT, SUBSCRIPTIONS_MESSAGE } from './protocol'
+import { activeSubscription, boughtCount, DEFAULT_PATH, ERROR_MESSAGES, isErrorCode, isReturnResult, ORDER_EVENTS, ORDERS_CHANGE_EVENT, ORDERS_MESSAGE, RESULT_PARAM, SESSION_PARAM, SUBSCRIPTION_EVENTS, SUBSCRIPTIONS_CHANGE_EVENT, SUBSCRIPTIONS_MESSAGE } from './protocol'
 
 export { stripeNodes } from './nodes'
 export type { StripeNodeSide } from './nodes'
@@ -28,6 +28,15 @@ export interface CheckoutReturn {
   /** `success` from a Checkout that was paid, `cancelled` from one the player left, `portal` from the customer portal */
   result: ReturnResult
   subscriptions: SubscriptionInfo[]
+  /** What the player bought, the newest first */
+  orders: OrderInfo[]
+  /** The order the Checkout was for, when it was a purchase that is paid */
+  order?: OrderInfo
+}
+
+export interface BuyOptions extends ReturnOptions {
+  /** How many, 1 to 99. Default 1 */
+  quantity?: number
 }
 
 /** The parts of the game's connection used, which is what geckos.io's ClientChannel has */
@@ -41,12 +50,31 @@ let gameLocale: () => string | undefined = () => undefined
 /** What the player has, as far as the server said. Empty until it did */
 let known: SubscriptionInfo[] = []
 let loaded = false
+/** What the player bought, as far as the server said */
+let boughtOrders: OrderInfo[] = []
+const orderListeners = new Set<(orders: readonly OrderInfo[]) => void>()
 const listeners = new Set<(subscriptions: readonly SubscriptionInfo[]) => void>()
 let socket: Socket | undefined
 /** The game the plugin is set up in, whose listeners are told of changes: `game.on(SUBSCRIPTIONS_CHANGE_EVENT, …)` */
 let game: { trigger?(name: string, event?: unknown): void } | undefined
 /** Fires the plugin's events in the logic graphs, once the plugin is set up on a core that has events for plugins */
-let tellGraphs: ((event: string, values: Record<string, string>) => void) | undefined
+let tellGraphs: ((event: string, values: Record<string, string | number>) => void) | undefined
+
+function keepOrders(orders: unknown): OrderInfo[] {
+  boughtOrders = Array.isArray(orders)
+    ? orders.filter(entry => !!entry && typeof entry === 'object' && typeof (entry as OrderInfo).id === 'string')
+    : []
+  for (const listener of orderListeners) {
+    try {
+      listener(boughtOrders)
+    }
+    catch {
+      // One listener's mistake isn't the others' to miss the change for
+    }
+  }
+  game?.trigger?.(ORDERS_CHANGE_EVENT, boughtOrders)
+  return boughtOrders
+}
 
 function keep(subscriptions: unknown): SubscriptionInfo[] {
   known = Array.isArray(subscriptions)
@@ -115,9 +143,56 @@ export async function plans(): Promise<PlanInfo[]> {
  * `isSubscribed()` answer from what this brought, without asking
  */
 export async function subscriptions(): Promise<SubscriptionInfo[]> {
-  if (!sessionToken())
-    return keep([])
-  return keep((await call<SubscriptionsResponse>('GET', '/subscriptions')).subscriptions)
+  return (await refresh()).subscriptions
+}
+
+/**
+ * Ask the server for everything of the player at once: its subscriptions and what it bought. Resolves with nothing
+ * of either when logged out
+ */
+export async function refresh(): Promise<{ subscriptions: SubscriptionInfo[], orders: OrderInfo[] }> {
+  if (!sessionToken()) {
+    return {
+      subscriptions: keep([]),
+      orders: keepOrders([]),
+    }
+  }
+  const answer = await call<SubscriptionsResponse & OrdersResponse>('GET', '/me')
+  return {
+    subscriptions: keep(answer.subscriptions),
+    orders: keepOrders(answer.orders),
+  }
+}
+
+/** Ask the server what the player bought, the newest first. `currentOrders()` and `hasBought()` answer from what this brought */
+export async function orders(): Promise<OrderInfo[]> {
+  return (await refresh()).orders
+}
+
+/** What the player bought, as far as the server said so far */
+export function currentOrders(): readonly OrderInfo[] {
+  return boughtOrders
+}
+
+/** How often the player bought a product and wasn't paid back, counting quantities. From what the server said so far */
+export function bought(product: string): number {
+  return boughtCount(boughtOrders, product)
+}
+
+/** Whether the player bought a product, e.g. an unlock. From what the server said so far */
+export function hasBought(product: string): boolean {
+  return bought(product) > 0
+}
+
+/** Be told whenever what the player bought changed. Returns a function that stops it */
+export function onOrders(listener: (orders: readonly OrderInfo[]) => void): () => void {
+  orderListeners.add(listener)
+  return () => void orderListeners.delete(listener)
+}
+
+/** What the server has to buy once, to make buttons of: `[{ id: 'gems-500', name: '500 gems', amount: 499, currency: 'usd' }]` */
+export async function products(): Promise<ProductInfo[]> {
+  return (await call<ProductsResponse>('GET', '/products')).products
 }
 
 /** What the player has, as far as the server said so far: after `subscriptions()`, or once the game connected */
@@ -164,6 +239,28 @@ export async function checkoutUrl(plan?: string, options: ReturnOptions = {}): P
  */
 export async function subscribe(plan?: string, options: ReturnOptions = {}): Promise<void> {
   location.assign(await checkoutUrl(plan, options))
+}
+
+/**
+ * Start buying a product and resolve with Stripe's Checkout page, for a game that opens it itself. `buy()` does both.
+ * Rejects with a `StripeError`
+ */
+export async function buyUrl(product: string, options: BuyOptions = {}): Promise<string> {
+  const { url } = await call<UrlResponse>('POST', '/buy', {
+    product,
+    ...(options.quantity !== undefined && { quantity: options.quantity }),
+    returnTo: options.returnTo ?? here(),
+  })
+  return url
+}
+
+/**
+ * Buy a product once, e.g. `buy('gems-500')` from the click on a button: the browser leaves for Stripe's Checkout
+ * and comes back to this page, where `completeCheckout()` says how it went, with the `order`. Rejects with a
+ * `StripeError` when it can't be started, e.g. `alreadyBought` for a product an account buys once
+ */
+export async function buy(product: string, options: BuyOptions = {}): Promise<void> {
+  location.assign(await buyUrl(product, options))
 }
 
 /** Resolve with Stripe's customer portal for the player, for a game that opens it itself. `manage()` does both */
@@ -217,13 +314,17 @@ function begin() {
   const session = query.get(SESSION_PARAM)
   tidyAddress()
 
-  const asked = result === 'success' && session
+  const asked: Promise<Omit<CheckoutReturn, 'result'>> = result === 'success' && session
     // The server asks Stripe for the Checkout, so the player has what they paid for before the webhook came
-    ? call<SubscriptionsResponse>('POST', '/checkout/complete', { session }).then(answer => keep(answer.subscriptions))
+    ? call<CompleteResponse>('POST', '/checkout/complete', { session }).then(answer => ({
+        subscriptions: keep(answer.subscriptions),
+        orders: keepOrders(answer.orders),
+        ...(answer.order && { order: answer.order }),
+      }))
     : result === 'cancelled'
-      ? Promise.resolve(known)
-      : subscriptions()
-  completing = asked.then(all => ({ result, subscriptions: all }))
+      ? Promise.resolve({ subscriptions: known, orders: boughtOrders })
+      : refresh()
+  completing = asked.then(all => ({ result, ...all }))
   // Whoever calls completeCheckout() hears of it. Without anyone, it is no unhandled rejection
   completing.catch(() => {})
 }
@@ -266,8 +367,9 @@ function watchAccount() {
     last = token
     loaded = false
     keep([])
+    keepOrders([])
     if (token)
-      subscriptions().catch(() => {})
+      refresh().catch(() => {})
   }
   window.addEventListener(AUTH_EVENT, listener)
   stopWatchingAccount = () => window.removeEventListener(AUTH_EVENT, listener)
@@ -287,6 +389,7 @@ export default {
         : undefined
     }
     known = []
+    boughtOrders = []
     loaded = false
     socket = undefined
     game = ctx.game as typeof game
@@ -300,6 +403,8 @@ export default {
       manage: () => void manage().catch(failed),
       // In the browser the player is always the one playing
       subscriptions: () => known,
+      buy: (product, quantity) => void buy(product, { quantity }).catch(failed),
+      orders: () => boughtOrders,
     })
 
     if (typeof window === 'undefined')
@@ -308,7 +413,7 @@ export default {
     begin()
     // Known before the game connects, e.g. on a page that sells the plan. A return from Stripe asks by itself
     if (!completing && sessionToken())
-      subscriptions().catch(() => {})
+      refresh().catch(() => {})
   },
 
   /** The game connects whenever it wants to, so the connection is looked for until it is there */
@@ -327,6 +432,15 @@ export default {
         const subscription = known.find(entry => entry.id === event.id)
         tellGraphs?.(event.type, { player: '', plan: event.plan ?? '', status: subscription?.status ?? '' })
       }
+    })
+    found.on(ORDERS_MESSAGE, (data) => {
+      const message = data as OrdersMessage | null
+      if (!message || !Array.isArray(message.orders))
+        return
+      keepOrders(message.orders)
+      const event = message.event
+      if (event && ORDER_EVENTS.includes(event.type))
+        tellGraphs?.(event.type, { player: '', product: event.product ?? '', quantity: Number(event.quantity) || 1 })
     })
   },
 } satisfies ClientPlugin

@@ -3,17 +3,21 @@ import type { AddressInfo } from 'node:net'
 import type { StripeServerEvent, SubscriptionInfo } from '../src/server'
 import authPlugin from '@mavonengine/auth/server'
 import { identityOf } from '@mavonengine/core/Networking/identity'
+import AdminPanel from '@mavonengine/core/Networking/Server/Admin/AdminPanel'
 import { runPluginMigrations } from '@mavonengine/core/Plugins/Database/migrate'
 import { tableName } from '@mavonengine/core/Plugins/Database/tables'
 import express from 'express'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import plugin, { parseOptions, signWebhook, SUBSCRIPTIONS_MESSAGE } from '../src/server'
+import { planFromForm, productFromForm } from '../src/admin'
+import { ORDERS_MESSAGE } from '../src/protocol'
+import plugin, { parseOptions, PlanError, signWebhook, SUBSCRIPTIONS_MESSAGE } from '../src/server'
 import { memoryDb } from './memoryDb'
 
 const AUTH = '@mavonengine/auth'
 const STRIPE = '@mavonengine/stripe'
 const SECRET_KEY = 'sk_test_abc123'
 const WEBHOOK_SECRET = 'whsec_test'
+const ADMIN = 'Bearer admin-token'
 /** 2027-01-15 and 2027-02-15, in Unix seconds */
 const JAN = 1_800_000_000
 const FEB = JAN + 31 * 24 * 60 * 60
@@ -42,6 +46,9 @@ async function fakeStripe() {
   const customers = new Map<string, Record<string, any>>()
   const sessions = new Map<string, Record<string, any>>()
   const subscriptions = new Map<string, Sub>()
+  /** Prices made through the API, with their product. Those of the options exist without being listed */
+  const prices = new Map<string, Record<string, any>>()
+  const invoices: Record<string, any>[] = []
   let broken = false
 
   app.use(express.urlencoded({ extended: true }))
@@ -64,12 +71,68 @@ async function fakeStripe() {
     error: { message: `No such ${param}`, code: 'resource_missing', param },
   })
 
-  app.get('/v1/prices/:id', (req, res) => {
+  app.get('/v1/prices', (req, res) => {
     res.json({
+      object: 'list',
+      has_more: false,
+      data: [
+        ...prices.values(),
+      ].filter(price => price.active),
+    })
+  })
+  app.post('/v1/prices', (req, res) => {
+    const id = `price_made_${prices.size + 1}`
+    const price = {
+      id,
+      active: true,
+      currency: req.body.currency,
+      unit_amount: Number(req.body.unit_amount),
+      type: req.body.recurring
+        ? 'recurring'
+        : 'one_time',
+      recurring: req.body.recurring
+        ? {
+            interval: req.body.recurring.interval,
+            interval_count: Number(req.body.recurring.interval_count),
+          }
+        : null,
+      metadata: req.body.metadata ?? {},
+      product: {
+        id: `prod_${prices.size + 1}`,
+        active: true,
+        name: req.body.product_data.name,
+        metadata: req.body.product_data.metadata,
+      },
+    }
+    prices.set(id, price)
+    res.json(price)
+  })
+  app.post('/v1/prices/:id', (req, res) => {
+    const price = prices.get(req.params.id)
+    if (!price) {
+      missing(res, 'price')
+      return
+    }
+    price.active = req.body.active !== 'false'
+    res.json(price)
+  })
+  app.get('/v1/prices/:id', (req, res) => {
+    res.json(prices.get(req.params.id) ?? {
       id: req.params.id,
       unit_amount: 499,
       currency: 'usd',
       recurring: { interval: 'month', interval_count: 1 },
+    })
+  })
+  app.get('/v1/invoices', (req, res) => {
+    const from = req.query.starting_after
+      ? invoices.findIndex(invoice => invoice.id === req.query.starting_after) + 1
+      : 0
+    const limit = Number(req.query.limit ?? 10)
+    res.json({
+      object: 'list',
+      has_more: from + limit < invoices.length,
+      data: invoices.slice(from, from + limit),
     })
   })
   app.post('/v1/customers', (req, res) => {
@@ -140,8 +203,22 @@ async function fakeStripe() {
     customers,
     sessions,
     subscriptions,
+    prices,
+    invoices,
     break: (now = true) => {
       broken = now
+    },
+    /** The player paid at a Checkout that buys something once. Resolves with the Checkout as Stripe has it then */
+    payOnce(sessionId: string, { paid = true }: { paid?: boolean } = {}): Record<string, any> {
+      const session = sessions.get(sessionId)!
+      session.status = 'complete'
+      session.payment_status = paid
+        ? 'paid'
+        : 'unpaid'
+      session.amount_total = 499 * Number(session.line_items[0].quantity)
+      session.currency = 'usd'
+      session.payment_intent = `pi_${sessionId}`
+      return session
     },
     /** The player paid at the Checkout: Stripe makes the subscription. Resolves with it */
     pay(sessionId: string, id = `sub_${subscriptions.size + 1}`): Sub {
@@ -209,6 +286,16 @@ async function started({ options = {}, appUrl = 'https://game.test', secretKey =
   await authPlugin.setup(authCtx)
   const auth = authPlugin.api(authCtx)
 
+  const app = express()
+  const panel = new AdminPanel({
+    adminToken: {
+      configured: true,
+      matches: candidate => candidate === 'admin-token',
+    },
+    production: () => false,
+  })
+  panel.mount(app)
+
   const graphEvents: { event: string, payload: unknown }[] = []
   const ctx = {
     package: STRIPE,
@@ -217,6 +304,10 @@ async function started({ options = {}, appUrl = 'https://game.test', secretKey =
       plans: {
         pro: { price: 'price_pro', name: 'Pro' },
         plus: { price: 'price_plus', name: 'Plus', trialDays: 7 },
+      },
+      products: {
+        gems: { price: 'price_gems', name: '500 gems' },
+        skin: { price: 'price_skin', name: 'Gold skin', once: true },
       },
       ...options,
     },
@@ -227,6 +318,7 @@ async function started({ options = {}, appUrl = 'https://game.test', secretKey =
     table: (name: string) => tableName(STRIPE, name),
     identity: identityOf,
     registerNode: vi.fn(),
+    admin: panel.forPlugin(STRIPE),
     triggerGraphEvent: (event: string, payload: unknown) => void graphEvents.push({ event, payload }),
     plugin: (pkg: string) => pkg === AUTH
       ? auth
@@ -234,10 +326,11 @@ async function started({ options = {}, appUrl = 'https://game.test', secretKey =
   } as unknown as ServerPluginContext
   const api = plugin.api(ctx)
   plugin.setup(ctx)
+  // The plans are read from Stripe as the server starts
+  await api.refreshPlans().catch(() => {})
   const events: StripeServerEvent[] = []
   api.on(event => void events.push(event))
 
-  const app = express()
   authPlugin.http(app, authCtx)
   plugin.http(app, ctx)
   const origin = await listen(app)
@@ -261,6 +354,25 @@ async function started({ options = {}, appUrl = 'https://game.test', secretKey =
         : undefined,
     })
     return { status: res.status, json: await res.json() as Record<string, any> }
+  }
+
+  /** A page of the admin panel, as its HTML */
+  async function page(path: string) {
+    const res = await fetch(`${origin}/admin/stripe/${path}`, {
+      headers: { Authorization: ADMIN },
+    })
+    return { status: res.status, html: await res.text() }
+  }
+
+  /** A button or form of the admin panel. Resolves with where it sends the admin back to */
+  async function press(path: string, form: Record<string, string> = {}, headers: Record<string, string> = {}) {
+    const res = await fetch(`${origin}/admin/stripe/actions/${path}`, {
+      method: 'POST',
+      headers: { 'Authorization': ADMIN, 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
+      body: new URLSearchParams(form).toString(),
+      redirect: 'manual',
+    })
+    return { status: res.status, location: res.headers.get('location') ?? '' }
   }
 
   let sent = 0
@@ -297,6 +409,18 @@ async function started({ options = {}, appUrl = 'https://game.test', secretKey =
     return sub
   }
 
+  /** The account buys a product all the way: Checkout, payment, back on the game's page. Resolves with the Checkout's id */
+  async function bought(who: { token: string, id: string }, product = 'gems', quantity?: number) {
+    const checkout = await call('POST', '/buy', who.token, {
+      product,
+      ...(quantity && { quantity }),
+    })
+    const session = new URL(checkout.json.url).pathname.slice(1)
+    stripe.payOnce(session)
+    await call('POST', '/checkout/complete', who.token, { session })
+    return session
+  }
+
   /** A game of the account that is connected. Its `emit` is what the server sent it */
   function connect(account: string) {
     const channel = {
@@ -318,8 +442,11 @@ async function started({ options = {}, appUrl = 'https://game.test', secretKey =
     webhook,
     player,
     subscribed,
+    bought,
     connect,
     origin,
+    page,
+    press,
   }
 }
 
@@ -415,6 +542,7 @@ describe('plans', () => {
       },
     ])
     expect(stripe.requests.filter(request => request.path.startsWith('/v1/prices/'))).toHaveLength(2)
+    expect(requestsTo(stripe, 'GET', '/v1/prices')).toHaveLength(1)
   })
 
   it('lists them without prices when Stripe can\'t be asked', async () => {
@@ -590,7 +718,7 @@ describe('checkout', () => {
       status: 502,
       json: { code: 'stripe' },
     })
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Stripe answered 500'))
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('failed, Stripe said'))
   })
 
   it('needs the game\'s address in production, and takes the request\'s in development', async () => {
@@ -678,8 +806,8 @@ describe('webhooks', () => {
     const { webhook, stripe, logger } = await started()
 
     expect(await webhook('customer.subscription.updated', { id: 'sub_1' }, { secret: 'whsec_other' })).toBe(400)
-    expect(stripe.requests).toHaveLength(0)
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('signature is wrong'))
+    expect(stripe.requests.filter(request => request.path.startsWith('/v1/subscriptions'))).toHaveLength(0)
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('a webhook was turned down: No signatures found'))
   })
 
   it('answers 503 while the server has no signing secret', async () => {
@@ -956,7 +1084,8 @@ describe('the game', () => {
     plugin.onDisconnect(channel as any, ctx)
     await subscribed(ada)
 
-    expect(channel.emit).toHaveBeenCalledTimes(1)
+    // What it has and what it bought, as it connected
+    expect(channel.emit).toHaveBeenCalledTimes(2)
     expect(api.has(ada.id)).toBe(false)
     expect(await api.isSubscribed(ada.id)).toBe(true)
   })
@@ -993,6 +1122,7 @@ describe('a server that isn\'t set up', () => {
     const ada = await player('ada')
 
     expect(api.running).toBe(false)
+    expect(api.client).toBeUndefined()
     expect(await call('POST', '/checkout', ada.token, { plan: 'pro' })).toMatchObject({
       status: 503,
       json: { code: 'unavailable' },
@@ -1017,5 +1147,750 @@ describe('a server that isn\'t set up', () => {
     expect(api.plans().map(plan => plan.id)).toEqual(['pro', 'plus'])
     expect(logger.error).not.toHaveBeenCalled()
     expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('https://game.test/api/stripe/webhook'))
+  })
+})
+
+describe('plans made in Stripe', () => {
+  it('makes a product with a recurring price, which players subscribe to right away', async () => {
+    const { api, call, player, stripe, subscribed } = await started()
+
+    const plan = await api.createPlan({
+      id: 'gold',
+      name: 'Gold',
+      amount: 999,
+      currency: 'EUR',
+      interval: 'year',
+      trialDays: 14,
+    })
+
+    expect(plan).toEqual({
+      id: 'gold',
+      name: 'Gold',
+      price: 'price_made_1',
+      trialDays: 14,
+    })
+    expect(requestsTo(stripe, 'POST', '/v1/prices')[0].body).toEqual({
+      currency: 'eur',
+      unit_amount: '999',
+      recurring: { interval: 'year', interval_count: '1' },
+      product_data: {
+        name: 'Gold',
+        metadata: { mavonengine_plan: 'gold' },
+      },
+      metadata: { mavonengine_plan: 'gold', mavonengine_trial_days: '14' },
+    })
+    expect((await call('GET', '/plans')).json.plans.at(-1)).toEqual({
+      id: 'gold',
+      name: 'Gold',
+      amount: 999,
+      currency: 'eur',
+      interval: 'year',
+      intervalCount: 1,
+      trialDays: 14,
+    })
+
+    const ada = await player('ada')
+    await subscribed(ada, 'gold')
+    expect(stripe.sessions.get('cs_test_1')!.line_items[0].price).toBe('price_made_1')
+    expect(await api.isSubscribed(ada.id, 'gold')).toBe(true)
+  })
+
+  it('finds the plans Stripe has, with those of the options winning', async () => {
+    const first = await started()
+    await first.api.createPlan({
+      id: 'gold',
+      name: 'Gold',
+      amount: 999,
+      currency: 'usd',
+    })
+    await first.api.createPlan({
+      id: 'silver',
+      name: 'Silver',
+      amount: 499,
+      currency: 'usd',
+    })
+    first.stripe.prices.get('price_made_1')!.metadata.mavonengine_plan = 'pro'
+
+    expect((await first.api.refreshPlans()).map(plan => [plan.id, plan.price])).toEqual([
+      ['pro', 'price_pro'],
+      ['plus', 'price_plus'],
+      ['silver', 'price_made_2'],
+    ])
+  })
+
+  it('turns down a plan that can\'t be made', async () => {
+    const { api, stripe } = await started()
+    const gold = {
+      id: 'gold',
+      name: 'Gold',
+      amount: 999,
+      currency: 'usd',
+    }
+
+    await expect(api.createPlan({ ...gold, id: 'pro' })).rejects.toThrow('already')
+    await expect(api.createPlan({ ...gold, id: 'Gold!' })).rejects.toBeInstanceOf(PlanError)
+    await expect(api.createPlan({ ...gold, amount: 9.99 })).rejects.toThrow('whole number')
+    await expect(api.createPlan({ ...gold, currency: 'dollars' })).rejects.toThrow('three letters')
+    await expect(api.createPlan({ ...gold, name: ' ' })).rejects.toThrow('name')
+    expect(requestsTo(stripe, 'POST', '/v1/prices')).toHaveLength(0)
+  })
+
+  it('takes a plan off sale, leaving who is subscribed as they are', async () => {
+    const { api, call, player, subscribed, webhook } = await started()
+    await api.createPlan({
+      id: 'gold',
+      name: 'Gold',
+      amount: 999,
+      currency: 'usd',
+    })
+    const ada = await player('ada')
+    const sub = await subscribed(ada, 'gold')
+
+    await api.archivePlan('gold')
+
+    expect(api.plans().map(plan => plan.id)).toEqual(['pro', 'plus'])
+    const bob = await player('bob')
+    expect((await call('POST', '/checkout', bob.token, { plan: 'gold' })).status).toBe(404)
+    // Still known as gold when Stripe tells of it again
+    await webhook('customer.subscription.updated', sub)
+    expect(await api.isSubscribed(ada.id, 'gold')).toBe(true)
+    await expect(api.archivePlan('pro')).rejects.toThrow('mavonengine.json')
+    await expect(api.archivePlan('nope')).rejects.toThrow('no plan')
+  })
+
+  it('hands the game Stripe\'s SDK for everything else', async () => {
+    const { api, stripe } = await started()
+
+    const customer = await api.client!.customers.create({ name: 'Made by the game' })
+
+    expect(customer.id).toBe('cus_1')
+    expect(stripe.customers.get('cus_1')).toMatchObject({ name: 'Made by the game' })
+  })
+})
+
+describe('the admin panel', () => {
+  it('is behind the panel\'s login', async () => {
+    const { origin } = await started()
+
+    expect((await fetch(`${origin}/admin/stripe/`)).status).toBe(401)
+    expect((await fetch(`${origin}/admin/stripe/actions/plans`, { method: 'POST' })).status).toBe(401)
+  })
+
+  it('lists every subscription with its account, and what is wrong with the setup', async () => {
+    const { page, player, subscribed } = await started({ webhookSecret: null })
+    const ada = await player('ada')
+    await subscribed(ada)
+
+    const { status, html } = await page('')
+
+    expect(status).toBe(200)
+    expect(html).toContain('ada')
+    expect(html).toContain(ada.id)
+    expect(html).toContain('https://dashboard.stripe.com/test/subscriptions/sub_1')
+    expect(html).toContain('>active</span>')
+    expect(html).toContain('Renews')
+    expect(html).toContain('no signing secret for webhooks')
+    expect(html).toContain('actions/subscriptions/sub_1/cancel')
+  })
+
+  it('shows only the subscriptions that run when asked', async () => {
+    const { page, player, subscribed, api } = await started()
+    const ada = await player('ada')
+    await subscribed(ada)
+    await api.cancel(ada.id, { now: true })
+
+    expect((await page('')).html).toContain('sub_1')
+    expect((await page('?show=live')).html).toContain('No subscription is running.')
+  })
+
+  it('cancels and resumes a subscription with its buttons', async () => {
+    const { press, page, player, subscribed, api, events } = await started()
+    const ada = await player('ada')
+    await subscribed(ada)
+
+    const cancelled = await press('subscriptions/sub_1/cancel', { back: '/admin/stripe/?show=live' })
+    expect(cancelled).toEqual({ status: 303, location: '/admin/stripe/?show=live&notice=cancelled' })
+    expect(await api.subscription(ada.id)).toMatchObject({ active: true, cancelAtPeriodEnd: true })
+    const html = (await page('?notice=cancelled')).html
+    expect(html).toContain('ends when the period')
+    expect(html).toContain('Ends')
+    expect(html).toContain('actions/subscriptions/sub_1/resume')
+
+    expect((await press('subscriptions/sub_1/resume')).location).toBe('/admin/stripe/?notice=resumed')
+    expect((await api.subscription(ada.id))?.cancelAtPeriodEnd).toBe(false)
+    expect(events.map(event => event.type)).toEqual(['started', 'updated', 'updated'])
+  })
+
+  it('only takes its buttons from the panel itself, and only goes back to its own pages', async () => {
+    const { press, player, subscribed, api } = await started()
+    const ada = await player('ada')
+    await subscribed(ada)
+
+    expect((await press('subscriptions/sub_1/cancel', {}, { 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403)
+    expect((await api.subscription(ada.id))?.cancelAtPeriodEnd).toBe(false)
+
+    expect((await press('subscriptions/sub_1/cancel', { back: 'https://evil.example/' })).location).toBe('/admin/stripe/?notice=cancelled')
+    expect((await press('subscriptions/sub_9/cancel')).location).toBe('/admin/stripe/?notice=missing')
+    expect((await press('subscriptions/sub_1/refund')).location).toBe('/admin/stripe/?notice=missing')
+  })
+
+  it('lists the payments as Stripe has them, with the game\'s accounts', async () => {
+    const { page, player, subscribed, stripe } = await started()
+    const ada = await player('ada')
+    await subscribed(ada)
+    stripe.invoices.push({
+      id: 'in_1',
+      number: 'ABC-0001',
+      created: JAN,
+      customer: 'cus_1',
+      status: 'paid',
+      amount_paid: 499,
+      total: 499,
+      currency: 'usd',
+      billing_reason: 'subscription_cycle',
+      hosted_invoice_url: 'https://invoice.stripe.test/in_1',
+    }, {
+      id: 'in_2',
+      number: null,
+      created: JAN,
+      customer: 'cus_elsewhere',
+      customer_email: '<b>someone@example.com</b>',
+      status: 'open',
+      amount_paid: 0,
+      total: 1200,
+      currency: 'eur',
+      billing_reason: 'manual',
+    })
+
+    const { status, html } = await page('payments/')
+
+    expect(status).toBe(200)
+    expect(html).toContain('$4.99')
+    expect(html).toContain('Renewal')
+    expect(html).toContain(ada.id)
+    expect(html).toContain('ABC-0001')
+    expect(html).toContain('https://invoice.stripe.test/in_1')
+    expect(html).toContain('€12.00')
+    expect(html).toContain('&lt;b&gt;someone@example.com&lt;/b&gt;')
+    expect(html).not.toContain('<b>someone')
+  })
+
+  it('pages through the payments', async () => {
+    const { page, stripe } = await started()
+    for (let i = 1; i <= 30; i++) {
+      stripe.invoices.push({
+        id: `in_${i}`,
+        number: `N-${i}`,
+        created: JAN,
+        customer: 'cus_x',
+        status: 'paid',
+        amount_paid: 100,
+        total: 100,
+        currency: 'usd',
+        billing_reason: 'manual',
+      })
+    }
+
+    const first = (await page('payments/')).html
+    expect(first).toContain('N-25<')
+    expect(first).not.toContain('N-26<')
+    expect(first).toContain('/admin/stripe/payments/?after=in_25')
+
+    const second = (await page('payments/?after=in_25')).html
+    expect(second).toContain('N-30<')
+    expect(second).toContain('← Newest')
+    expect(second).not.toContain('Older →')
+  })
+
+  it('says so when Stripe can\'t be asked for the payments', async () => {
+    const { page, stripe } = await started()
+    stripe.break()
+
+    const { status, html } = await page('payments/')
+
+    expect(status).toBe(200)
+    expect(html).toContain('Stripe could not be asked for the payments')
+  })
+
+  it('makes a plan with its form, and takes it off sale again', async () => {
+    const { press, page, api, stripe } = await started()
+
+    const made = await press('plans', {
+      id: 'gold',
+      name: 'Gold <3',
+      amount: '9.99',
+      currency: 'USD',
+      interval: 'year',
+      trialDays: '7',
+    })
+    expect(made).toEqual({ status: 303, location: '/admin/stripe/plans/?notice=plan-made' })
+    expect(api.plans().at(-1)).toEqual({
+      id: 'gold',
+      name: 'Gold <3',
+      price: 'price_made_1',
+      trialDays: 7,
+    })
+    expect(requestsTo(stripe, 'POST', '/v1/prices')[0].body).toMatchObject({
+      unit_amount: '999',
+      currency: 'usd',
+      recurring: { interval: 'year' },
+    })
+
+    const html = (await page('plans/')).html
+    expect(html).toContain('Gold &lt;3')
+    expect(html).toContain('$9.99 every year')
+    expect(html).toContain('7 days')
+    expect(html).toContain('actions/plans/gold/archive')
+    expect(html).not.toContain('actions/plans/pro/archive')
+
+    expect((await press('plans/gold/archive')).location).toBe('/admin/stripe/plans/?notice=plan-archived')
+    expect(api.plans().map(plan => plan.id)).toEqual(['pro', 'plus'])
+  })
+
+  it('says what is wrong with a plan that can\'t be made', async () => {
+    const { press, page } = await started()
+
+    const taken = await press('plans', {
+      id: 'pro',
+      name: 'Pro',
+      amount: '5',
+      currency: 'usd',
+    })
+    expect(new URL(taken.location, 'http://panel').searchParams.get('message')).toContain('already')
+    expect((await page(`plans/${new URL(taken.location, 'http://panel').search}`)).html).toContain('There is a plan &quot;pro&quot; already')
+
+    const odd = await press('plans', {
+      id: 'gold',
+      name: 'Gold',
+      amount: 'free',
+      currency: 'usd',
+    })
+    expect(new URL(odd.location, 'http://panel').searchParams.get('message')).toContain('4.99')
+  })
+
+  it('reads a price the way its currency writes it', () => {
+    const form = {
+      id: 'gold',
+      name: 'Gold',
+      currency: 'usd',
+      interval: 'month',
+    }
+
+    expect(planFromForm({ ...form, amount: '4.99' })).toMatchObject({ amount: 499, currency: 'usd', interval: 'month' })
+    expect(planFromForm({ ...form, amount: '5' }).amount).toBe(500)
+    expect(planFromForm({ ...form, amount: '500', currency: 'JPY' })).toMatchObject({ amount: 500, currency: 'jpy' })
+    expect(() => planFromForm({ ...form, amount: '4.999' })).toThrow('at most 2 digits')
+    expect(() => planFromForm({ ...form, amount: '500.5', currency: 'jpy' })).toThrow('at most 0 digits')
+    expect(planFromForm({ ...form, amount: '5', interval: 'fortnight' }).interval).toBe('month')
+  })
+
+  it('says what is missing on a server that isn\'t set up', async () => {
+    const { page, press } = await started({ secretKey: null })
+
+    expect((await page('')).html).toContain('no secret key')
+    expect((await page('payments/')).html).toContain('no secret key')
+    expect((await press('plans', {
+      id: 'gold',
+      name: 'Gold',
+      amount: '5',
+      currency: 'usd',
+    })).location).toBe('/admin/stripe/plans/?notice=unavailable')
+  })
+})
+
+describe('buying once', () => {
+  it('lists what there is to buy, with what Stripe says it costs', async () => {
+    const { call } = await started()
+
+    expect((await call('GET', '/products')).json).toEqual({
+      products: [
+        {
+          id: 'gems',
+          name: '500 gems',
+          amount: 499,
+          currency: 'usd',
+        },
+        {
+          id: 'skin',
+          name: 'Gold skin',
+          amount: 499,
+          currency: 'usd',
+          once: true,
+        },
+      ],
+    })
+  })
+
+  it('reads the products of the options', () => {
+    const { options, problems } = parseOptions({
+      products: {
+        'gems': 'price_1',
+        'skin': { price: 'price_2', name: 'Skin', once: true },
+        'off': false,
+        'Bad!': 'price_3',
+        'odd': { price: 'prod_1' },
+      },
+    }, {})
+
+    expect([
+      ...options.products.values(),
+    ]).toEqual([
+      { id: 'gems', name: 'gems', price: 'price_1' },
+      {
+        id: 'skin',
+        name: 'Skin',
+        price: 'price_2',
+        once: true,
+      },
+    ])
+    expect(problems).toHaveLength(2)
+  })
+
+  it('starts a Checkout that is paid once, for the account that asks', async () => {
+    const { call, player, stripe } = await started()
+    const ada = await player('ada')
+
+    const res = await call('POST', '/buy', ada.token, { product: 'gems', quantity: 3, returnTo: '/shop' })
+
+    expect(res.status).toBe(200)
+    expect(res.json.url).toBe('https://checkout.stripe.test/cs_test_1')
+    const metadata = {
+      account: ada.id,
+      product: 'gems',
+      price: 'price_gems',
+      quantity: '3',
+    }
+    expect(requestsTo(stripe, 'POST', '/v1/checkout/sessions')[0].body).toEqual({
+      mode: 'payment',
+      customer: 'cus_1',
+      client_reference_id: ada.id,
+      line_items: [
+        { price: 'price_gems', quantity: '3' },
+      ],
+      success_url: 'https://game.test/shop?stripe=success&stripe_session={CHECKOUT_SESSION_ID}',
+      cancel_url: 'https://game.test/shop?stripe=cancelled',
+      metadata,
+      payment_intent_data: { metadata },
+    })
+  })
+
+  it('turns down what can\'t be bought', async () => {
+    const { call, player, stripe, origin } = await started()
+    const ada = await player('ada')
+    const guest = await (await fetch(`${origin}/api/auth/guest`, { method: 'POST' })).json() as { token: string }
+
+    expect(await call('POST', '/buy', undefined, { product: 'gems' })).toMatchObject({ status: 401 })
+    expect(await call('POST', '/buy', guest.token, { product: 'gems' })).toMatchObject({
+      status: 403,
+      json: { code: 'guest' },
+    })
+    expect(await call('POST', '/buy', ada.token, { product: 'nope' })).toMatchObject({
+      status: 404,
+      json: { code: 'unknownProduct' },
+    })
+    expect(await call('POST', '/buy', ada.token, { product: 'pro' })).toMatchObject({ status: 404 })
+    for (const quantity of [0, 100, 1.5, '2']) {
+      expect(await call('POST', '/buy', ada.token, { product: 'gems', quantity })).toMatchObject({
+        status: 400,
+        json: { code: 'invalid' },
+      })
+    }
+    expect(requestsTo(stripe, 'POST', '/v1/checkout/sessions')).toHaveLength(0)
+  })
+
+  it('keeps the order once, however often it is told of, and tells the game', async () => {
+    const { call, player, stripe, api, events, graphEvents, connect, webhook } = await started()
+    const ada = await player('ada')
+    const channel = connect(ada.id)
+    const checkout = await call('POST', '/buy', ada.token, { product: 'gems', quantity: 2 })
+    const id = new URL(checkout.json.url).pathname.slice(1)
+    const session = stripe.payOnce(id)
+
+    const back = await call('POST', '/checkout/complete', ada.token, { session: id })
+    expect(await webhook('checkout.session.completed', session)).toBe(200)
+    await call('POST', '/checkout/complete', ada.token, { session: id })
+
+    const order = {
+      id,
+      product: 'gems',
+      quantity: 2,
+      amount: 998,
+      currency: 'usd',
+      status: 'paid',
+      createdAt: expect.any(String),
+    }
+    expect(back.json).toEqual({
+      subscriptions: [],
+      orders: [order],
+      order,
+    })
+    expect(await api.orders(ada.id)).toEqual([order])
+    expect(await api.boughtCount(ada.id, 'gems')).toBe(2)
+    expect(await api.hasBought(ada.id, 'gems')).toBe(true)
+    expect(await api.hasBought(ada.id, 'skin')).toBe(false)
+    expect(api.owns(ada.id, 'gems')).toBe(true)
+    expect(events).toEqual([
+      { type: 'purchased', account: ada.id, order },
+    ])
+    expect(graphEvents).toEqual([
+      {
+        event: 'purchased',
+        payload: { player: ada.id, product: 'gems', quantity: 2 },
+      },
+    ])
+    expect(channel.emit).toHaveBeenLastCalledWith(ORDERS_MESSAGE, {
+      orders: [order],
+      event: {
+        type: 'purchased',
+        id,
+        product: 'gems',
+        quantity: 2,
+      },
+    }, { reliable: true })
+    expect((await call('GET', '/orders', ada.token)).json).toEqual({
+      orders: [order],
+    })
+    expect((await call('GET', '/me', ada.token)).json).toEqual({
+      subscriptions: [],
+      orders: [order],
+    })
+    expect((await call('GET', '/orders')).status).toBe(401)
+  })
+
+  it('keeps the order from the webhook alone, for a player who never came back', async () => {
+    const { call, player, stripe, api, webhook } = await started()
+    const ada = await player('ada')
+    const checkout = await call('POST', '/buy', ada.token, { product: 'gems' })
+    const id = new URL(checkout.json.url).pathname.slice(1)
+
+    // A payment that takes days: the Checkout is complete before it is paid
+    await webhook('checkout.session.completed', stripe.payOnce(id, { paid: false }))
+    expect(await api.orders(ada.id)).toEqual([])
+    expect((await call('POST', '/checkout/complete', ada.token, { session: id })).json.order).toBeUndefined()
+
+    await webhook('checkout.session.async_payment_succeeded', stripe.payOnce(id))
+    expect(await api.boughtCount(ada.id, 'gems')).toBe(1)
+  })
+
+  it('says nothing of someone else\'s Checkout', async () => {
+    const { call, player, stripe, api } = await started()
+    const ada = await player('ada')
+    const bob = await player('bob')
+    const checkout = await call('POST', '/buy', ada.token, { product: 'gems' })
+    const id = new URL(checkout.json.url).pathname.slice(1)
+    stripe.payOnce(id)
+
+    expect(await call('POST', '/checkout/complete', bob.token, { session: id })).toMatchObject({
+      status: 404,
+      json: { code: 'noCheckout' },
+    })
+    expect(await api.orders(bob.id)).toEqual([])
+    expect(await api.orders(ada.id)).toEqual([])
+  })
+
+  it('sells a product that is bought once a single time per account', async () => {
+    const { call, player, bought, stripe, api } = await started()
+    const ada = await player('ada')
+    const bob = await player('bob')
+
+    await bought(ada, 'skin', 5)
+
+    // One, whatever was asked for
+    expect(requestsTo(stripe, 'POST', '/v1/checkout/sessions')[0].body.line_items[0].quantity).toBe('1')
+    expect(await api.boughtCount(ada.id, 'skin')).toBe(1)
+    expect(await call('POST', '/buy', ada.token, { product: 'skin' })).toMatchObject({
+      status: 409,
+      json: { code: 'alreadyBought' },
+    })
+    expect((await call('POST', '/buy', bob.token, { product: 'skin' })).status).toBe(200)
+    // What is bought again and again is
+    await bought(ada, 'gems')
+    await bought(ada, 'gems', 4)
+    expect(await api.boughtCount(ada.id, 'gems')).toBe(5)
+  })
+
+  it('takes back an order that was paid back in full', async () => {
+    const { call, player, bought, api, events, webhook, connect } = await started()
+    const ada = await player('ada')
+    const id = await bought(ada, 'skin')
+    const channel = connect(ada.id)
+
+    // Part of it paid back changes nothing
+    await webhook('charge.refunded', {
+      id: 'ch_1',
+      payment_intent: `pi_${id}`,
+      refunded: false,
+      amount_refunded: 100,
+    })
+    expect(await api.hasBought(ada.id, 'skin')).toBe(true)
+
+    await webhook('charge.refunded', { id: 'ch_1', payment_intent: `pi_${id}`, refunded: true })
+    await webhook('charge.refunded', { id: 'ch_1', payment_intent: `pi_${id}`, refunded: true })
+    await webhook('charge.refunded', { id: 'ch_2', payment_intent: 'pi_of_something_else', refunded: true })
+
+    expect(await api.hasBought(ada.id, 'skin')).toBe(false)
+    expect(api.owns(ada.id, 'skin')).toBe(false)
+    expect((await api.orders(ada.id))[0].status).toBe('refunded')
+    expect(events.map(event => event.type)).toEqual(['purchased', 'refunded'])
+    expect(channel.emit).toHaveBeenLastCalledWith(ORDERS_MESSAGE, expect.objectContaining({
+      event: {
+        type: 'refunded',
+        id,
+        product: 'skin',
+        quantity: 1,
+      },
+    }), { reliable: true })
+    // And it can be bought again
+    expect((await call('POST', '/buy', ada.token, { product: 'skin' })).status).toBe(200)
+  })
+
+  it('forgets an account\'s orders with the rest of it', async () => {
+    const { player, bought, api } = await started()
+    const ada = await player('ada')
+    await bought(ada)
+
+    await api.forget(ada.id)
+
+    expect(await api.orders(ada.id)).toEqual([])
+  })
+
+  it('makes a product in Stripe, finds those Stripe has, and takes one off sale', async () => {
+    const { api, call, player, bought, stripe } = await started()
+
+    const made = await api.createProduct({
+      id: 'sword',
+      name: 'Sword',
+      amount: 250,
+      currency: 'EUR',
+      once: true,
+    })
+
+    expect(made).toEqual({
+      id: 'sword',
+      name: 'Sword',
+      price: 'price_made_1',
+      once: true,
+    })
+    expect(requestsTo(stripe, 'POST', '/v1/prices')[0].body).toEqual({
+      currency: 'eur',
+      unit_amount: '250',
+      product_data: {
+        name: 'Sword',
+        metadata: { mavonengine_product: 'sword' },
+      },
+      metadata: { mavonengine_product: 'sword', mavonengine_once: 'true' },
+    })
+    expect(api.products().map(product => product.id)).toEqual(['gems', 'skin', 'sword'])
+    // A product is no plan, and a plan no product
+    expect(api.plans().map(plan => plan.id)).toEqual(['pro', 'plus'])
+    await api.createPlan({
+      id: 'gold',
+      name: 'Gold',
+      amount: 999,
+      currency: 'usd',
+    })
+    expect(api.products().map(product => product.id)).toEqual(['gems', 'skin', 'sword'])
+
+    const ada = await player('ada')
+    await bought(ada, 'sword')
+    expect(stripe.sessions.get('cs_test_1')!.line_items[0].price).toBe('price_made_1')
+
+    await expect(api.createProduct({
+      id: 'gems',
+      name: 'Gems',
+      amount: 100,
+      currency: 'usd',
+    })).rejects.toThrow('already')
+    await expect(api.createProduct({
+      id: 'axe',
+      name: 'Axe',
+      amount: 0,
+      currency: 'usd',
+    })).rejects.toBeInstanceOf(PlanError)
+    await expect(api.archiveProduct('gems')).rejects.toThrow('mavonengine.json')
+    await expect(api.archiveProduct('nope')).rejects.toThrow('no product')
+
+    await api.archiveProduct('sword')
+    expect(api.products().map(product => product.id)).toEqual(['gems', 'skin'])
+    expect((await call('POST', '/buy', ada.token, { product: 'sword' })).status).toBe(404)
+    // What was bought stays bought
+    expect(await api.hasBought(ada.id, 'sword')).toBe(true)
+  })
+})
+
+describe('orders and products in the admin panel', () => {
+  it('lists what was bought, with the account and the payment', async () => {
+    const { page, player, bought, webhook } = await started()
+    const ada = await player('ada')
+    const first = await bought(ada, 'gems', 2)
+    const second = await bought(ada, 'skin')
+    await webhook('charge.refunded', { id: 'ch_1', payment_intent: `pi_${second}`, refunded: true })
+
+    const { status, html } = await page('orders/')
+
+    expect(status).toBe(200)
+    expect(html).toContain('500 gems')
+    expect(html).toContain('$9.98')
+    expect(html).toContain(ada.id)
+    expect(html).toContain(`https://dashboard.stripe.com/test/payments/pi_${first}`)
+    expect(html).toContain('>paid</span>')
+    expect(html).toContain('>refunded</span>')
+    expect(html).toContain('1–2 of 2')
+    expect((await (await started()).page('orders/')).html).toContain('Nobody bought anything yet.')
+  })
+
+  it('makes a product with its form, and takes it off sale again', async () => {
+    const { press, page, api } = await started()
+
+    const made = await press('products', {
+      id: 'sword',
+      name: 'Sword <3',
+      amount: '2.50',
+      currency: 'USD',
+      once: '1',
+    })
+    expect(made).toEqual({ status: 303, location: '/admin/stripe/products/?notice=product-made' })
+    expect(api.products().at(-1)).toEqual({
+      id: 'sword',
+      name: 'Sword <3',
+      price: 'price_made_1',
+      once: true,
+    })
+
+    const html = (await page('products/')).html
+    expect(html).toContain('Sword &lt;3')
+    expect(html).toContain('$2.50')
+    expect(html).toContain('Once per account')
+    expect(html).toContain('actions/products/sword/archive')
+    expect(html).not.toContain('actions/products/gems/archive')
+
+    expect((await press('products/sword/archive')).location).toBe('/admin/stripe/products/?notice=product-archived')
+    expect(api.products().map(product => product.id)).toEqual(['gems', 'skin'])
+
+    const taken = await press('products', {
+      id: 'gems',
+      name: 'Gems',
+      amount: '5',
+      currency: 'usd',
+    })
+    expect(new URL(taken.location, 'http://panel').searchParams.get('message')).toContain('already')
+  })
+
+  it('reads the product form', () => {
+    const form = {
+      id: 'sword',
+      name: 'Sword',
+      currency: 'usd',
+      amount: '2.5',
+    }
+
+    expect(productFromForm(form)).toEqual({
+      id: 'sword',
+      name: 'Sword',
+      amount: 250,
+      currency: 'usd',
+    })
+    expect(productFromForm({ ...form, once: '1' }).once).toBe(true)
+    expect(() => productFromForm({ ...form, id: 'Sword' })).toThrow('product')
   })
 })

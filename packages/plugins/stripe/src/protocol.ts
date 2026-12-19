@@ -17,7 +17,13 @@ export const SUBSCRIPTIONS_MESSAGE = 'stripe:subscriptions'
 /** The game event the client plugin triggers whenever what is known of the player's subscriptions changed: `game.on(SUBSCRIPTIONS_CHANGE_EVENT, (subscriptions: SubscriptionInfo[]) => …)` */
 export const SUBSCRIPTIONS_CHANGE_EVENT = 'stripe:change'
 
-/** A plan's id, as in the options and the requests: `pro`, `supporter-yearly` */
+/** Sent to a player's game with what it bought, when it connects and whenever that changes: an `OrdersMessage` */
+export const ORDERS_MESSAGE = 'stripe:orders'
+
+/** The game event the client plugin triggers whenever what is known of the player's orders changed: `game.on(ORDERS_CHANGE_EVENT, (orders: OrderInfo[]) => …)` */
+export const ORDERS_CHANGE_EVENT = 'stripe:orders'
+
+/** A plan's or a product's id, as in the options and the requests: `pro`, `supporter-yearly`, `gems-500` */
 export const PLAN_ID_RE = /^[a-z][a-z0-9_-]{0,31}$/
 
 /** How the page came back from Stripe: from a Checkout that was paid or left, or from the customer portal */
@@ -74,6 +80,67 @@ export interface PlanInfo {
   trialDays?: number
 }
 
+/** Something players buy once, to make a button of */
+export interface ProductInfo {
+  id: string
+  /** Name to show, e.g. `500 gems` */
+  name: string
+  /** What one costs, in the currency's smallest unit: 499 for $4.99. Absent when Stripe couldn't be asked */
+  amount?: number
+  /** Lower case ISO code, e.g. `usd` */
+  currency?: string
+  /** An account buys it once, like an unlock, not again and again, like gems */
+  once?: boolean
+}
+
+export interface ProductsResponse {
+  products: ProductInfo[]
+}
+
+/** Something an account bought */
+export interface OrderInfo {
+  /** Stripe's id of the Checkout it was paid at, `cs_…` */
+  id: string
+  /** The product of the game it is of, null for one the game doesn't know */
+  product: string | null
+  quantity: number
+  /** What was paid in all, in the currency's smallest unit */
+  amount: number
+  currency: string
+  /** `refunded` once all of it was paid back */
+  status: 'paid' | 'refunded'
+  /** ISO time it was paid */
+  createdAt: string
+}
+
+export interface OrdersResponse {
+  orders: OrderInfo[]
+}
+
+/** What happened to an order */
+export const ORDER_EVENTS = ['purchased', 'refunded'] as const
+
+export type OrderEvent = typeof ORDER_EVENTS[number]
+
+export interface OrdersMessage {
+  orders: OrderInfo[]
+  /** What changed, when something did: absent on the list sent when the game connects */
+  event?: { type: OrderEvent, id: string, product: string | null, quantity: number }
+}
+
+/** What `POST <path>/checkout/complete` answers with */
+export interface CompleteResponse extends SubscriptionsResponse, OrdersResponse {
+  /** The order the Checkout was for, when it was a purchase that is paid */
+  order?: OrderInfo
+}
+
+/** How often `product` was bought and not paid back, counting quantities */
+export function boughtCount(orders: readonly OrderInfo[], product: string): number {
+  return orders.reduce((sum, order) => order.status === 'paid' && order.product === product
+    ? sum + order.quantity
+    : sum, 0)
+}
+
 export interface PlansResponse {
   plans: PlanInfo[]
 }
@@ -94,6 +161,8 @@ export const ERROR_MESSAGES = {
   guest: 'Register to subscribe: a guest account can\'t',
   accountDisabled: 'This account is disabled',
   unknownPlan: 'There is no such plan',
+  unknownProduct: 'There is nothing like that to buy',
+  alreadyBought: 'You have this already',
   alreadySubscribed: 'You are subscribed already',
   notSubscribed: 'You have no subscription',
   noCustomer: 'There is nothing to manage yet. Subscribe first',

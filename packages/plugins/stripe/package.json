@@ -2,7 +2,7 @@
   "name": "@mavonengine/stripe",
   "type": "module",
   "version": "0.0.1",
-  "description": "MavonEngine plugin: subscriptions billed by Stripe for the accounts of @mavonengine/auth, with Checkout, the customer portal and webhooks",
+  "description": "MavonEngine plugin: subscriptions and one-off purchases by Stripe for the accounts of @mavonengine/auth, with Checkout, the customer portal, webhooks and an admin panel page",
   "license": "MIT",
   "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/stripe",
   "repository": {
@@ -52,6 +52,15 @@
     "@mavonengine/auth": ">=0.0.8",
     "@mavonengine/core": ">=0.0.25"
   },
+  "mavonengine": {
+    "target": "both",
+    "client": "./dist/client.js",
+    "server": "./dist/server.js",
+    "engine": ">=0.0.25"
+  },
+  "dependencies": {
+    "stripe": "^23.4.0"
+  },
   "devDependencies": {
     "@geckos.io/server": "^3.1.0",
     "@mavonengine/auth": "*",
@@ -64,11 +73,5 @@
     "tsup": "^9.0.0",
     "typescript": "7.0.2",
     "vitest": "^5.1.2"
-  },
-  "mavonengine": {
-    "target": "both",
-    "client": "./dist/client.js",
-    "server": "./dist/server.js",
-    "engine": ">=0.0.25"
   }
 }
