@@ -36,8 +36,7 @@ function createGrassLayer(scene: GameScene, hit: BrushHit): VegetationLayer | un
       scale: [1, 1, 1],
     },
     props: {
-      ...GRASS_DEFAULTS,
-      height: [...GRASS_DEFAULTS.height],
+      ...structuredClone(GRASS_DEFAULTS),
       size: Math.ceil(size),
     },
   })
