@@ -26,8 +26,8 @@ class TestClient extends Player {
   maxHealth = 100
   takeDamage(_amount: number): void { }
   heal(_amount: number): void { }
-  update(_delta: number): void { }
-  updateFromNetwork(_data: object): void { }
+  override update(_delta: number): void { }
+  override updateFromNetwork(_data: object): void { }
 }
 
 class TestServer extends Server<TestClient> {
@@ -45,7 +45,7 @@ class TestServer extends Server<TestClient> {
 const ran: unknown[] = []
 
 class Greet extends Job<{ name: string }> {
-  static jobName = 'test:greet'
+  static override jobName = 'test:greet'
   handle() {
     ran.push(this.data)
   }
@@ -205,7 +205,7 @@ describe('server queue', () => {
     const order: string[] = []
     let finish!: () => void
     class Saving extends Job<null> {
-      static jobName = 'test:saving'
+      static override jobName = 'test:saving'
       async handle() {
         await new Promise<void>(resolve => (finish = resolve))
         await db.selectFrom(JOBS_TABLE).selectAll().execute()

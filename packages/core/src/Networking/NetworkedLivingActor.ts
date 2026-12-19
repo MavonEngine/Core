@@ -5,14 +5,14 @@ import LivingActor from '../World/LivingActor'
 import { NetworkedGameObjectMixin } from './NetworkedGameObject'
 
 export default abstract class NetworkedLivingActor extends NetworkedGameObjectMixin(LivingActor) implements NetworkedEntity {
-  abstract $typeName: string
+  abstract override $typeName: string
 
   declare state: NetworkedEntityState[]
 
   /**
    * This is for winston logger meta info
    */
-  get message() {
+  override get message() {
     return `${super.message} - ${this.$typeName}`
   }
 
@@ -29,14 +29,14 @@ export default abstract class NetworkedLivingActor extends NetworkedGameObjectMi
     }
   }
 
-  networkedFieldCallbacks(): Record<string, (value: unknown) => void> {
+  override networkedFieldCallbacks(): Record<string, (value: unknown) => void> {
     return {
       ...super.networkedFieldCallbacks(),
       health: health => this.health = health as number,
     }
   }
 
-  public serialize(): {
+  public override serialize(): {
     id: string
     position: Vector3
     rotation: Vector3

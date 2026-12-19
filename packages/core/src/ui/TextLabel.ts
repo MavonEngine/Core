@@ -180,7 +180,7 @@ export default class TextLabel extends Sprite {
     this.resize(height / (parentScale || 1))
   }
 
-  dispose() {
+  override dispose() {
     this.texture.dispose()
     this.material.dispose()
     this.removeFromParent()

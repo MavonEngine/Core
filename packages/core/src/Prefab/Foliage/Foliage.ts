@@ -525,7 +525,7 @@ export default class Foliage extends WithEditorHelper(GameObject) implements Veg
 
   update(_delta: number): void {}
 
-  destroy(): void {
+  override destroy(): void {
     Game.instance().off('beforeRender', this.onFrame)
     const resources = Game.instance().resources
     resources.off?.('assetsAdded', this.onAssets)

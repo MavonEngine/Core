@@ -34,7 +34,7 @@ export function WithEditorHelper<TBase extends abstract new (...args: any[]) => 
         mesh.userData.editorHelper = this.editorHelper
     }
 
-    destroy(): void {
+    override destroy(): void {
       if (this.editorHelper) {
         Game.instance().editor?.removeHelper(this.editorHelper)
         this.editorHelper.dispose()

@@ -25,8 +25,8 @@ class TestClient extends Player {
   maxHealth = 100
   takeDamage(_amount: number): void { }
   heal(_amount: number): void { }
-  update(_delta: number): void { }
-  updateFromNetwork(_data: object): void { }
+  override update(_delta: number): void { }
+  override updateFromNetwork(_data: object): void { }
 }
 
 class TestServer extends Server<TestClient> {

@@ -1,3 +1,4 @@
+import type { Mock } from 'vitest'
 // @vitest-environment jsdom
 
 import type { SyncSource, SyncState } from '../../../src/Editor/Network/SyncStore'
@@ -56,7 +57,7 @@ const sync = {
 
 let net: NetRecorder
 let overlay: { options: { ghosts: boolean, rings: boolean, viewAs: string | null }, setOptions: ReturnType<typeof vi.fn>, on: ReturnType<typeof vi.fn>, off: ReturnType<typeof vi.fn>, sync: SyncStore }
-let fetchMock: ReturnType<typeof vi.fn>
+let fetchMock: Mock<(url: string) => Promise<Response>>
 
 /** Let the polls that are under way finish and render */
 function settle() {

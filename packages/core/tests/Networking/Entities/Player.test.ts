@@ -6,7 +6,7 @@ class TestPlayer extends Player {
   maxHealth = 100
   takeDamage(_amount: number): void { }
   heal(_amount: number): void { }
-  update(_delta: number): void { }
+  override update(_delta: number): void { }
 }
 
 function withPeer(overrides: Record<string, unknown> = {}) {

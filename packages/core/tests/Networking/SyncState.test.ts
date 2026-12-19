@@ -13,7 +13,7 @@ class TestActor extends NetworkedActor {
     this.updateFromNetwork = (_data) => { }
   }
 
-  updateFromNetwork: (data: object) => void
+  override updateFromNetwork: (data: object) => void
 
   update(delta: number): void
   update(_delta: number): void {
@@ -30,7 +30,7 @@ class StateOne extends NetworkedEntityState {
 }
 
 class StateTwo extends StateOne {
-  stateName = 'stateTwo'
+  override stateName = 'stateTwo'
 }
 
 describe('syncState test', () => {

@@ -3,7 +3,7 @@ import GameObject from '../../World/GameObject'
 
 export default class Particle extends GameObject {
   decay: number
-  position: Vector3
+  override position: Vector3
   age = 0
   startAlpha = 1
 

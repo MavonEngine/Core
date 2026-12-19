@@ -305,7 +305,7 @@ export default class Sun extends WithEditorHelper(GameObject) implements SkyPart
 
   update(_delta: number): void {}
 
-  destroy(): void {
+  override destroy(): void {
     skyState.useClock(undefined)
     skySystem.sunShadow.setCascades(undefined, skySystem.sunLight, Game.instance().camera.instance, Game.instance().renderer.instance as never)
     skySystem.remove('sun', this)

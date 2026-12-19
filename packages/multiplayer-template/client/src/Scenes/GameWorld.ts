@@ -81,7 +81,7 @@ export default class GameWorld extends GameObject {
     this.gameSyncManager.update(delta)
   }
 
-  destroy(): void {
+  override destroy(): void {
     Game.instance().unregisterOnUpdate(this.updateCallback!)
     this.player?.destroy()
     this.gameSyncManager.destroy()

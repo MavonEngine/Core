@@ -15,7 +15,7 @@ export default class UILabel extends ObjectLabel {
   }
 
   /** In VR: the label over the text. Undefined: nothing in VR */
-  protected xrText(): string | undefined {
+  protected override xrText(): string | undefined {
     return this.label
       ? `${this.label}\n${this.text}`
       : this.text

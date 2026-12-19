@@ -353,7 +353,7 @@ export default class Sky extends WithEditorHelper(GameObject) implements SkyPart
 
   update(_delta: number): void {}
 
-  destroy(): void {
+  override destroy(): void {
     this.setLightScene(false)
     skySystem.remove('sky', this)
     this.dome.removeFromParent()

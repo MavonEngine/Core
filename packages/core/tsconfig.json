@@ -5,17 +5,25 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "paths": {
-      "@mavonengine/core/*": ["./src/*"]
+      "@mavonengine/core/*": [
+        "./src/*"
+      ]
     },
     "allowUmdGlobalAccess": true,
     "strict": true,
     "strictNullChecks": true,
     "noImplicitAny": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
     "declarationMap": true,
     "emitDeclarationOnly": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true
   },
-  "include": ["src", "Global.d.ts", "package.json"]
+  "include": [
+    "src",
+    "Global.d.ts",
+    "package.json"
+  ]
 }

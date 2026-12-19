@@ -49,11 +49,11 @@ export default class ClientServerNpc extends ServerNpc {
     this.label.showChatBubble(message)
   }
 
-  update(delta: number): void {
+  override update(delta: number): void {
     this.label.update(delta)
   }
 
-  networkedFieldCallbacks(): Record<string, (value: unknown) => void> {
+  override networkedFieldCallbacks(): Record<string, (value: unknown) => void> {
     return {
       ...super.networkedFieldCallbacks(),
       name: (value) => {
@@ -65,7 +65,7 @@ export default class ClientServerNpc extends ServerNpc {
     }
   }
 
-  destroy(): void {
+  override destroy(): void {
     ClientServerNpc.all.delete(this)
     this.hitArea?.geometry.dispose()
     this.hitArea?.material.dispose()

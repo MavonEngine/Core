@@ -288,9 +288,9 @@ function ownerOf(to: Notifiable): Owner {
 
 function sendJob(state: NotificationsState) {
   return class SendNotification extends Job<Delivery> {
-    static jobName = 'notifications:send'
-    tries = state.options.tries
-    backoffMs = state.options.backoffMs
+    static override jobName = 'notifications:send'
+    override tries = state.options.tries
+    override backoffMs = state.options.backoffMs
 
     async handle() {
       const channel = state.channels.get(this.data.channel)
@@ -499,7 +499,7 @@ const plugin = {
         ctx.logger?.error(`Notifications: could not delete old read notifications: ${(err as Error)?.message ?? err}`)
       })
       void prune()
-      state.pruner = setInterval(prune, DAY_MS)
+      state.pruner = setInterval(() => void prune(), DAY_MS)
       state.pruner.unref?.()
     }
   },

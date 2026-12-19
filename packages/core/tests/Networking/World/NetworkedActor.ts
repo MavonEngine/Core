@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import NetworkedActor from '../../../src/Networking/NetworkedActor'
 
 class DummyActor extends NetworkedActor {
-  updateFromNetwork!: (data: object) => void
+  override updateFromNetwork!: (data: object) => void
   $typeName = 'dummActor'
 
   update(_delta: number): void {

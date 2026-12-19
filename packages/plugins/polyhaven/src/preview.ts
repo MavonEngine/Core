@@ -389,7 +389,7 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
     for (const item of owned)
       item.dispose()
     pmrem?.dispose()
-    renderer.dispose()
+    void renderer.dispose()
     win.remove()
   }
   close.addEventListener('click', dispose)

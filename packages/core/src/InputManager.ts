@@ -113,5 +113,6 @@ export default class InputManager extends EventEmitter {
 
       return collision[0].point
     }
+    return undefined
   }
 }

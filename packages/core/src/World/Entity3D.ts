@@ -53,7 +53,7 @@ export default class Entity3D extends Actor {
     Game.instance().scene.add(this.instance)
   }
 
-  destroy(): void {
+  override destroy(): void {
     super.destroy()
     Game.instance().off('beforeRender', this.advanceAnimations)
 

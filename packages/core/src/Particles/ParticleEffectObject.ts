@@ -180,7 +180,7 @@ export class ParticleEffectObject extends WithEditorHelper(GameObject) {
       this.destroy()
   }
 
-  destroy(): void {
+  override destroy(): void {
     this.effect?.destroy()
     this.effect = null
     this.instance.removeFromParent()

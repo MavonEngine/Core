@@ -81,7 +81,7 @@ class FactorShadowNode extends ShadowNode {
     super(light, light.shadow)
   }
 
-  setup(builder: NodeBuilder) {
+  override setup(builder: NodeBuilder) {
     return retype<'vec4'>(super.setup(builder)!).mul(this.factor(positionWorld))
   }
 }
@@ -92,7 +92,7 @@ class CascadeShadowNode extends CSMShadowNode {
     super(light, data)
   }
 
-  setup(builder: NodeBuilder) {
+  override setup(builder: NodeBuilder) {
     const shadow = retype<'vec4'>(super.setup(builder)!)
     return this.factor
       ? shadow.mul(vec4(vec3(this.factor(positionWorld)), 1))

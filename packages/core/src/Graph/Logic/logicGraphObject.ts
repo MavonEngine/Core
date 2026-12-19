@@ -238,7 +238,7 @@ export class LogicGraphObject extends GameObject {
     this.runtime?.update(delta)
   }
 
-  destroy(): void {
+  override destroy(): void {
     live.delete(this)
     this.offKey?.()
     super.destroy()

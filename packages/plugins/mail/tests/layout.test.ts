@@ -16,11 +16,11 @@ class Welcome extends Mailable {
     return `Welcome, ${this.name}`
   }
 
-  html() {
+  override html() {
     return `<p>Hi <b>${escapeHtml(this.name)}</b></p>`
   }
 
-  preheader() {
+  override preheader() {
     return 'Your account is ready'
   }
 }
@@ -131,7 +131,7 @@ describe('mail in the layout', () => {
 
   it('leaves mail out of the layout when the mail, or the options, say so', async () => {
     class Plain extends Welcome {
-      layout = false
+      override layout = false
     }
     const plain = start()
     await plain.api.to('a@example.com').send(new Plain('Ada'))

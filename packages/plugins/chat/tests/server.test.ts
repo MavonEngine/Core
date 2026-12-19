@@ -444,7 +444,7 @@ describe('chat server plugin', () => {
       expect(interceptor).toHaveBeenCalledTimes(1)
       expect(chat(server)).toBe(hooks)
 
-      plugin.destroy!(ctx)
+      void plugin.destroy!(ctx)
       expect(hooks.room).toBeUndefined()
       plugin.setup!(ctx)
       plugin.onConnection!(channel as never, entities.get('a1') as never, ctx)
@@ -587,7 +587,7 @@ describe('chat server plugin', () => {
     again.receive('chat:send', { text: 'two' })
     expect(texts(again.got('chat:message'))).toEqual(['two'])
 
-    plugin.destroy!(ctx)
+    void plugin.destroy!(ctx)
     expect(chatRoom(ctx)).toBeUndefined()
     expect(announce(ctx, 'anyone?')).toBeUndefined()
   })

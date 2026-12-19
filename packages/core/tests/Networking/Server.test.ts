@@ -47,9 +47,9 @@ class TestClient extends Player {
 
   heal(_amount: number): void { }
 
-  update(_delta: number): void { }
+  override update(_delta: number): void { }
 
-  updateFromNetwork(_data: object): void {
+  override updateFromNetwork(_data: object): void {
     throw new Error('Method not implemented.')
   }
 }
@@ -315,8 +315,8 @@ describe('server', () => {
     server.gameSocket.listen = listen
     const httpStart = vi.spyOn(server.http, 'start').mockImplementation(() => {})
 
-    server.start()
-    server.stop()
+    void server.start()
+    void server.stop()
 
     expect(listen).toHaveBeenCalledWith(9001)
     expect(httpStart).toHaveBeenCalled()
@@ -337,8 +337,8 @@ describe('server', () => {
     vi.spyOn(server.http, 'serveClient').mockReturnValue(true)
     vi.spyOn(server.http, 'server', 'get').mockReturnValue(nodeServer as never)
 
-    server.start()
-    server.stop()
+    void server.start()
+    void server.stop()
 
     expect(addServer).toHaveBeenCalledWith(nodeServer)
     expect(listen).not.toHaveBeenCalled()
@@ -357,8 +357,8 @@ describe('server', () => {
     vi.spyOn(server.http, 'serveClient').mockReturnValue(true)
     vi.spyOn(server.http, 'server', 'get').mockReturnValue({} as never)
 
-    server.start()
-    server.stop()
+    void server.start()
+    void server.stop()
 
     expect(listen).toHaveBeenCalledWith(9001)
   })
@@ -375,8 +375,8 @@ describe('server', () => {
     vi.spyOn(server.http, 'start').mockImplementation(() => {})
     vi.spyOn(server.http, 'serveClient').mockReturnValue(false)
 
-    server.start()
-    server.stop()
+    void server.start()
+    void server.stop()
 
     expect(listen).toHaveBeenCalledWith(8081)
     expect(addServer).not.toHaveBeenCalled()
@@ -391,8 +391,8 @@ describe('server', () => {
     server.gameSocket.addServer = addServer
     vi.spyOn(server.http, 'start').mockImplementation(() => {})
 
-    server.start()
-    server.stop()
+    void server.start()
+    void server.stop()
 
     expect(addServer).not.toHaveBeenCalled()
     expect(listen).toHaveBeenCalledWith(8081)
@@ -423,7 +423,7 @@ describe('server', () => {
       })
 
       await server.start()
-      server.stop()
+      void server.stop()
 
       expect(order).toEqual([
         'setup:routes:true',
@@ -457,7 +457,7 @@ describe('server', () => {
       server.onHttp(app => void app.get('/api/scores', handler))
 
       await server.start()
-      server.stop()
+      void server.stop()
 
       const routes = server.http.routes.list().map(({ method, path, source, plugin }) => ({ method, path, source, plugin }))
       expect(routes.filter(route => route.source !== 'engine')).toEqual([
@@ -500,7 +500,7 @@ describe('server', () => {
         ],
       }))
       await fromOptions.start()
-      fromOptions.stop()
+      void fromOptions.stop()
 
       vi.stubEnv('MAVONENGINE_ADMIN_TOKEN', 'from-env')
       const fromEnv = startable(new TestServer(logger, undefined, {
@@ -511,7 +511,7 @@ describe('server', () => {
         ],
       }))
       await fromEnv.start()
-      fromEnv.stop()
+      void fromEnv.stop()
       vi.unstubAllEnvs()
 
       expect(contexts[0].requireAdmin).toBe(fromOptions.http.requireAdmin)
@@ -548,7 +548,7 @@ describe('server', () => {
       }))
 
       await server.start()
-      server.stop()
+      void server.stop()
 
       expect(setup.mock.calls[0][0]).toMatchObject({
         package: 'forest',
@@ -565,7 +565,7 @@ describe('server', () => {
           { tick, onConnection, onDisconnect },
         ],
       }))
-      server.start()
+      void server.start()
 
       let disconnect = () => {}
       const channel = {
@@ -576,7 +576,7 @@ describe('server', () => {
       mockGeckosOnConnection.mock.calls[0][0](channel)
       server.game.update(0.1)
       disconnect()
-      server.stop()
+      void server.stop()
 
       expect(onConnection).toHaveBeenCalledWith(channel, expect.any(TestClient), expect.objectContaining({ server }))
       expect(tick).toHaveBeenCalledWith(0.1, expect.anything())
@@ -610,7 +610,7 @@ describe('server', () => {
 
       await server.start()
       const infos = server.pluginInfos()
-      server.stop()
+      void server.stop()
       rmSync(root, { recursive: true, force: true })
 
       expect(infos).toEqual([
@@ -656,7 +656,7 @@ describe('server', () => {
 
       await server.start()
       const infos = server.pluginInfos()
-      server.stop()
+      void server.stop()
 
       expect(infos.map(info => [info.package, info.runningOnServer])).toEqual([
         ['inline', true],
@@ -679,7 +679,7 @@ describe('server', () => {
       }))
 
       await server.start()
-      server.stop()
+      void server.stop()
       rmSync(root, { recursive: true, force: true })
 
       expect(Reflect.get(globalThis, 'probeRoot')).toBe(root)
@@ -747,7 +747,7 @@ describe('server', () => {
         ['pets', undefined],
       ])
       _resetLogicGraphs()
-      server.stop()
+      void server.stop()
     })
 
     it('destroys plugins when it stops', () => {
@@ -758,8 +758,8 @@ describe('server', () => {
         ],
       }))
 
-      server.start()
-      server.stop()
+      void server.start()
+      void server.stop()
 
       expect(destroy).toHaveBeenCalledTimes(1)
       expect(server.plugins).toBeUndefined()
@@ -803,7 +803,7 @@ describe('server', () => {
       const cpuLog = vi.spyOn(server.metrics.cpu, 'log').mockImplementation(() => {})
       const info = vi.spyOn(logger, 'info')
 
-      server.start()
+      void server.start()
       return { server, cpuLog, info }
     }
 
@@ -816,7 +816,7 @@ describe('server', () => {
       const { server, cpuLog } = startServer()
 
       vi.advanceTimersByTime(1000)
-      server.stop()
+      void server.stop()
 
       expect(cpuLog).toHaveBeenCalledTimes(1)
     })
@@ -833,7 +833,7 @@ describe('server', () => {
 
       active.mockReturnValue(false)
       vi.advanceTimersByTime(1000)
-      server.stop()
+      void server.stop()
 
       expect(cpuLog).toHaveBeenCalledTimes(1)
       expect(info).toHaveBeenCalledWith(expect.stringContaining('dashboard disconnected'))
@@ -872,7 +872,7 @@ describe('server', () => {
       vi.spyOn(server.http, 'start').mockImplementation(() => {})
       vi.spyOn(server.metrics.cpu, 'sample').mockImplementation(() => undefined as never)
       vi.spyOn(server, 'getStateSyncDistance').mockReturnValue(100)
-      server.start()
+      void server.start()
       return server
     }
 
@@ -896,7 +896,7 @@ describe('server', () => {
       one.sent += 300
       two.received += 20
       vi.advanceTimersByTime(1000)
-      server.stop()
+      void server.stop()
 
       expect(server.bandwidthTracker.history.at(-1)).toMatchObject({ sent: 300, received: 20 })
     })
@@ -913,7 +913,7 @@ describe('server', () => {
       disconnect()
       mockGeckosServer.connectionsManager.connections.delete('p1')
       vi.advanceTimersByTime(1000)
-      server.stop()
+      void server.stop()
 
       expect(server.bandwidthTracker.history.at(-1)).toMatchObject({ sent: 40, received: 4 })
     })
@@ -934,7 +934,7 @@ describe('server', () => {
       })
 
       vi.advanceTimersByTime(1000)
-      server.stop()
+      void server.stop()
 
       expect(server.bandwidthTracker.history.at(-1)).toMatchObject({ sent: 0, received: 0 })
     })
@@ -1653,7 +1653,7 @@ describe('server', () => {
       }))
 
       await vi.waitFor(() => expect(loaded).toHaveBeenCalled(), { timeout: 3000 })
-      server.stop()
+      void server.stop()
       expect([
         ...server.game.world.entities.items.keys(),
       ]).toEqual(['crate2'])
@@ -1705,7 +1705,7 @@ describe('server', () => {
         server.game.update(0.1)
         expect(brain().position.x).toBe(5)
       }, { timeout: 3000 })
-      server.stop()
+      void server.stop()
     })
 
     it('keeps the current scene when the changed file is invalid', async () => {
@@ -1716,7 +1716,7 @@ describe('server', () => {
       writeFile(join(root, 'scenes', 'main.json'), '{ not json')
 
       await vi.waitFor(() => expect(errors).toHaveBeenCalled(), { timeout: 3000 })
-      server.stop()
+      void server.stop()
       expect(server.game.world.entities.items.has('crate')).toBe(true)
     })
 

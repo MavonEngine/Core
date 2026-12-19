@@ -95,7 +95,17 @@ export function tslConstant(value: GraphValue | undefined, type: PinType): TslNo
       return vec3(at(0), at(1), at(2))
     case 'vec4':
       return vec4(at(0), at(1), at(2), at(3))
+    case 'float':
+    case 'int':
+    case 'bool':
+    case 'texture':
+    case 'string':
+    case 'entity':
+    case 'exec':
+      return float(at(0))
     default:
+      // A type a broken file names: a float. A new pin type has to be handled above
+      ;(type satisfies never)
       return float(at(0))
   }
 }
@@ -113,7 +123,15 @@ export function tslConvert(node: TslNode, type: PinType): TslNode {
       return vec3(node)
     case 'vec4':
       return vec4(node)
+    case 'bool':
+    case 'texture':
+    case 'string':
+    case 'entity':
+    case 'exec':
+      return node
     default:
+      // A type a broken file names: as it is. A new pin type has to be handled above
+      ;(type satisfies never)
       return node
   }
 }

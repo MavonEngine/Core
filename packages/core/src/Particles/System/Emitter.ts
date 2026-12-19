@@ -35,7 +35,7 @@ export default abstract class Emitter extends GameObject {
   /**
    * Mark for garbage collection
    */
-  garbageCollect = false
+  override garbageCollect = false
 
   /**
    * Whether it lets out new particles. Stopped, the ones already out keep going until they decay. An emitter whose
@@ -165,7 +165,7 @@ export default abstract class Emitter extends GameObject {
   /**
    * Remove everything from the scene. Only the first call does anything
    */
-  destroy() {
+  override destroy() {
     if (this.garbageCollect && !this.mesh.parent)
       return
     super.destroy()

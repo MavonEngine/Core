@@ -82,7 +82,7 @@ export default class Trees extends GameObject {
 
   update(_dt: number) {}
 
-  destroy(): void {
+  override destroy(): void {
     for (const mesh of this.instancedMeshes) {
       mesh.geometry.dispose()
       mesh.dispose()

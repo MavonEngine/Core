@@ -4,14 +4,14 @@ import Actor from '../World/Actor'
 import { NetworkedGameObjectMixin } from './NetworkedGameObject'
 
 export default abstract class NetworkedActor extends NetworkedGameObjectMixin(Actor) implements NetworkedEntity {
-  abstract $typeName: string
+  abstract override $typeName: string
 
   declare state: NetworkedEntityState[]
 
   /**
    * This is for winston logger meta info
    */
-  get message() {
+  override get message() {
     return `${super.message} - ${this.$typeName}`
   }
 }

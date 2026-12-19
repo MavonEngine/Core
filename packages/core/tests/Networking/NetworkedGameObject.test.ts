@@ -74,7 +74,7 @@ describe('networkedGameObject', () => {
         health = 100
         update(_delta: number): void { }
 
-        networkedFieldCallbacks(): Record<string, (value: unknown) => void> {
+        override networkedFieldCallbacks(): Record<string, (value: unknown) => void> {
           return {
             ...super.networkedFieldCallbacks(),
             health: (v) => { this.health = v as number },

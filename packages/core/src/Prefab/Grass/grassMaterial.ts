@@ -108,7 +108,7 @@ class GrassLightingModel extends PhysicalLightingModel {
     super()
   }
 
-  direct(light: DirectLight, builder: NodeBuilder) {
+  override direct(light: DirectLight, builder: NodeBuilder) {
     super.direct(light, builder)
     // three types a light's nodes as of no known type: they are a direction and a colour
     const lightDirection = retype<'vec3'>(light.lightDirection)
@@ -126,13 +126,13 @@ class GrassLightingModel extends PhysicalLightingModel {
 
 /** A standard material lit by GrassLightingModel */
 class GrassNodeMaterial extends MeshStandardNodeMaterial {
-  static get type() {
+  static override get type() {
     return 'GrassNodeMaterial'
   }
 
   translucencyNode: Float | null = null
 
-  setupLightingModel(): PhysicalLightingModel {
+  override setupLightingModel(): PhysicalLightingModel {
     return new GrassLightingModel(this.translucencyNode ?? float(0))
   }
 }

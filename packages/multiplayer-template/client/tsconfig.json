@@ -10,12 +10,18 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "paths": {
-      "@template/server": ["../server/src"],
-      "@template/server/*": ["../server/src/*"]
+      "@template/server": [
+        "../server/src"
+      ],
+      "@template/server/*": [
+        "../server/src/*"
+      ]
     },
     "allowImportingTsExtensions": true,
     "strict": true,
     "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
     "noEmit": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true

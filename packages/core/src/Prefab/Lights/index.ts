@@ -76,7 +76,7 @@ export abstract class LightPrimitive extends WithEditorHelper(GameObject) {
     this.lightHelper?.update()
   }
 
-  destroy(): void {
+  override destroy(): void {
     if (this.lightHelper) {
       Game.instance().editor?.removeLightHelper(this.lightHelper)
       Game.instance().scene.remove(this.lightHelper)
@@ -179,7 +179,7 @@ abstract class SceneHelperPrimitive extends WithEditorHelper(GameObject) {
 
   update(_delta: number): void {}
 
-  destroy(): void {
+  override destroy(): void {
     Game.instance().editor?.removeLightHelper(this.helper)
     Game.instance().scene.remove(this.helper)
     super.destroy()

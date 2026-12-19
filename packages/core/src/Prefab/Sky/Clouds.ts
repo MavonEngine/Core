@@ -658,14 +658,14 @@ class CloudPassNode extends ThreeNode {
     return sum.div(weights)
   }
 
-  setup(builder: NodeBuilder) {
+  override setup(builder: NodeBuilder) {
     // built before this node: the scene pass draws before updateBefore reads its depth
     // NodeBuilder's own, missing from three's types
     ;(builder as unknown as { getNodeProperties(node: ThreeNode): Record<string, unknown> }).getNodeProperties(this).sceneDepth = this.scenePass.getTextureNode('depth')
     return this.texture
   }
 
-  updateBefore(frame: NodeFrame): undefined {
+  override updateBefore(frame: NodeFrame): undefined {
     const renderer = frame.renderer as Parameters<typeof drawQuad>[0]
     if (this.mode === 'off')
       return
@@ -728,7 +728,7 @@ class CloudPassNode extends ThreeNode {
     this.redrawShadows()
   }
 
-  dispose() {
+  override dispose() {
     for (const t of [this.shadowTarget, this.cloudTarget, this.blurTarget])
       t.dispose()
     for (const m of [
@@ -1023,7 +1023,7 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
 
   update(_delta: number): void {}
 
-  destroy(): void {
+  override destroy(): void {
     this.setShadows(false)
     this.removeEffect?.()
     this.removeEffect = undefined

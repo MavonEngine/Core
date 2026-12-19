@@ -88,7 +88,7 @@ export default class PlayerGraphicsComponent extends Entity3D {
     this.instance.rotation.y += diff * t
   }
 
-  destroy(): void {
+  override destroy(): void {
     Game.instance().off('beforeRender', this.onFrame)
     super.destroy()
   }

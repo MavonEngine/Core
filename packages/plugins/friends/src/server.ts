@@ -3,6 +3,7 @@ import type { ServerPlugin, ServerPluginContext } from '@mavonengine/core/Plugin
 import type { ActionRequest, ActionResult, FriendAction, FriendEntry, FriendError, FriendEvent, FriendTarget, ListMessage, UpdateMessage } from './protocol'
 import type { KnownPlayer, Limits } from './store'
 import { triggerGraphEvent } from '@mavonengine/core/Graph/Logic/logicGraphObject'
+import { describeError } from '@mavonengine/core/Utils/describeError'
 import { registerFriendsNodes } from './nodes'
 import { ACTION_MESSAGE, FRIEND_ACTIONS, graphEvent, LIST_MESSAGE, LIST_PAGE, MAX_ID, MAX_NAME, MAX_REQUEST_ID, RESULT_MESSAGE, UPDATE_MESSAGE } from './protocol'
 import FriendStore, { migrations } from './store'
@@ -193,14 +194,14 @@ function fire(state: FriendsState, type: FriendEvent, account: string, friend: {
       listener({ type, account, friend })
     }
     catch (err) {
-      state.ctx.logger?.error(`Friends: a listener failed on ${type}: ${(err as Error)?.stack ?? err}`)
+      state.ctx.logger?.error(`Friends: a listener failed on ${type}: ${describeError(err)}`)
     }
   }
   try {
     triggerGraphEvent(graphEvent(type), { player: account, friend: friend.id, name: friend.name })
   }
   catch (err) {
-    state.ctx.logger?.error(`Friends: a logic graph failed on ${type}: ${(err as Error)?.stack ?? err}`)
+    state.ctx.logger?.error(`Friends: a logic graph failed on ${type}: ${describeError(err)}`)
   }
 }
 

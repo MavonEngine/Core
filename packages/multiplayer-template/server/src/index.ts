@@ -27,5 +27,13 @@ RAPIER.init().then(() => {
   server.start().then(() => {
     // scenes/main.json, shared with the client. In dev it is reloaded whenever the editor saves it
     server.openScene('main')
+  }, () => {
+    // start() has written why to the log
+    process.exit(1)
   })
+}, (err: unknown) => {
+  logger.error(`Could not load the physics engine: ${err instanceof Error
+    ? err.message
+    : String(err)}`)
+  process.exit(1)
 })
