@@ -195,6 +195,7 @@ export function registryFinding(npm: NpmRegistry | undefined): Finding | undefin
       fix: 'check the connection, or pass --offline',
     }
   }
+  return undefined
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

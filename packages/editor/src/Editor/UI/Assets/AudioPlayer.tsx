@@ -79,7 +79,7 @@ export default ({ buffer }: Props) => {
       <div className={styles.main}>
         <div className={styles.waveform} ref={containerRef} />
         <div className={styles.controls}>
-          <button className={styles.playButton} onClick={() => wavesurfer?.playPause()}>
+          <button className={styles.playButton} onClick={() => void wavesurfer?.playPause()}>
             {isPlaying ? '⏸' : '▶'}
           </button>
           <span className={styles.time}>

@@ -415,7 +415,7 @@ export abstract class Primitive extends WithEditorHelper(GameObject) {
     this.syncCollider()
   }
 
-  destroy(): void {
+  override destroy(): void {
     this.instance.geometry.dispose()
     // A material graph's material is shared, only its own is disposed
     if (this.instance instanceof Mesh)

@@ -4,7 +4,7 @@ import NetworkedEntityFactory from '../../src/Networking/NetworkedEntityFactory'
 
 class TestActor extends NetworkedActor {
   $typeName = 'testActor'
-  updateFromNetwork = (_data: object) => { }
+  override updateFromNetwork = (_data: object) => { }
   update(_delta: number): void { }
 }
 
@@ -65,7 +65,7 @@ describe('networkedEntityFactory', () => {
   it('handles multiple registered types independently', () => {
     class OtherActor extends NetworkedActor {
       $typeName = 'otherActor'
-      updateFromNetwork = (_data: object) => { }
+      override updateFromNetwork = (_data: object) => { }
       update(_delta: number): void { }
     }
 

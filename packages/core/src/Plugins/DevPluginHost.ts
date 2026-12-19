@@ -399,7 +399,7 @@ export class DevPluginHost {
       })
     }
     catch (err) {
-      match.ctx.logger.error(`request ${req.method} ${req.url} failed: ${(err as Error).stack ?? err}`)
+      match.ctx.logger.error(`request ${req.method} ${req.url} failed: ${String((err as Error)?.stack ?? err)}`)
       reply(500, (err as Error).message)
     }
   }

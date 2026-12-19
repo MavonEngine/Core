@@ -63,7 +63,7 @@ export default class ParticleEffect extends WithEditorHelper(GameObject) impleme
     this.emitters.forEach(emitter => emitter.burst(count))
   }
 
-  destroy(): void {
+  override destroy(): void {
     this.emitters.forEach(e => e.destroy())
     this.emitters = []
     super.destroy()

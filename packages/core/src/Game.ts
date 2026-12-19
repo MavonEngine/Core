@@ -219,7 +219,7 @@ export default class Game extends BaseGame {
     // The tick and physics run on their own interval, so skipping frames here for `renderer.maxFps` doesn't affect them.
     // The renderer's animation loop, not window.requestAnimationFrame, so frames keep coming during a WebXR session,
     // which only hands them out through the session
-    this.renderer.instance.setAnimationLoop((now: number) => {
+    void this.renderer.instance.setAnimationLoop((now: number) => {
       if (this.renderer.shouldRender(now)) {
         // Measured since the last rendered frame, so the skipped frames' time isn't lost
         this.clock.update(now)
@@ -380,7 +380,7 @@ export default class Game extends BaseGame {
     queueMicrotask(() => this.trigger('documentReady'))
   }
 
-  static instance(): Game {
+  static override instance(): Game {
     return super.instance() as Game
   }
 
@@ -451,7 +451,7 @@ export default class Game extends BaseGame {
     this.renderer.resize()
   }
 
-  update(delta: number) {
+  override update(delta: number) {
     if (this.editor) {
       this.editor.update(delta)
     }

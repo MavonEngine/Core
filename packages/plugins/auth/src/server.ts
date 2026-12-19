@@ -485,7 +485,7 @@ function route(state: AuthState, handle: (req: Request, res: Response) => Promis
           : { error: err.message })
         return
       }
-      state.ctx?.logger?.error(`Auth: ${req.method} ${req.path} failed: ${(err as Error)?.stack ?? err}`)
+      state.ctx?.logger?.error(`Auth: ${req.method} ${req.path} failed: ${String((err as Error)?.stack ?? err)}`)
       res.status(500).json({
         error: say('error.failed'),
         code: 'failed',
@@ -1125,7 +1125,7 @@ export default {
   api(ctx: ServerPluginContext): AuthHooks {
     return auth(ctx.server)
   },
-  async setup(ctx: ServerPluginContext) {
+  setup(ctx: ServerPluginContext) {
     const state = stateOf(ctx.server)
     state.ctx = ctx
     state.options = parseOptions(ctx.options)
@@ -1149,7 +1149,8 @@ export default {
       ctx.logger?.info('Auth: no mail plugin, so emails aren\'t confirmed and forgotten passwords can\'t be reset. Install @mavonengine/mail for both')
     else if (!ctx.appUrl && process.env.NODE_ENV === 'production')
       ctx.logger?.warn(`Auth: set "appUrl" in mavonengine.json (or ${APP_URL_ENV}) so mails can link to the game: until then, no confirmation or password reset mail is sent`)
-    await sweep(state)
+    // Core doesn't wait for setup(): the first sweep runs in the background, and catches what fails itself
+    void sweep(state)
     state.sweeper = setInterval(() => void sweep(state), HOUR_MS)
     state.sweeper.unref?.()
   },

@@ -159,8 +159,8 @@ interface DeliverData {
 /** A queued provider's batch. Made per server, as it hands over to that server's providers */
 function deliverJob(state: AnalyticsState) {
   return class DeliverAnalytics extends Job<DeliverData> {
-    static jobName = DELIVER_JOB
-    queue = 'default'
+    static override jobName = DELIVER_JOB
+    override queue = 'default'
 
     constructor(data: DeliverData) {
       super(data)
@@ -177,7 +177,7 @@ function deliverJob(state: AnalyticsState) {
       await handOver(registered.provider, this.data.events)
     }
 
-    async failed(_error: Error, ctx: JobContext) {
+    override async failed(_error: Error, ctx: JobContext) {
       // The events don't stay in the database beyond the plugin's own retention, unless asked for
       if (!state.options.keepFailed)
         await state.ctx.queue.forget(ctx.id)
@@ -559,7 +559,7 @@ export default {
       response: '204, whatever was kept',
     }), (req, res) => {
       collect(state, req, res).catch((err: unknown) => {
-        ctx.logger?.error(`Analytics: could not take events: ${(err as Error)?.stack ?? err}`)
+        ctx.logger?.error(`Analytics: could not take events: ${String((err as Error)?.stack ?? err)}`)
         if (!res.headersSent)
           res.status(204).end()
       })

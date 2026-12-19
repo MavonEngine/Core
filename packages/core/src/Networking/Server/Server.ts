@@ -1247,7 +1247,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
       result = await provider.plugin.authorize!(authorization, request, ctx)
     }
     catch (err) {
-      this.logger.error(`Auth plugin ${PluginHost.label(provider)} failed in authorize(), turning the client away: ${(err as Error)?.stack ?? err}`)
+      this.logger.error(`Auth plugin ${PluginHost.label(provider)} failed in authorize(), turning the client away: ${String((err as Error)?.stack ?? err)}`)
       return 500
     }
 

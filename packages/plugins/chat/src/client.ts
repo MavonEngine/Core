@@ -144,7 +144,7 @@ function tell<T>(listeners: Set<Listener<T>>, value: T, ctx: ClientPluginContext
       listener(value)
     }
     catch (err) {
-      ctx.logger?.error(`Chat: a listener threw: ${(err as Error)?.stack ?? err}`)
+      ctx.logger?.error(`Chat: a listener threw: ${String((err as Error)?.stack ?? err)}`)
     }
   }
 }

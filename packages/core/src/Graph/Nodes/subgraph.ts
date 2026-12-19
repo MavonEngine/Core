@@ -120,12 +120,12 @@ export function subgraphIssues(graph: GraphData, analysis: GraphAnalysis = analy
     if (node.type === 'material.output')
       issues.push({ node: node.id, message: 'A subgraph gives its values through Graph Output nodes, not a Material Output' })
     if (node.type === GRAPH_INPUT || node.type === GRAPH_OUTPUT) {
-      const key = `${node.type}:${node.values?.name ?? ''}`
+      const key = `${node.type}:${String(node.values?.name ?? '')}`
       names.set(key, (names.get(key) ?? 0) + 1)
       if (names.get(key) === 2) {
         issues.push({ node: node.id, message: `Two ${node.type === GRAPH_INPUT
           ? 'inputs'
-          : 'outputs'} are named "${node.values?.name ?? ''}"` })
+          : 'outputs'} are named "${String(node.values?.name ?? '')}"` })
       }
     }
   }

@@ -757,7 +757,7 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
 
   update(_delta: number): void {}
 
-  destroy(): void {
+  override destroy(): void {
     Game.instance().off('beforeRender', this.onFrame)
     this.releaseWind()
     this.dropChunks()

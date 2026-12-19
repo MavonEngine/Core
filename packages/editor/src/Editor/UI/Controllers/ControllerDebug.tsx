@@ -80,7 +80,7 @@ function ControllerCard({ gamepad }: { gamepad: GamepadState }) {
           #
           {gamepad.index}
         </span>
-        <button className={styles.button} onClick={rumble} title={rumbleFailed ? 'Vibration is not supported by this controller or browser' : 'Test vibration'}>
+        <button className={styles.button} onClick={() => void rumble()} title={rumbleFailed ? 'Vibration is not supported by this controller or browser' : 'Test vibration'}>
           {rumbleFailed ? 'No rumble' : 'Rumble'}
         </button>
       </header>

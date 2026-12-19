@@ -37,14 +37,14 @@ export default class Character extends BasePlayer {
     this.label.showChatBubble(message)
   }
 
-  update(delta: number): void {
+  override update(delta: number): void {
     this.rigidBody!.setTranslation({ x: this.position.x, y: this.position.y, z: this.position.z }, true)
 
     this.graphicalComponent.update(delta)
     this.label.update(delta)
   }
 
-  networkedFieldCallbacks(): Record<string, (value: unknown) => void> {
+  override networkedFieldCallbacks(): Record<string, (value: unknown) => void> {
     return {
       ...super.networkedFieldCallbacks(),
       name: (v) => {
@@ -64,13 +64,13 @@ export default class Character extends BasePlayer {
   /**
    * Applied on the client when server state arrives.
    */
-  updateFromNetwork(data: Record<string, unknown>): void {
+  override updateFromNetwork(data: Record<string, unknown>): void {
     super.updateFromNetwork(data)
 
     syncStateStack(this, data.state as { stateName: string }[], this.stateFactories)
   }
 
-  destroy(): void {
+  override destroy(): void {
     if (!this.isLocalPlayer) {
       const { networkState } = useNetworkState()
       networkState.value.players--

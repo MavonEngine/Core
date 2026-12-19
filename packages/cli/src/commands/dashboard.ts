@@ -191,13 +191,15 @@ export async function runDashboard(options: DashboardOptions, signal?: AbortSign
 
   const { clientUrl } = options
   if (clientUrl && options.openBrowser) {
-    const off = client.onChange(async (state) => {
+    const off = client.onChange((state) => {
       if (state.status !== 'live')
         return
 
       off()
-      if (await servesPage(clientUrl))
-        openBrowser(clientUrl)
+      void servesPage(clientUrl).then((serves) => {
+        if (serves)
+          openBrowser(clientUrl)
+      })
     })
   }
 

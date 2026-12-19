@@ -4,7 +4,7 @@ import RAPIER from '@dimforge/rapier3d-compat'
 import logger from './Logger'
 import Server from './Server'
 
-RAPIER.init().then(() => {
+void RAPIER.init().then(() => {
   const physicsWorld = new RAPIER.World({ x: 0, y: -9.83, z: 0 })
 
   const groundBody = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed())
@@ -24,7 +24,7 @@ RAPIER.init().then(() => {
       root: fileURLToPath(new URL('../..', import.meta.url)),
     },
   })
-  server.start().then(() => {
+  void server.start().then(() => {
     // scenes/main.json, shared with the client. In dev it is reloaded whenever the editor saves it
     server.openScene('main')
   })

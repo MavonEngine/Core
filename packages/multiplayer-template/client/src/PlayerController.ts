@@ -107,7 +107,7 @@ export default class PlayerController extends GameObject {
     NetworkManager.getInstance().dropCommandsAtSequenceId(this.player.lastProcessedSequenceId)
   }
 
-  destroy(): void {
+  override destroy(): void {
     this.orbitControls.dispose()
     this.vrControls?.destroy()
     super.destroy()

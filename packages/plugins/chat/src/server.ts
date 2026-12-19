@@ -356,7 +356,7 @@ function deliver(ctx: Context, message: ChatMessage, { around, to }: { around?: 
       listener(message, { recipients })
     }
     catch (err) {
-      ctx.logger?.error(`Chat: a message listener threw: ${(err as Error)?.stack ?? err}`)
+      ctx.logger?.error(`Chat: a message listener threw: ${String((err as Error)?.stack ?? err)}`)
     }
   }
 }
@@ -412,7 +412,7 @@ function receive(ctx: Context, connection: Channel, id: string, data: unknown) {
     }
     catch (err) {
       // A broken interceptor must not take the chat down, nor let through what it may have meant to stop
-      ctx.logger?.error(`Chat: an interceptor threw, the message was dropped: ${(err as Error)?.stack ?? err}`)
+      ctx.logger?.error(`Chat: an interceptor threw, the message was dropped: ${String((err as Error)?.stack ?? err)}`)
       return
     }
 

@@ -122,17 +122,17 @@ function MountedPanel({ panel }: { panel: EditorPanelDefinition }) {
 
 /** A custom panel that throws shows its error instead of taking the editor down */
 class PanelErrorBoundary extends Component<{ title: string, children: ReactNode }, { error?: Error }> {
-  state: { error?: Error } = {}
+  override state: { error?: Error } = {}
 
   static getDerivedStateFromError(error: Error) {
     return { error }
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo) {
+  override componentDidCatch(error: Error, info: ErrorInfo) {
     window.Game.logger?.error(`Editor panel ${this.props.title} crashed: ${error.message}`, info.componentStack)
   }
 
-  render() {
+  override render() {
     if (this.state.error) {
       return (
         <div className={styles.error}>

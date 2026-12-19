@@ -48,7 +48,7 @@ export class PrimitiveBody extends GameObject {
 
   update(_delta: number): void {}
 
-  destroy(): void {
+  override destroy(): void {
     this.collider.destroy()
     super.destroy()
   }

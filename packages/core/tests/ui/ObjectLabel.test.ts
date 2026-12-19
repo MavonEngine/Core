@@ -60,7 +60,7 @@ describe('objectLabel in VR', () => {
 
   it('shows nothing in VR when xrText gives nothing', () => {
     class Hidden extends UILabel {
-      protected xrText() {
+      protected override xrText() {
         return undefined
       }
     }

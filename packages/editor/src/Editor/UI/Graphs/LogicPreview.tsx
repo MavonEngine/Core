@@ -99,7 +99,7 @@ export default function LogicPreview({ graph, version, broken }: { graph: GraphD
       controls.dispose()
       preview.dispose()
       grid.dispose()
-      renderer.dispose()
+      void renderer.dispose()
       previewRef.current = null
     }
   }, [])

@@ -42,11 +42,11 @@ class LevelUp extends Notification {
     return this.channels
   }
 
-  toGame() {
+  override toGame() {
     return { level: this.level }
   }
 
-  toMail() {
+  override toMail() {
     return { subject: `Level ${this.level}!`, text: `You reached level ${this.level}.` }
   }
 }
@@ -132,8 +132,8 @@ class BaseGuild {
 }
 
 class Guild extends notifiable(BaseGuild) {
-  readonly notifiableType = 'guild'
-  notifiableId() {
+  override readonly notifiableType = 'guild'
+  override notifiableId() {
     return 'guild-7'
   }
 
@@ -246,7 +246,7 @@ describe('notifications plugin', () => {
     await vi.waitFor(() => expect(memory.sent).toHaveLength(1))
 
     class Urgent extends LevelUp {
-      queued = false
+      override queued = false
     }
     const before = memory.sent.length
     await notify(account('acc-1'), new Urgent(4, ['mail']))
@@ -263,7 +263,7 @@ describe('notifications plugin', () => {
         return ['game', 'sms']
       }
 
-      toGame() {
+      override toGame() {
         return {}
       }
     }
@@ -274,7 +274,7 @@ describe('notifications plugin', () => {
         return ['game', 'mail']
       }
 
-      toGame() {
+      override toGame() {
         return {}
       }
     }
@@ -357,7 +357,7 @@ describe('notifications plugin', () => {
     const { connect } = await start()
     const tab = connect('acc-1')
     class Named extends LevelUp {
-      static notificationType = 'level-up'
+      static override notificationType = 'level-up'
     }
     await notify(account('acc-1'), new Named(1, ['game']))
     expect(tab.emit.mock.calls[0]![1]!.type).toBe('level-up')

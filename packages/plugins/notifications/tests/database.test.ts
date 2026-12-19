@@ -42,11 +42,11 @@ class FriendRequest extends Notification {
     return this.channels
   }
 
-  toDatabase() {
+  override toDatabase() {
     return { from: this.from }
   }
 
-  toGame() {
+  override toGame() {
     return { from: this.from }
   }
 }
@@ -169,8 +169,8 @@ describe('database channel', () => {
   it('keeps notifications of other recipients, like a guild, under their own type', async () => {
     const { api } = await start()
     class Guild extends notifiable() {
-      readonly notifiableType = 'guild'
-      notifiableId() {
+      override readonly notifiableType = 'guild'
+      override notifiableId() {
         return 'ada'
       }
     }
@@ -211,7 +211,7 @@ describe('database channel', () => {
     const { connect } = await start()
     const tab = connect('ada')
     class Huge extends FriendRequest {
-      toDatabase() {
+      override toDatabase() {
         return {
           from: 'x'.repeat(MAX_DATA_CHARS),
         }

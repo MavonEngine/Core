@@ -12,7 +12,7 @@ import { memoryDb } from '../Plugins/Database/memoryDb'
 const runs: { data: unknown, ctx: JobContext }[] = []
 
 class Record extends Job<{ n: number }> {
-  static jobName = 'record'
+  static override jobName = 'record'
   handle(ctx: JobContext) {
     runs.push({ data: this.data, ctx })
   }
@@ -23,15 +23,15 @@ const failedCalls: { error: Error, ctx: JobContext }[] = []
 
 /** Throws on its first `failures` tries */
 class Flaky extends Job<string> {
-  static jobName = 'flaky'
-  tries = 3
+  static override jobName = 'flaky'
+  override tries = 3
   handle(ctx: JobContext) {
     if (ctx.attempt <= failures)
       throw new Error(`try ${ctx.attempt} broke`)
     runs.push({ data: this.data, ctx })
   }
 
-  failed(error: Error, ctx: JobContext) {
+  override failed(error: Error, ctx: JobContext) {
     failedCalls.push({ error, ctx })
   }
 }
@@ -199,7 +199,7 @@ describe.each(drivers)('queue on the %s driver', (_name, makeDriver) => {
     let active = 0
     let most = 0
     class Slow extends Job<null> {
-      static jobName = 'slow'
+      static override jobName = 'slow'
       async handle() {
         most = Math.max(most, ++active)
         await new Promise(resolve => setTimeout(resolve, 20))
@@ -278,7 +278,7 @@ describe.each(drivers)('queue on the %s driver', (_name, makeDriver) => {
   it('waits for running jobs when it stops, and takes no more', async () => {
     let finish!: () => void
     class Blocking extends Job<null> {
-      static jobName = 'blocking'
+      static override jobName = 'blocking'
       handle() {
         return new Promise<void>(resolve => (finish = resolve))
       }
@@ -364,7 +364,7 @@ describe('queue', () => {
 
   it('refuses two classes with one name', () => {
     class Other extends Job<null> {
-      static jobName = 'record'
+      static override jobName = 'record'
       handle() {}
     }
 

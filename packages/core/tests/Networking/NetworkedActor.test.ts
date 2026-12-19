@@ -5,7 +5,7 @@ import NetworkedEntityState from '../../src/Networking/NetworkedEntityState'
 
 class TestActor extends NetworkedActor {
   $typeName = 'testActor'
-  updateFromNetwork = (_data: object) => {}
+  override updateFromNetwork = (_data: object) => {}
   update(_delta: number): void {}
 }
 

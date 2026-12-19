@@ -669,7 +669,7 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
       this.syncColliders(this.colliderVersion < 0)
   }
 
-  destroy(): void {
+  override destroy(): void {
     this.offAssets?.()
     this.renders.forEach(render => this.disposeRender(render))
     this.renders.clear()

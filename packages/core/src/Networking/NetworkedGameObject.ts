@@ -51,12 +51,12 @@ export function NetworkedGameObjectMixin<TBase extends AbstractCtor<GameObject>>
 }
 
 export default abstract class NetworkedGameObject extends NetworkedGameObjectMixin(GameObject) {
-  abstract $typeName: string
+  abstract override $typeName: string
 
   /**
    * We need this so we can use instanceof on these instances
    */
-  static [Symbol.hasInstance](instance: unknown) {
+  static override [Symbol.hasInstance](instance: unknown) {
     if (!instance || typeof instance !== 'object')
       return false
 

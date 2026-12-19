@@ -13,11 +13,11 @@ Game.usePlugins(plugins)
 
 if (import.meta.env.DEV) {
   Game.devModeHook = () => {
-    import('@mavonengine/editor').then(({ default: Editor }) => Editor.registerListener())
+    void import('@mavonengine/editor').then(({ default: Editor }) => Editor.registerListener())
   }
 }
 
-RAPIER.init().then(() => {
+void RAPIER.init().then(() => {
   const physicsWorld = new RAPIER.World({ x: 0, y: -9.83, z: 0 })
 
   const groundBody = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed())
@@ -36,7 +36,7 @@ RAPIER.init().then(() => {
 
   // Play in a VR headset: an "Enter VR" button shows on devices that can (e.g. a Quest's browser), the left
   // stick walks and the right stick turns the view. The headset sets the frame rate there, not maxFps
-  XR.isSupported().then((supported) => {
+  void XR.isSupported().then((supported) => {
     if (supported) {
       // No mirror in the browser window: it costs the headset half its frames. The window shows its last frame,
       // blurred, saying the game plays in VR

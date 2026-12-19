@@ -10,7 +10,7 @@ class TestLivingActor extends NetworkedLivingActor {
   takeDamage(_amount: number): void {}
   heal(_amount: number): void {}
 
-  serialize() {
+  override serialize() {
     return {
       ...super.serialize(),
       name: this.name,

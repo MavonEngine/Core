@@ -246,7 +246,7 @@ export default abstract class PooledEmitter extends Emitter {
   }
 
   /** `count` times its `burstScale`, at least one for any count */
-  burst(count: number): void {
+  override burst(count: number): void {
     if (count <= 0)
       return
     const scaled = Math.max(1, Math.round(count * this.options.burstScale))
@@ -256,7 +256,7 @@ export default abstract class PooledEmitter extends Emitter {
     }
   }
 
-  update(delta: number): void {
+  override update(delta: number): void {
     const { rate, repeat, gravity, drag, friction, stick, size, sizeVariation, opacity, fadeIn, fadeOut } = this.options
     // Sticking particles hit things as bouncing ones do, and stay
     const bounce = this.options.bounce ?? (stick

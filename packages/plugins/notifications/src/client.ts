@@ -80,7 +80,7 @@ function setUnread(state: ClientState, unread: unknown) {
       listener(unread)
     }
     catch (err) {
-      state.logger?.error(`Notifications: an unread listener failed: ${(err as Error)?.stack ?? err}`)
+      state.logger?.error(`Notifications: an unread listener failed: ${String((err as Error)?.stack ?? err)}`)
     }
   }
 }
@@ -193,7 +193,7 @@ const plugin: ClientPlugin = {
           listener(data)
         }
         catch (err) {
-          ctx.logger?.error(`Notifications: a listener failed on ${data.type}: ${(err as Error)?.stack ?? err}`)
+          ctx.logger?.error(`Notifications: a listener failed on ${data.type}: ${String((err as Error)?.stack ?? err)}`)
         }
       }
     })

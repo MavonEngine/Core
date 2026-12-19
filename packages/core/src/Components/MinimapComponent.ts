@@ -81,7 +81,7 @@ export default class MinimapComponent implements GameObjectInterface {
   }
 
   destroy() {
-    this.renderer.dispose()
+    void this.renderer.dispose()
     Game.instance().scene.remove(this.northIcon!)
     this.northIcon?.geometry.dispose()
   }

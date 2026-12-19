@@ -193,14 +193,14 @@ function fire(state: FriendsState, type: FriendEvent, account: string, friend: {
       listener({ type, account, friend })
     }
     catch (err) {
-      state.ctx.logger?.error(`Friends: a listener failed on ${type}: ${(err as Error)?.stack ?? err}`)
+      state.ctx.logger?.error(`Friends: a listener failed on ${type}: ${String((err as Error)?.stack ?? err)}`)
     }
   }
   try {
     triggerGraphEvent(graphEvent(type), { player: account, friend: friend.id, name: friend.name })
   }
   catch (err) {
-    state.ctx.logger?.error(`Friends: a logic graph failed on ${type}: ${(err as Error)?.stack ?? err}`)
+    state.ctx.logger?.error(`Friends: a logic graph failed on ${type}: ${String((err as Error)?.stack ?? err)}`)
   }
 }
 

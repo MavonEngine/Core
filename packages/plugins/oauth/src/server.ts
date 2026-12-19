@@ -209,7 +209,7 @@ function route(state: OAuthState, handle: (req: Request, res: Response) => Promi
         res.status(err.status).json({ error: err.message })
         return
       }
-      state.ctx?.logger?.error(`OAuth: ${req.method} ${req.path} failed: ${(err as Error)?.stack ?? err}`)
+      state.ctx?.logger?.error(`OAuth: ${req.method} ${req.path} failed: ${String((err as Error)?.stack ?? err)}`)
       res.status(500).json({ error: 'Something went wrong' })
     })
   }
@@ -492,7 +492,7 @@ export function mountOAuthApi(app: Express, state: OAuthState) {
         fail(flow.returnTo, 'unavailable')
       }
       else {
-        log()?.error(`OAuth: logging in with ${provider.name} failed: ${(err as Error)?.stack ?? err}`)
+        log()?.error(`OAuth: logging in with ${provider.name} failed: ${String((err as Error)?.stack ?? err)}`)
         fail(flow.returnTo, 'failed')
       }
     })

@@ -168,7 +168,7 @@ export default class NetworkManager extends EventEmitter {
     })
     this._socket.on(ServerCommand.SV_SYNC, data => this.trigger('sync', data as unknown as SyncSnapshot))
 
-    this._socket.onConnect((error) => {
+    void this._socket.onConnect((error) => {
       if (error) {
         const failed = error as ConnectError
         this._connectError = failed

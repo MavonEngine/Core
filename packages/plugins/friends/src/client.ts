@@ -118,7 +118,7 @@ function tell<T>(state: ClientState, listeners: Set<(value: T) => void>, value: 
       listener(value)
     }
     catch (err) {
-      state.logger?.error(`Friends: a listener failed: ${(err as Error)?.stack ?? err}`)
+      state.logger?.error(`Friends: a listener failed: ${String((err as Error)?.stack ?? err)}`)
     }
   }
 }
