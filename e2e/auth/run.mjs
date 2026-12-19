@@ -288,6 +288,34 @@ async function main() {
       const res = await fetch('/api/auth/oauth/complete', { method: 'POST' })
       return { status: res.status, session: await res.json() }
     })
+    /**
+     * Send the page to the provider and wait until it is back and logged in. The plugin's client finishes the login
+     * itself as soon as the game starts: it fetches the session, which the server hands out once, keeps it and takes
+     * the login out of the address. So the session is read from where the plugin keeps it, and the address the
+     * browser came back to from the navigations, rather than racing the plugin for either
+     */
+    const loginThrough = async (page, url) => {
+      const visited = []
+      const onNavigated = (frame) => {
+        if (frame === page.mainFrame())
+          visited.push(frame.url())
+      }
+      page.on('framenavigated', onNavigated)
+      try {
+        await page.goto(url)
+        await waitFor(page, key => localStorage.getItem(key) !== null, STORAGE_KEY)
+      }
+      finally {
+        page.off('framenavigated', onNavigated)
+      }
+      return {
+        back: visited.find((address) => {
+          const query = new URL(address).searchParams
+          return query.has('oauth') || query.has('oauth_error')
+        }),
+        session: await page.evaluate(key => JSON.parse(localStorage.getItem(key)), STORAGE_KEY),
+      }
+    }
 
     const social = await (await browser.newContext({ viewport: { width: 1000, height: 700 } })).newPage()
     social.on('pageerror', error => pageErrors.push(`social: ${error.message}`))
@@ -304,12 +332,11 @@ async function main() {
     check((await completeLogin(thief)).status === 404, 'and gets no session')
     check(provider.tokenRequests.length === 0, 'the provider isn\'t even asked')
 
-    await social.goto(begun.url)
-    await social.waitForURL(url => url.searchParams.has('oauth') || url.searchParams.has('oauth_error'), { timeout: 30000 })
-    check(social.url() === `${base}/?from=e2e&oauth=fake`, 'the browser comes back from the provider to the page it left, logged in')
+    const done = await loginThrough(social, begun.url)
+    check(done.back === `${base}/?from=e2e&oauth=fake`, 'the browser comes back from the provider to the page it left, logged in')
     check(provider.tokenRequests[0]?.client_secret === OAUTH_SECRET && typeof provider.tokenRequests[0]?.code_verifier === 'string', 'the server sent the provider its secret and the PKCE verifier')
-    const done = await completeLogin(social)
-    check(done.status === 200 && typeof done.session.token === 'string', 'the page fetches its session')
+    check(typeof done.session.token === 'string', 'the plugin in the page fetches its session and keeps it')
+    check(new URL(social.url()).search === '?from=e2e', 'and takes the login out of the address')
     check(done.session.account.id === before.account.id && !done.session.account.guest, 'the guest kept its account, which is a full one now')
     check(done.session.account.name === 'Ada Lovelace' && done.session.account.emailVerified === true, 'with the name and the confirmed email the provider gave')
     check((await completeLogin(social)).status === 404, 'the session is handed out once')
@@ -325,9 +352,8 @@ async function main() {
     // Another browser, same user at the provider: the same account
     const returning = await (await browser.newContext({ viewport: { width: 1000, height: 700 } })).newPage()
     await returning.goto(base)
-    await returning.goto((await startLogin(returning)).url)
-    await returning.waitForURL(url => url.searchParams.has('oauth') || url.searchParams.has('oauth_error'), { timeout: 30000 })
-    check((await completeLogin(returning)).session.account?.id === before.account.id, 'logging in again from another browser gets the same account')
+    const second = await loginThrough(returning, (await startLogin(returning)).url)
+    check(second.session.account?.id === before.account.id, 'logging in again from another browser gets the same account')
     check(pageErrors.length === 0, `no errors in the pages${pageErrors.length ? `: ${pageErrors.join('; ')}` : ''}`)
 
     log('\nauth e2e passed')
