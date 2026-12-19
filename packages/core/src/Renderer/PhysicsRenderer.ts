@@ -18,6 +18,7 @@ export class RapierDebugRenderer {
   mesh
   world
   enabled
+  private readonly scene: Scene
 
   stats = {
     bodies: 0,
@@ -26,6 +27,7 @@ export class RapierDebugRenderer {
   }
 
   constructor(scene: Scene, world: RAPIER.World, enabled = false) {
+    this.scene = scene
     this.world = world
     this.mesh = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xFFFFFF, vertexColors: true }))
     this.mesh.frustumCulled = false
@@ -62,6 +64,9 @@ export class RapierDebugRenderer {
       this.mesh.geometry.setAttribute('position', new BufferAttribute(join(vertices, hits.vertices), 3))
       this.mesh.geometry.setAttribute('color', new BufferAttribute(join(colors, hits.colors), 4))
       this.mesh.visible = true
+      // Back in the scene if it was cleared since (the editor clears it as it boots without a game running)
+      if (this.mesh.parent !== this.scene)
+        this.scene.add(this.mesh)
 
       this.stats.bodies = 0
       this.stats.active = 0
