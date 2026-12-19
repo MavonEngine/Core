@@ -43,7 +43,7 @@ describe('resolveChatOptions', () => {
   })
 
   it('has no admin token of its own: the server\'s guards its admin API', () => {
-    expect(resolveChatOptions({ adminToken: 'ignored' } as any)).not.toHaveProperty('adminToken')
+    expect(resolveChatOptions({ adminToken: 'ignored' } as never)).not.toHaveProperty('adminToken')
   })
 
   it('falls back to the default for nonsense', () => {
@@ -51,7 +51,7 @@ describe('resolveChatOptions', () => {
       maxLength: -5,
       rateLimit: { messages: 0, perSeconds: Number.NaN },
       history: -1,
-      range: 'far' as any,
+      range: 'far' as never,
       path: '/',
     })
 

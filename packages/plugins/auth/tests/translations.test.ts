@@ -14,6 +14,16 @@ import { english, ERRORS, MESSAGES } from '../src/messages'
 import plugin from '../src/server'
 import { memoryDb } from './memoryDb'
 
+/** What the auth API answers: the fields these tests read */
+interface AuthAnswer {
+  token: string
+  account: { id: string, name: string, email: string | null, emailVerified: boolean, guest?: boolean }
+  accounts: { id: string, [key: string]: unknown }[]
+  total: number
+  error: string
+  expiresAt: string
+}
+
 const PKG = '@mavonengine/auth'
 const LINK_RE = /https?:\/\/\S+token=([\w%-]+)/
 const closers: (() => Promise<void>)[] = []
@@ -109,15 +119,16 @@ async function started(options: Record<string, unknown> = {}) {
     }
     const res = await fetch(`${origin}${path}`, { method, headers, body: payload })
     const text = await res.text()
-    let json: any
+    let json: AuthAnswer | undefined
     try {
-      json = JSON.parse(text)
+      json = JSON.parse(text) as AuthAnswer
     }
     catch {}
     return {
       status: res.status,
       headers: res.headers,
-      json,
+      // What the test expects the route to answer
+      json: json as AuthAnswer,
       text,
     }
   }

@@ -1,5 +1,5 @@
-import type { PluginMigration } from '@mavonengine/core/Plugins/types'
-import type { Kysely } from 'kysely'
+import type { PluginDatabase, PluginMigration, PluginTable } from '@mavonengine/core/Plugins/types'
+import type { SelectQueryBuilder, WhereInterface } from 'kysely'
 import type { AccountInfo } from './protocol'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { sql } from 'kysely'
@@ -134,12 +134,54 @@ export const migrations: Record<string, PluginMigration> = {
   },
 }
 
+/** The tables' rows, as the migrations make them */
+interface AccountRecord {
+  id: string
+  name: string
+  /** 1 for a guest. Some drivers give a boolean */
+  guest: number | boolean
+  created_at: string
+  disabled_at: string | null
+  email: string | null
+  email_key: string | null
+  email_verified_at: string | null
+  last_login_at: string | null
+}
+
+interface IdentityRecord {
+  provider: string
+  external_id: string
+  account_id: string
+  secret: string | null
+  created_at: string
+}
+
+interface SessionRecord {
+  token_hash: string
+  account_id: string
+  created_at: string
+  expires_at: string
+  last_seen_at: string
+}
+
+interface TokenRecord {
+  token_hash: string
+  purpose: TokenPurpose
+  account_id: string
+  email: string
+  created_at: string
+  expires_at: string
+}
+
+/** The database with `Row` rows in its tables, as core's `pluginTable()` has it (not imported: older cores lack it) */
+const rowsOf = <Row>(db: PluginDatabase) => db as unknown as PluginTable<Row>
+
 /** sha256 of a session token: what is stored and looked up, so a leaked database holds no usable tokens */
 export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex')
 }
 
-function toAccount(row: Record<string, any>): Account {
+function toAccount(row: Omit<AccountRecord, 'email_key'>): Account {
   return {
     id: row.id,
     name: row.name,
@@ -158,7 +200,7 @@ export function emailKey(email: string): string {
 }
 
 export default class AuthStore {
-  constructor(readonly db: Kysely<any>, private readonly table: TableNames, private readonly now: () => Date = () => new Date()) {}
+  constructor(readonly db: PluginDatabase, private readonly table: TableNames, private readonly now: () => Date = () => new Date()) {}
 
   /** Run `work` in a transaction where the database has them, with a store on it */
   transaction<T>(work: (store: AuthStore) => Promise<T>): Promise<T> {
@@ -182,22 +224,22 @@ export default class AuthStore {
       created_at: now,
       disabled_at: null,
     }
-    await this.db.insertInto(this.table('accounts')).values(account).execute()
+    await rowsOf<AccountRecord>(this.db).insertInto(this.table('accounts')).values(account).execute()
     return toAccount(account)
   }
 
   async account(id: string): Promise<Account | undefined> {
-    const row = await this.db.selectFrom(this.table('accounts')).selectAll().where('id', '=', id).executeTakeFirst()
+    const row = await rowsOf<AccountRecord>(this.db).selectFrom(this.table('accounts')).selectAll().where('id', '=', id).executeTakeFirst()
     return row && toAccount(row)
   }
 
   async rename(id: string, name: string): Promise<void> {
-    await this.db.updateTable(this.table('accounts')).set({ name }).where('id', '=', id).execute()
+    await rowsOf<AccountRecord>(this.db).updateTable(this.table('accounts')).set({ name }).where('id', '=', id).execute()
   }
 
   /** Whether another account than `exceptId` has this email, in any case */
   async emailTaken(email: string, exceptId?: string): Promise<boolean> {
-    let query = this.db.selectFrom(this.table('accounts')).select('id').where('email_key', '=', emailKey(email))
+    let query = rowsOf<AccountRecord>(this.db).selectFrom(this.table('accounts')).select('id').where('email_key', '=', emailKey(email))
     if (exceptId)
       query = query.where('id', '!=', exceptId)
     return !!await query.executeTakeFirst()
@@ -205,7 +247,7 @@ export default class AuthStore {
 
   /** Give the account an email, or take it away with null. A new one isn't verified */
   async setEmail(id: string, email: string | null, { verified = false } = {}): Promise<void> {
-    await this.db.updateTable(this.table('accounts')).set({
+    await rowsOf<AccountRecord>(this.db).updateTable(this.table('accounts')).set({
       email: email?.trim() ?? null,
       email_key: email
         ? emailKey(email)
@@ -218,19 +260,15 @@ export default class AuthStore {
 
   /** The account with this email, in any case */
   async accountByEmail(email: string): Promise<Account | undefined> {
-    const row = await this.db.selectFrom(this.table('accounts')).selectAll().where('email_key', '=', emailKey(email)).executeTakeFirst()
+    const row = await rowsOf<AccountRecord>(this.db).selectFrom(this.table('accounts')).selectAll().where('email_key', '=', emailKey(email)).executeTakeFirst()
     return row && toAccount(row)
   }
 
   /** Mark the account's email confirmed, when it still is `email`. Returns whether it is */
   async markEmailVerified(id: string, email: string): Promise<boolean> {
-    const result = await this.db.updateTable(this.table('accounts'))
-      .set({
-        email_verified_at: this.now().toISOString(),
-      })
-      .where('id', '=', id)
-      .where('email_key', '=', emailKey(email))
-      .executeTakeFirst()
+    const result = await rowsOf<AccountRecord>(this.db).updateTable(this.table('accounts')).set({
+      email_verified_at: this.now().toISOString(),
+    }).where('id', '=', id).where('email_key', '=', emailKey(email)).executeTakeFirst()
     return Number(result.numUpdatedRows) > 0
   }
 
@@ -242,7 +280,7 @@ export default class AuthStore {
     const token = randomBytes(32).toString('base64url')
     const now = this.now()
     await this.deleteTokensOf(accountId, purpose)
-    await this.db.insertInto(this.table('tokens')).values({
+    await rowsOf<TokenRecord>(this.db).insertInto(this.table('tokens')).values({
       token_hash: hashToken(token),
       purpose,
       account_id: accountId,
@@ -255,16 +293,12 @@ export default class AuthStore {
 
   /** What a token is, while it works: right purpose, not run out. Doesn't use it up */
   async token(token: string, purpose: TokenPurpose): Promise<TokenRow | undefined> {
-    const row = await this.db.selectFrom(this.table('tokens'))
-      .select([
-        'purpose',
-        'account_id',
-        'email',
-        'expires_at',
-      ])
-      .where('token_hash', '=', hashToken(token))
-      .where('purpose', '=', purpose)
-      .executeTakeFirst()
+    const row = await rowsOf<TokenRecord>(this.db).selectFrom(this.table('tokens')).select([
+      'purpose',
+      'account_id',
+      'email',
+      'expires_at',
+    ]).where('token_hash', '=', hashToken(token)).where('purpose', '=', purpose).executeTakeFirst()
     if (!row || row.expires_at <= this.now().toISOString())
       return undefined
     return {
@@ -282,7 +316,7 @@ export default class AuthStore {
     const found = await this.token(token, purpose)
     if (!found)
       return undefined
-    const result = await this.db.deleteFrom(this.table('tokens')).where('token_hash', '=', hashToken(token)).executeTakeFirst()
+    const result = await rowsOf<TokenRecord>(this.db).deleteFrom(this.table('tokens')).where('token_hash', '=', hashToken(token)).executeTakeFirst()
     return Number(result.numDeletedRows) === 1
       ? found
       : undefined
@@ -290,7 +324,7 @@ export default class AuthStore {
 
   /** Make the account's links stop working, those for `purpose` or all */
   async deleteTokensOf(accountId: string, purpose?: TokenPurpose): Promise<void> {
-    let query = this.db.deleteFrom(this.table('tokens')).where('account_id', '=', accountId)
+    let query = rowsOf<TokenRecord>(this.db).deleteFrom(this.table('tokens')).where('account_id', '=', accountId)
     if (purpose)
       query = query.where('purpose', '=', purpose)
     await query.execute()
@@ -298,39 +332,32 @@ export default class AuthStore {
 
   /** Forget links that ran out. Returns how many */
   async deleteExpiredTokens(): Promise<number> {
-    const result = await this.db.deleteFrom(this.table('tokens')).where('expires_at', '<=', this.now().toISOString()).executeTakeFirst()
+    const result = await rowsOf<TokenRecord>(this.db).deleteFrom(this.table('tokens')).where('expires_at', '<=', this.now().toISOString()).executeTakeFirst()
     return Number(result.numDeletedRows)
   }
 
   /** A guest account becomes a full one, under a name of its own: same id, so what the game kept for it stays */
   async upgradeGuest(id: string, name: string): Promise<void> {
-    await this.db.updateTable(this.table('accounts')).set({ name, guest: 0 }).where('id', '=', id).execute()
+    await rowsOf<AccountRecord>(this.db).updateTable(this.table('accounts')).set({ name, guest: 0 }).where('id', '=', id).execute()
   }
 
   /** Disable or enable it again. Returns whether there is such an account */
   async setDisabled(id: string, disabled: boolean): Promise<boolean> {
-    const result = await this.db.updateTable(this.table('accounts'))
-      .set({
-        disabled_at: disabled
-          ? this.now().toISOString()
-          : null,
-      })
-      .where('id', '=', id)
-      .executeTakeFirst()
+    const result = await rowsOf<AccountRecord>(this.db).updateTable(this.table('accounts')).set({
+      disabled_at: disabled
+        ? this.now().toISOString()
+        : null,
+    }).where('id', '=', id).executeTakeFirst()
     return Number(result.numUpdatedRows) > 0
   }
 
   async identity(provider: string, externalId: string): Promise<IdentityRow | undefined> {
-    const row = await this.db.selectFrom(this.table('identities'))
-      .select([
-        'provider',
-        'external_id',
-        'account_id',
-        'secret',
-      ])
-      .where('provider', '=', provider)
-      .where('external_id', '=', externalId)
-      .executeTakeFirst()
+    const row = await rowsOf<IdentityRecord>(this.db).selectFrom(this.table('identities')).select([
+      'provider',
+      'external_id',
+      'account_id',
+      'secret',
+    ]).where('provider', '=', provider).where('external_id', '=', externalId).executeTakeFirst()
     return row && {
       provider: row.provider,
       externalId: row.external_id,
@@ -341,16 +368,12 @@ export default class AuthStore {
 
   /** The provider's identity of an account, e.g. its username for `password` */
   async identityOf(accountId: string, provider: string): Promise<IdentityRow | undefined> {
-    const row = await this.db.selectFrom(this.table('identities'))
-      .select([
-        'provider',
-        'external_id',
-        'account_id',
-        'secret',
-      ])
-      .where('account_id', '=', accountId)
-      .where('provider', '=', provider)
-      .executeTakeFirst()
+    const row = await rowsOf<IdentityRecord>(this.db).selectFrom(this.table('identities')).select([
+      'provider',
+      'external_id',
+      'account_id',
+      'secret',
+    ]).where('account_id', '=', accountId).where('provider', '=', provider).executeTakeFirst()
     return row && {
       provider: row.provider,
       externalId: row.external_id,
@@ -360,7 +383,7 @@ export default class AuthStore {
   }
 
   async addIdentity(identity: IdentityRow): Promise<void> {
-    await this.db.insertInto(this.table('identities')).values({
+    await rowsOf<IdentityRecord>(this.db).insertInto(this.table('identities')).values({
       provider: identity.provider,
       external_id: identity.externalId,
       account_id: identity.accountId,
@@ -370,7 +393,7 @@ export default class AuthStore {
   }
 
   async setSecret(provider: string, externalId: string, secret: string): Promise<void> {
-    await this.db.updateTable(this.table('identities')).set({ secret }).where('provider', '=', provider).where('external_id', '=', externalId).execute()
+    await rowsOf<IdentityRecord>(this.db).updateTable(this.table('identities')).set({ secret }).where('provider', '=', provider).where('external_id', '=', externalId).execute()
   }
 
   /** Log the account in: a new random token, of which only the hash is kept */
@@ -378,14 +401,14 @@ export default class AuthStore {
     const token = randomBytes(32).toString('base64url')
     const now = this.now()
     const expiresAt = new Date(now.getTime() + lifetimeMs).toISOString()
-    await this.db.insertInto(this.table('sessions')).values({
+    await rowsOf<SessionRecord>(this.db).insertInto(this.table('sessions')).values({
       token_hash: hashToken(token),
       account_id: accountId,
       created_at: now.toISOString(),
       expires_at: expiresAt,
       last_seen_at: now.toISOString(),
     }).execute()
-    await this.db.updateTable(this.table('accounts')).set({
+    await rowsOf<AccountRecord>(this.db).updateTable(this.table('accounts')).set({
       last_login_at: now.toISOString(),
     }).where('id', '=', accountId).execute()
     return { token, expiresAt }
@@ -399,21 +422,17 @@ export default class AuthStore {
   async useSession(token: string, lifetime: number | ((account: Account) => number)): Promise<Account | undefined> {
     const hash = hashToken(token)
     const now = this.now()
-    const row = await this.db.selectFrom(`${this.table('sessions')} as s`)
-      .innerJoin(`${this.table('accounts')} as a`, 'a.id', 's.account_id')
-      .select([
-        'a.id',
-        'a.name',
-        'a.guest',
-        'a.email',
-        'a.email_verified_at',
-        'a.last_login_at',
-        'a.created_at',
-        'a.disabled_at',
-        's.expires_at',
-      ])
-      .where('s.token_hash', '=', hash)
-      .executeTakeFirst()
+    const row = await rowsOf<AccountRecord & SessionRecord>(this.db).selectFrom(`${this.table('sessions')} as s`).innerJoin(`${this.table('accounts')} as a`, 'a.id', 's.account_id').select([
+      'a.id',
+      'a.name',
+      'a.guest',
+      'a.email',
+      'a.email_verified_at',
+      'a.last_login_at',
+      'a.created_at',
+      'a.disabled_at',
+      's.expires_at',
+    ]).where('s.token_hash', '=', hash).executeTakeFirst()
     if (!row)
       return undefined
 
@@ -426,25 +445,22 @@ export default class AuthStore {
     const lifetimeMs = typeof lifetime === 'number'
       ? lifetime
       : lifetime(account)
-    await this.db.updateTable(this.table('sessions'))
-      .set({
-        last_seen_at: now.toISOString(),
-        expires_at: new Date(now.getTime() + lifetimeMs).toISOString(),
-      })
-      .where('token_hash', '=', hash)
-      .execute()
+    await rowsOf<SessionRecord>(this.db).updateTable(this.table('sessions')).set({
+      last_seen_at: now.toISOString(),
+      expires_at: new Date(now.getTime() + lifetimeMs).toISOString(),
+    }).where('token_hash', '=', hash).execute()
     return account
   }
 
   /** Returns whether there was such a session */
   async deleteSession(token: string): Promise<boolean> {
-    const result = await this.db.deleteFrom(this.table('sessions')).where('token_hash', '=', hashToken(token)).executeTakeFirst()
+    const result = await rowsOf<SessionRecord>(this.db).deleteFrom(this.table('sessions')).where('token_hash', '=', hashToken(token)).executeTakeFirst()
     return Number(result.numDeletedRows) > 0
   }
 
   /** Log the account out everywhere, but for the session of `exceptToken`. Returns how many sessions ended */
   async deleteSessionsOf(accountId: string, exceptToken?: string): Promise<number> {
-    let query = this.db.deleteFrom(this.table('sessions')).where('account_id', '=', accountId)
+    let query = rowsOf<SessionRecord>(this.db).deleteFrom(this.table('sessions')).where('account_id', '=', accountId)
     if (exceptToken)
       query = query.where('token_hash', '!=', hashToken(exceptToken))
     const result = await query.executeTakeFirst()
@@ -453,7 +469,7 @@ export default class AuthStore {
 
   /** Forget sessions that ran out. Returns how many */
   async deleteExpiredSessions(): Promise<number> {
-    const result = await this.db.deleteFrom(this.table('sessions')).where('expires_at', '<=', this.now().toISOString()).executeTakeFirst()
+    const result = await rowsOf<SessionRecord>(this.db).deleteFrom(this.table('sessions')).where('expires_at', '<=', this.now().toISOString()).executeTakeFirst()
     return Number(result.numDeletedRows)
   }
 
@@ -462,17 +478,17 @@ export default class AuthStore {
    * reach them again. Returns how many
    */
   async deleteAbandonedGuests(): Promise<number> {
-    const live = this.db.selectFrom(this.table('sessions')).select('account_id').where('expires_at', '>', this.now().toISOString())
-    const ids = (await this.db.selectFrom(this.table('accounts')).select('id').where('guest', '=', 1).where('id', 'not in', live).execute())
-      .map(row => row.id as string)
+    const live = rowsOf<SessionRecord>(this.db).selectFrom(this.table('sessions')).select('account_id').where('expires_at', '>', this.now().toISOString())
+    const ids = (await rowsOf<AccountRecord>(this.db).selectFrom(this.table('accounts')).select('id').where('guest', '=', 1).where('id', 'not in', live).execute())
+      .map(row => row.id)
 
     // In chunks, below the bound parameters a statement may have
     for (let i = 0; i < ids.length; i += 500) {
       const chunk = ids.slice(i, i + 500)
-      await this.db.deleteFrom(this.table('sessions')).where('account_id', 'in', chunk).execute()
-      await this.db.deleteFrom(this.table('tokens')).where('account_id', 'in', chunk).execute()
-      await this.db.deleteFrom(this.table('identities')).where('account_id', 'in', chunk).execute()
-      await this.db.deleteFrom(this.table('accounts')).where('id', 'in', chunk).execute()
+      await rowsOf<SessionRecord>(this.db).deleteFrom(this.table('sessions')).where('account_id', 'in', chunk).execute()
+      await rowsOf<TokenRecord>(this.db).deleteFrom(this.table('tokens')).where('account_id', 'in', chunk).execute()
+      await rowsOf<IdentityRecord>(this.db).deleteFrom(this.table('identities')).where('account_id', 'in', chunk).execute()
+      await rowsOf<AccountRecord>(this.db).deleteFrom(this.table('accounts')).where('id', 'in', chunk).execute()
     }
     return ids.length
   }
@@ -481,28 +497,29 @@ export default class AuthStore {
   async listAccounts(limit: number, offset: number, query: AccountQuery = {}): Promise<{ accounts: AccountListing[], total: number }> {
     const accounts = this.table('accounts')
     const search = query.search?.trim()
-    const where = (qb: any) => {
+    // where() gives the same kind of query back
+    const where = <Q extends WhereInterface<Record<string, AccountRecord>, string>>(qb: Q): Q => {
       let q = qb
       if (query.filter === 'guests')
-        q = q.where('guest', '=', 1)
+        q = q.where('guest', '=', 1) as Q
       else if (query.filter === 'disabled')
-        q = q.where('disabled_at', 'is not', null)
+        q = q.where('disabled_at', 'is not', null) as Q
       if (search) {
         const pattern = `%${search.toLowerCase().replace(LIKE_SPECIAL_RE, c => `!${c}`)}%`
-        const usernames = this.db.selectFrom(this.table('identities')).select('account_id').where('provider', '=', 'password').where(sql<boolean>`external_id like ${pattern} escape '!'`)
-        q = q.where((eb: any) => eb.or([
+        const usernames = rowsOf<IdentityRecord>(this.db).selectFrom(this.table('identities')).select('account_id').where('provider', '=', 'password').where(sql<boolean>`external_id like ${pattern} escape '!'`)
+        q = q.where(eb => eb.or([
           eb('id', '=', search),
           sql<boolean>`lower(name) like ${pattern} escape '!'`,
           sql<boolean>`email_key like ${pattern} escape '!'`,
           eb('id', 'in', usernames),
-        ]))
+        ])) as Q
       }
       return q
     }
 
-    const rows = await where(this.db.selectFrom(accounts).selectAll()).orderBy('created_at', 'desc').orderBy('id').limit(limit).offset(offset).execute() as Record<string, any>[]
-    const total = await where(this.db.selectFrom(accounts).select((eb: any) => eb.fn.countAll().as('count'))).executeTakeFirstOrThrow() as { count: unknown }
-    const ids = rows.map(row => row.id as string)
+    const rows = await where(rowsOf<AccountRecord>(this.db).selectFrom(accounts).selectAll()).orderBy('created_at', 'desc').orderBy('id').limit(limit).offset(offset).execute()
+    const total = await where(rowsOf<AccountRecord>(this.db).selectFrom(accounts).select(eb => eb.fn.countAll().as('count'))).executeTakeFirstOrThrow()
+    const ids = rows.map(row => row.id)
     if (ids.length === 0) {
       return {
         accounts: [],
@@ -510,16 +527,11 @@ export default class AuthStore {
       }
     }
 
-    const identities = await this.db.selectFrom(this.table('identities')).select(['account_id', 'provider', 'external_id']).where('account_id', 'in', ids).execute()
-    const sessions = await this.db.selectFrom(this.table('sessions'))
-      .select([
-        'account_id',
-        eb => eb.fn.countAll().as('count'),
-      ])
-      .where('account_id', 'in', ids)
-      .where('expires_at', '>', this.now().toISOString())
-      .groupBy('account_id')
-      .execute()
+    const identities = await rowsOf<IdentityRecord>(this.db).selectFrom(this.table('identities')).select(['account_id', 'provider', 'external_id']).where('account_id', 'in', ids).execute()
+    const sessions = await rowsOf<SessionRecord>(this.db).selectFrom(this.table('sessions')).select([
+      'account_id',
+      eb => eb.fn.countAll().as('count'),
+    ]).where('account_id', 'in', ids).where('expires_at', '>', this.now().toISOString()).groupBy('account_id').execute()
 
     return {
       total: Number(total.count),
@@ -527,8 +539,8 @@ export default class AuthStore {
         const own = identities.filter(identity => identity.account_id === row.id)
         return {
           ...toAccount(row),
-          providers: own.map(identity => identity.provider as string).sort(),
-          username: (own.find(identity => identity.provider === 'password')?.external_id as string | undefined) ?? null,
+          providers: own.map(identity => identity.provider).sort(),
+          username: own.find(identity => identity.provider === 'password')?.external_id ?? null,
           sessions: Number(sessions.find(session => session.account_id === row.id)?.count ?? 0),
         }
       }),
@@ -537,13 +549,13 @@ export default class AuthStore {
 
   /** How many accounts, guests, disabled accounts and live sessions there are */
   async stats(): Promise<AccountStats> {
-    const count = async (query: any) => Number((await query.select((eb: any) => eb.fn.countAll().as('count')).executeTakeFirstOrThrow()).count)
-    const accounts = this.db.selectFrom(this.table('accounts'))
+    const count = async <Row>(query: SelectQueryBuilder<Record<string, Row>, string, object>) => Number((await query.select(eb => eb.fn.countAll().as('count')).executeTakeFirstOrThrow()).count)
+    const accounts = rowsOf<AccountRecord>(this.db).selectFrom(this.table('accounts'))
     return {
       accounts: await count(accounts),
       guests: await count(accounts.where('guest', '=', 1)),
       disabled: await count(accounts.where('disabled_at', 'is not', null)),
-      sessions: await count(this.db.selectFrom(this.table('sessions')).where('expires_at', '>', this.now().toISOString())),
+      sessions: await count(rowsOf<SessionRecord>(this.db).selectFrom(this.table('sessions')).where('expires_at', '>', this.now().toISOString())),
     }
   }
 }
