@@ -19,6 +19,11 @@ export enum ClientCommand {
    * stop. What the editor's sync overlay and Network panel show, without asking GET /api/game/dev/net/sync over and over
    */
   CL_SYNC_WATCH = 'cl_sync_watch',
+  /**
+   * `{ locale }`: the language the client's game runs in (`game.locale`), sent once connected and when the player
+   * switches. The server keeps it as `player.locale`
+   */
+  CL_LOCALE = 'cl_locale',
 }
 
 export type Command = ClientCommand | ServerCommand

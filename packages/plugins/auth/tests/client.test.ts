@@ -102,6 +102,31 @@ describe('auth client', () => {
     expect(plugin.authorization()).toBeUndefined()
   })
 
+  it('rejects with the code the server gave, the same whatever the language', async () => {
+    answer(409, { error: 'Der Name ist schon vergeben', code: 'usernameTaken' })
+
+    const failed = await register('Ada', 'correct horse').catch(err => err)
+    expect(failed).toMatchObject({ status: 409, message: 'Der Name ist schon vergeben', code: 'usernameTaken' })
+  })
+
+  it('asks the server to answer in the game\'s language, on a core that has one', async () => {
+    answer(200, session)
+    await login('Ada', 'correct horse')
+    expect(fetchMock.mock.calls[0][1].headers['Accept-Language']).toBeUndefined()
+
+    const game = { locale: 'de' }
+    plugin.setup({ options: {}, game } as any)
+    answer(200, session)
+    await login('Ada', 'correct horse')
+    expect(fetchMock.mock.calls[1][1].headers['Accept-Language']).toBe('de')
+
+    // Read for each request: the player may switch language
+    game.locale = 'fr'
+    answer(200, session)
+    await login('Ada', 'correct horse')
+    expect(fetchMock.mock.calls[2][1].headers['Accept-Language']).toBe('fr')
+  })
+
   it('drops a session the server no longer knows, keeps it when the server is only unreachable', async () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(session))
     answer(503, { error: 'down' })

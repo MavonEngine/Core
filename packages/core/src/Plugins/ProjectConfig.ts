@@ -35,6 +35,11 @@ export interface MavonEngineConfig {
   appUrl?: string
   /** The game's name, e.g. in mails and their layout. Plugins get it as `ctx.appName` */
   appName?: string
+  /**
+   * The language the game is written in, which texts fall back to when a player's language has none: a locale like
+   * `en` or `pt-BR`, with its messages in `locales/<locale>.json`. Default `en`
+   */
+  defaultLocale?: string
   /** The `mavonengine upgrade` migrations the project has had, by id */
   migrations?: string[]
   [key: string]: unknown

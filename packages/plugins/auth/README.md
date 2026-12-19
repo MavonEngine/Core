@@ -134,12 +134,12 @@ async function onLoginForm(username: string, password: string) {
   }
   catch (err) {
     if (err instanceof AuthRequestError)
-      showError(err.message) // "Wrong username or password", "Too many failed logins, …"
+      showError(err.message) // "Wrong username or password", "Too many failed logins, …", in the game's language
   }
 }
 ```
 
-- `register(username, password, email?)`, `login(username, password)` and `playAsGuest()` resolve with the account (`{ id, name, email }`, and `guest: true` for a guest) and keep the session in `localStorage`. They reject with an `AuthRequestError` carrying the server's `status` and message.
+- `register(username, password, email?)`, `login(username, password)` and `playAsGuest()` resolve with the account (`{ id, name, email }`, and `guest: true` for a guest) and keep the session in `localStorage`. They reject with an `AuthRequestError` carrying the server's `status`, its `message` to show the player and a `code` to check, see [Languages](#languages).
 - `logout()` forgets the session, on the server too when it can be reached. The server closes the game connection made with that session; the player's other devices stay in the game.
 - `changePassword(current, password)` changes it and logs out every other device, closing their game connections.
 - `changeEmail(email)` changes the email (`null` takes it away) and mails a link to confirm it. `resendVerification()` mails a new one.
@@ -193,6 +193,44 @@ The plugin adds nodes to logic graphs, under Accounts in the editor. Graphs know
 
 The nodes need `@mavonengine/core` 0.0.28, the events 0.0.32. On an older core the rest of the plugin works as before.
 
+## Languages
+
+What the plugin tells players is in the game's language when the game has it translated: the errors its routes answer with, its mails and the pages their links open. The browser functions above send the game's locale (`game.locale`) with every request, so an error and the mail a request leads to are in the language the player plays in. The pages are in the language of the browser that opens the link. Anything else gets the game's default locale.
+
+Every error a player can run into also has a `code`, the same in every language, next to its text: `{ "error": "Der Name ist schon vergeben", "code": "usernameTaken" }`, and `err.code` on an `AuthRequestError`. Check the code, show the message:
+
+```ts
+try {
+  await register(username, password)
+}
+catch (err) {
+  if (err instanceof AuthRequestError && err.code === 'usernameTaken')
+    suggestAnotherName()
+}
+```
+
+The plugin ships its texts in English. Reword one, or add a language, in the project's [`locales/<locale>.json`](https://github.com/MavonEngine/Core/tree/main/packages/core#translations) under `@mavonengine/auth:`:
+
+```json
+{
+  "@mavonengine/auth:": {
+    "error": {
+      "usernameTaken": "Der Name ist schon vergeben",
+      "tooManyLogins": {
+        "one": "Zu viele Versuche, probiere es in {count} Minute wieder",
+        "other": "Zu viele Versuche, probiere es in {count} Minuten wieder"
+      }
+    },
+    "mail": {
+      "greeting": "Hallo {name},",
+      "reset": { "subject": "Passwort zurücksetzen", "button": "Neues Passwort wählen" }
+    }
+  }
+}
+```
+
+What a language leaves out stays English. The keys are those of [`src/messages.ts`](src/messages.ts): `error.*` (the codes), `mail.verify.*` and `mail.reset.*` for the two mails, `page.verify.*` and `page.reset.*` for their pages. The same goes for English: put a key in `locales/en.json` to change the wording of a mail. Translations need `@mavonengine/core` 0.0.32 or newer; on an older one everything is in English.
+
 ## Routes
 
 | Route | |
@@ -210,6 +248,8 @@ The nodes need `@mavonengine/core` 0.0.28, the events 0.0.32. On an older core t
 | `POST /api/auth/forgot-password` | `{ email }` → 202, whether an account has it or not. 429 after `resetsPerHour` from one address |
 | `GET /api/auth/reset-password?token=` | The page a reset link opens |
 | `POST /api/auth/reset-password` | `{ token, password }` → `{ token, account, expiresAt }`, logged in, every other session ended. 400 for a link that doesn't work or a password that can't be used |
+
+An error is answered as `{ error, code }`: the text in the language of the request's `Accept-Language`, and its [code](#languages).
 
 The routes that mail answer 503 without a mail plugin, and in production without the game's `appUrl` in `mavonengine.json`.
 

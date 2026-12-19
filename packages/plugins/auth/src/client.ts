@@ -1,8 +1,10 @@
 import type { ClientPlugin, ClientPluginContext } from '@mavonengine/core/Plugins/types'
+import type { AuthErrorCode } from './messages'
 import type { AccountInfo, AuthErrorResponse, SessionResponse, TokenResponse } from './protocol'
 import { accountValues, LOGIN_EVENT, LOGOUT_EVENT, registerAuthNodes } from './nodes'
 import { DEFAULT_PATH } from './protocol'
 
+export type { AuthErrorCode } from './messages'
 export type { AccountInfo, SessionResponse } from './protocol'
 
 /** Where the session is kept in the browser */
@@ -17,9 +19,14 @@ interface StoredSession {
   expiresAt: string
 }
 
-/** A request the server turned down, with its HTTP status and what it said */
+/**
+ * A request the server turned down, with its HTTP status and what it said: `message` to show the player, in the
+ * game's language when the server has it, and `code` to check, the same in every language, e.g. `usernameTaken` or
+ * `wrongCredentials` (see `AuthErrorCode`). No `code` from a server before 0.0.8, nor for what only a mistake in the
+ * game or the server's setup causes
+ */
 export class AuthRequestError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly code?: AuthErrorCode) {
     super(message)
   }
 }
@@ -27,6 +34,9 @@ export class AuthRequestError extends Error {
 const TRAILING_SLASHES_RE = /\/+$/
 
 let basePath = DEFAULT_PATH
+
+/** The language the game runs in, which the server answers and mails in. Undefined on cores before 0.0.32 */
+let gameLocale: () => string | undefined = () => undefined
 
 function read(): StoredSession | undefined {
   try {
@@ -63,6 +73,10 @@ async function call<T>(method: string, path: string, body?: object, token = read
     headers['Content-Type'] = 'application/json'
   if (token)
     headers.Authorization = `Bearer ${token}`
+  // The language the player picked in the game rather than the browser's, for errors and mails
+  const locale = gameLocale()
+  if (locale)
+    headers['Accept-Language'] = locale
 
   const res = await fetch(`${basePath}${path}`, {
     method,
@@ -75,7 +89,7 @@ async function call<T>(method: string, path: string, body?: object, token = read
     return undefined
   const json = await res.json().catch(() => ({})) as T & Partial<AuthErrorResponse>
   if (!res.ok)
-    throw new AuthRequestError(res.status, json.error ?? `${res.status} ${res.statusText}`)
+    throw new AuthRequestError(res.status, json.error ?? `${res.status} ${res.statusText}`, json.code as AuthErrorCode | undefined)
   return json
 }
 
@@ -249,6 +263,12 @@ export default {
     basePath = typeof path === 'string' && path.startsWith('/')
       ? path.replace(TRAILING_SLASHES_RE, '')
       : DEFAULT_PATH
+    gameLocale = () => {
+      const locale = (ctx.game as { locale?: unknown } | undefined)?.locale
+      return typeof locale === 'string'
+        ? locale
+        : undefined
+    }
     registerAuthNodes(ctx, { account: currentAccount, logout, playAsGuest })
     tellGraphs(ctx)
   },

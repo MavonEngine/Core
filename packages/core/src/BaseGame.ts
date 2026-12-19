@@ -5,6 +5,7 @@ import type Logger from './Utils/Logger'
 import type GameObjectInterface from './World/GameObjectInterface'
 import { version as RAPIER_VERSION } from '@dimforge/rapier3d-compat'
 import { Raycaster, Scene, REVISION as THREE_REVISION, Timer } from 'three'
+import Translations from './I18n/Translations'
 import GameScene from './Scene/GameScene'
 import { bootBanner } from './Utils/BootBanner'
 import EventEmitter from './Utils/EventEmitter'
@@ -37,6 +38,13 @@ export default class BaseGame extends EventEmitter implements GameObjectInterfac
 
   /** The scene loaded with `loadScene()` */
   activeScene?: GameScene
+
+  /**
+   * The game's texts by key, per language: the project's `locales/<locale>.json`, what the game adds with
+   * `translations.add()` and the defaults of its plugins. On the client `game.t()` reads them in the player's
+   * language; the server passes the locale of whom the text is for, e.g. `translations.t(key, params, player.locale)`
+   */
+  readonly translations = new Translations()
 
   /** Which factories of the scene objects this game builds. The server builds no rendering */
   readonly sceneSide: SceneSide = 'server'

@@ -9,6 +9,7 @@ import type Game from '../Game'
 import type { TslImplementation } from '../Graph/Material/tslNodes'
 import type { NodeDefinition } from '../Graph/NodeRegistry'
 import type { GraphValue } from '../Graph/types'
+import type { MessageParams, MessageTree } from '../I18n/Translations'
 import type { AuthorizeResult, Identity } from '../Networking/identity'
 import type { AdminApi } from '../Networking/Server/Admin/types'
 import type Server from '../Networking/Server/Server'
@@ -81,6 +82,20 @@ interface PluginContextBase<TGame extends BaseGame, TApis> {
    */
   plugin<K extends keyof TApis>(pkg: K): TApis[K] | undefined
   plugin<T = unknown>(pkg: string): T | undefined
+  /**
+   * The plugin's texts, per locale, in the language(s) it ships: `ctx.translations({ en: { error: { taken: 'That name
+   * is taken' } } })`, in `setup()`. Read them with `ctx.t()`. A project changes one or adds a language in its
+   * `locales/<locale>.json`, under the key `<package>:<key>`, e.g. `"@mavonengine/auth:error.taken"`. Register them on
+   * the side that shows them. Missing on cores before 0.0.32
+   */
+  translations(messages: Record<string, MessageTree>): void
+  /**
+   * One of the plugin's texts, with `params` filled in: `ctx.t('error.taken')`. On the client in the player's
+   * language unless `locale` is given. On the server in `locale`, that of whom the text is for (`player.locale`,
+   * `ctx.localeOf(channel)`, `ctx.requestLocale(req)`), else the game's default. Falls back like `Translations.t()`.
+   * For the game's own texts use `ctx.game.translations`. Missing on cores before 0.0.32
+   */
+  t(key: string, params?: MessageParams, locale?: string): string
 }
 
 export interface ClientPluginContext extends PluginContextBase<Game, ClientPluginApis> {
@@ -171,6 +186,18 @@ export interface ServerPluginContext extends PluginContextBase<BaseGame, ServerP
    * `channel.id`, which changes on every reconnect.
    */
   identity(channel: ServerChannel): Identity | undefined
+  /**
+   * The language the client on the other end of `channel` runs in, e.g. `de`: what its game said (`game.locale`),
+   * and until then the best the game has for its browser's languages. The game's default locale for a channel that is
+   * gone. Missing on cores before 0.0.32
+   */
+  localeOf(channel: ServerChannel): string
+  /**
+   * The language to answer an HTTP request in: the best the game has for its `Accept-Language` header, else the
+   * game's default locale. The engine's client plugins send the game's locale in that header; a browser opening a
+   * page sends the languages it is set to. Missing on cores before 0.0.32
+   */
+  requestLocale(request: IncomingMessage): string
 }
 
 /**

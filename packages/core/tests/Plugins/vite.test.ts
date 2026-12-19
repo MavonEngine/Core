@@ -90,6 +90,22 @@ describe('generatePluginsModule', () => {
     expect(generatePluginsModule([])).toBe('\nexport default [\n]\n')
   })
 
+  it('says which locale files the project has, only when it has translations', () => {
+    const plugins = [
+      { package: 'forest', entry: '/x/client.js', options: {} },
+    ]
+
+    const code = generatePluginsModule(plugins, undefined, undefined, {
+      default: 'en',
+      available: ['de', 'en'],
+    })
+    expect(code).toContain('plugins.locales = {"default":"en","available":["de","en"]}')
+    expect(code).toContain('export default plugins')
+
+    expect(generatePluginsModule(plugins, undefined, undefined, { default: 'de', available: [] })).toContain('"default":"de"')
+    expect(generatePluginsModule(plugins, undefined, undefined, { default: 'en', available: [] })).not.toContain('locales')
+  })
+
   it('imports each entry under its version in dev, so a rebuilt plugin gets a new url', () => {
     const code = generatePluginsModule([
       { package: 'forest', entry: '/x/forest/client.js', options: {} },
@@ -219,6 +235,27 @@ describe('build', () => {
     })
 
     expect(JSON.parse(readFileSync(join(outDir, 'scenes', 'main.json'), 'utf8')).name).toBe('main')
+  })
+
+  it('ships the translations and tells the game which there are', async () => {
+    writeFile(join(root, 'locales', 'en.json'), '{"menu":{"play":"Play"}}')
+    writeFile(join(root, 'locales', 'de.json'), '{"menu":{"play":"Spielen"}}')
+    writeFile(join(root, 'locales', 'notes.json'), '{}')
+    const outDir = join(root, 'client', 'dist')
+    await build({
+      root: join(root, 'client'),
+      logLevel: 'silent',
+      configFile: false,
+      plugins: [
+        mavonEnginePlugins(),
+      ],
+      build: { outDir, minify: false },
+    })
+
+    expect(JSON.parse(readFileSync(join(outDir, 'locales', 'de.json'), 'utf8')).menu.play).toBe('Spielen')
+    expect(readdirSync(join(outDir, 'locales')).sort()).toEqual(['de.json', 'en.json'])
+    const js = readdirSync(join(outDir, 'assets')).filter(f => f.endsWith('.js')).map(f => readFileSync(join(outDir, 'assets', f), 'utf8')).join('\n')
+    expect(js.replace(/\s/g, '')).toMatch(/"?available"?:\["de","en"\]/)
   })
 
   it('ships the files plugins imported that the scenes use, fetched again by release() when missing', async () => {
@@ -750,6 +787,49 @@ describe('dev server', () => {
         name: 'x',
         brush: { kind: 'sculpt' },
       })).status).toBe(400)
+    })
+  })
+
+  describe('translations', () => {
+    it('serves the project\'s locale files fresh, and 404 for a locale it has none for', async () => {
+      writeFile(join(root, 'locales', 'de.json'), '{"menu":{"play":"Spielen"}}')
+
+      const served = await fetch(`${base}/locales/de.json`)
+      expect(served.headers.get('cache-control')).toBe('no-store')
+      expect(await served.json()).toEqual({
+        menu: { play: 'Spielen' },
+      })
+
+      const missing = await fetch(`${base}/locales/fr.json`)
+      expect(missing.status).toBe(404)
+      expect(missing.headers.get('content-type')).toBe('application/json')
+    })
+
+    it('leaves /locales alone in a project without a locales directory', async () => {
+      const res = await fetch(`${base}/locales/de.json`)
+      expect(res.headers.get('content-type')).not.toBe('application/json')
+    })
+
+    it('tells the game which locales there are, and reloads the page when one changes', async () => {
+      writeConfig(root, {
+        plugins: { forest: {} },
+        defaultLocale: 'de',
+      })
+      writeFile(join(root, 'locales', 'de.json'), '{}')
+      const first = await vite.transformRequest('virtual:mavonengine/plugins')
+      expect(first?.code).toContain('plugins.locales = {"default":"de","available":["de"]}')
+
+      const send = vi.spyOn(vite.ws, 'send')
+      writeFile(join(root, 'locales', 'en.json'), '{}')
+      vite.watcher.emit('add', join(root, 'locales', 'en.json'))
+
+      expect(send).toHaveBeenCalledWith({ type: 'full-reload' })
+      const second = await vite.transformRequest('virtual:mavonengine/plugins')
+      expect(second?.code).toContain('"available":["de","en"]')
+
+      send.mockClear()
+      vite.watcher.emit('change', join(root, 'scenes', 'main.json'))
+      expect(send).not.toHaveBeenCalled()
     })
   })
 
