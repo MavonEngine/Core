@@ -4,7 +4,7 @@ import type GameScene from '../../src/Scene/GameScene'
 import { Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { vegetationBrushes } from '../../src/Brushes/vegetationBrushes'
-import { buildBladeChunk, CHUNK_SIZE } from '../../src/Prefab/Grass/grassBlades'
+import { buildBladeChunk, CHUNK_SIZE, nearestClump } from '../../src/Prefab/Grass/grassBlades'
 import { DensityMap, GRASS_DEFAULTS, grassPropsFrom } from '../../src/Prefab/Grass/grassData'
 import { registerVegetation } from '../../src/Prefab/vegetation'
 
@@ -71,13 +71,62 @@ describe('buildBladeChunk', () => {
     for (let i = 0; i < onGround.count; i += 97) {
       const [x, y, z] = [onGround.offsets[i * 3]!, onGround.offsets[i * 3 + 1]!, onGround.offsets[i * 3 + 2]!]
       expect(y).toBeCloseTo(x * 0.1 + z, 3)
-      // In chunk (1, 1) of a 32 m layer around the origin
-      expect(x).toBeGreaterThanOrEqual(100)
-      expect(z).toBeGreaterThanOrEqual(-50)
+      // In chunk (1, 1) of a 32 m layer around the origin (or drawn a little over its edge, into a clump)
+      expect(x).toBeGreaterThanOrEqual(99.8)
+      expect(z).toBeGreaterThanOrEqual(-50.2)
     }
     const flat = buildBladeChunk(map, props, 0, 0, origin, () => undefined)
     expect(flat.offsets[1]).toBe(5)
     expect(buildBladeChunk(map, props, 0, 0, origin, () => null).count).toBe(0)
+  })
+
+  it('grows in clumps: blades of one share a shade and a way, and lean out from its middle', () => {
+    const map = new DensityMap(64, 32)
+    map.data.fill(255)
+    const origin = { x: 0, y: 0, z: 0 }
+    const clumped = buildBladeChunk(map, { ...props, clumping: 1 }, 0, 0, origin)
+    // Blades grouped by their clump
+    const groups = new Map<string, number[]>()
+    for (let i = 0; i < clumped.count; i++) {
+      const c = nearestClump(clumped.offsets[i * 3]!, clumped.offsets[i * 3 + 2]!, props.clumpSize, props.seed)
+      const key = `${c.ix},${c.iz}`
+      groups.set(key, [
+        ...groups.get(key) ?? [],
+        i,
+      ])
+    }
+    let spreadInClumps = 0
+    let leaningOut = 0
+    let leaning = 0
+    for (const blades of groups.values()) {
+      const shades = blades.map(i => clumped.clumps[i * 4 + 2]!)
+      spreadInClumps += Math.max(...shades) - Math.min(...shades)
+      const c = nearestClump(clumped.offsets[blades[0]! * 3]!, clumped.offsets[blades[0]! * 3 + 2]!, props.clumpSize, props.seed)
+      for (const i of blades) {
+        const dx = clumped.offsets[i * 3]! - c.x
+        const dz = clumped.offsets[i * 3 + 2]! - c.z
+        if (Math.hypot(dx, dz) < props.clumpSize * 0.2)
+          continue
+        leaning++
+        if (dx * clumped.clumps[i * 4]! + dz * clumped.clumps[i * 4 + 1]! > 0)
+          leaningOut++
+      }
+    }
+    // Each blade's own shade is anywhere in 0 – 1: in a clump only a fifth of that is its own
+    expect(spreadInClumps / groups.size).toBeLessThan(0.25)
+    expect(leaningOut / leaning).toBeGreaterThan(0.95)
+
+    // Without clumping, each its own: its shade is its own random
+    const loose = buildBladeChunk(map, { ...props, clumping: 0 }, 0, 0, origin)
+    for (let i = 0; i < loose.count; i += 37)
+      expect(loose.clumps[i * 4 + 2]).toBe(loose.params[i * 4 + 3])
+  })
+
+  it('has the same clumps on both sides of a chunk\'s edge and in another layer', () => {
+    const a = nearestClump(15.99, 3, 0.8, 1)
+    const b = nearestClump(16.01, 3, 0.8, 1)
+    expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(1e-9)
+    expect(nearestClump(16.01, 3, 0.8, 2)).not.toEqual(b)
   })
 })
 

@@ -144,6 +144,7 @@ class GrassNodeMaterial extends MeshStandardNodeMaterial {
 
 /**
  * The blades' material: each blade placed by its `bladeOffset` and `bladeParams` (turn, height, width, random),
+ * leaning and shaded by its `bladeClump` (lean x, z, shade),
  * bent by the wind (its direction and gusts rolling across the field, and waves running through it downwind), a little
  * sway of its own, and pushed aside by the push points. Lit by its own bent, rounded surface (GrassLightingModel): the
  * sun, the moon and every lamp catch on the blades turned the right way, and shine through those lit from behind.
@@ -160,6 +161,7 @@ export function createGrassMaterial(u: GrassUniforms, push: PushPoints, widthSca
   material.positionNode = Fn(() => {
     const offset = attribute('bladeOffset', 'vec3').toVar()
     const params = attribute('bladeParams', 'vec4').toVar()
+    const clump = attribute('bladeClump', 'vec4').toVar()
     const local = attribute('position', 'vec3')
     const h = local.y
 
@@ -182,7 +184,8 @@ export function createGrassMaterial(u: GrassUniforms, push: PushPoints, widthSca
     const ownAngle = params.w.mul(Math.PI * 2)
     const own = vec2(cos(ownAngle), sin(ownAngle))
     const sway = sin(u.time.mul(params.w.mul(0.8).add(1.3)).add(params.w.mul(17)).add(offset.x.mul(0.3))).mul(u.sway).mul(0.35)
-    const bend = dir.mul(windBend.add(waveBend)).add(own.mul(sway.add(params.w.sub(0.5).mul(0.25)))).toVar()
+    // Its lean at rest: its own, or out from its clump's middle
+    const bend = dir.mul(windBend.add(waveBend)).add(own.mul(sway)).add(clump.xy).toVar()
 
     // Pushed away from the push points
     push.forEach(offset, (influence: N, dist: N, point: N) => {
@@ -226,8 +229,9 @@ export function createGrassMaterial(u: GrassUniforms, push: PushPoints, widthSca
   })()
 
   material.colorNode = Fn(() => {
-    const own = attribute('bladeParams', 'vec4').w
-    const color = mix(u.baseColor, u.tipColor, pow(t, 1.2)).mul(own.sub(0.5).mul(u.colorVariation).add(1))
+    // Its shade: mostly its clump's
+    const shade = attribute('bladeClump', 'vec4').z
+    const color = mix(u.baseColor, u.tipColor, pow(t, 1.2)).mul(shade.sub(0.5).mul(u.colorVariation).add(1))
     // Darker down among the blades
     return vec4(color.mul(mix(0.45, 1, t)), 1)
   })()

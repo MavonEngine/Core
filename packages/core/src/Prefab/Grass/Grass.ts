@@ -318,6 +318,7 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
 
     const offset = new InstancedBufferAttribute(blades.offsets, 3)
     const params = new InstancedBufferAttribute(blades.params, 4)
+    const clumps = new InstancedBufferAttribute(blades.clumps, 4)
     // Bounds of the roots, raised by the tallest blade and widened by how far it bends
     const reachUp = this.props.height[1]
     const box = new Box3(
@@ -331,6 +332,7 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
       geometry.setAttribute('uv', template.getAttribute('uv'))
       geometry.setAttribute('bladeOffset', offset)
       geometry.setAttribute('bladeParams', params)
+      geometry.setAttribute('bladeClump', clumps)
       geometry.instanceCount = count
       geometry.boundingBox = box.clone()
       geometry.boundingSphere = box.getBoundingSphere(new Sphere())
@@ -424,6 +426,8 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
         Math.min(v, p.height[0]),
         v,
       ])),
+      slider('clump size (m)', 0.1, 10, 0.05, () => p.clumpSize, v => blades(() => p.clumpSize = v)),
+      slider('clumping', 0, 1, 0.01, () => p.clumping, v => blades(() => p.clumping = v)),
       slider('blade width (m)', 0.01, 0.3, 0.005, () => p.width, v => blades(() => p.width = v)),
       {
         type: 'color',

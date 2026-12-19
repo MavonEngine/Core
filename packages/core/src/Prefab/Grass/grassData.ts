@@ -28,6 +28,13 @@ export interface GrassProps {
   sway: number
   /** How far the Wind bends them, times the usual */
   windResponse: number
+  /** How far apart the clumps blades grow in are (m): each is about this wide */
+  clumpSize: number
+  /**
+   * How much blades grow in clumps, 0 – 1: drawn together, mostly as tall, as dark and turned as their clump, and
+   * leaning out from its middle. 0: each grows its own way
+   */
+  clumping: number
   /** How rough the blades are, 0 – 1: smoother ones catch the sun, the moon and lamps in brighter, sharper glints */
   roughness: number
   /** How much light comes through a blade lit from behind, 0 – 1 */
@@ -55,6 +62,8 @@ export const GRASS_DEFAULTS: GrassProps = {
   colorVariation: 0.3,
   sway: 0.25,
   windResponse: 1,
+  clumpSize: 0.8,
+  clumping: 0.6,
   roughness: 0.45,
   translucency: 0.5,
   lodDistance: 25,
@@ -69,6 +78,8 @@ export function grassPropsFrom(props?: Record<string, unknown>): GrassProps {
   out.size = Math.min(4096, Math.max(1, out.size))
   out.cellSize = Math.min(8, Math.max(0.1, out.cellSize))
   out.bladesPerSquareMeter = Math.min(1000, Math.max(0, out.bladesPerSquareMeter))
+  out.clumpSize = Math.min(10, Math.max(0.1, out.clumpSize))
+  out.clumping = Math.min(1, Math.max(0, out.clumping))
   out.roughness = Math.min(1, Math.max(0.05, out.roughness))
   out.translucency = Math.min(1, Math.max(0, out.translucency))
   out.height = [

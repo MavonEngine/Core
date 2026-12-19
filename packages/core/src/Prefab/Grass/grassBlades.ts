@@ -1,5 +1,6 @@
 import type { DensityMap, GrassProps } from './grassData'
 import { seededRandom } from '../../Terrain/codec'
+import { LATTICE_SHIFT, latticeHash } from '../Sky/windField'
 
 /*
  * Where a chunk's blades stand: scattered at random (the same every time for the layer's seed and the chunk), kept as
@@ -9,12 +10,48 @@ import { seededRandom } from '../../Terrain/codec'
 /** Metres per side of a chunk: what's drawn, built and dropped as one */
 export const CHUNK_SIZE = 16
 
+/** At full clumping: how far a blade is drawn towards its clump's centre (of the way), and leans out from it */
+const CLUMP_PULL = 0.15
+const CLUMP_LEAN = 0.35
+
+/** A 0 – 1 of a clump cell's own, the `k`th, for the layer's seed */
+function cellRandom(ix: number, iz: number, seed: number, k: number): number {
+  return latticeHash(ix + LATTICE_SHIFT, iz + LATTICE_SHIFT, seed * 8 + k) / 0x100000000
+}
+
+/**
+ * The clump a world point is in: the nearest of the centres scattered one in each `size` m square (a Voronoi cell),
+ * the same for every layer and chunk with the same seed, so clumps carry on over their edges
+ */
+export function nearestClump(x: number, z: number, size: number, seed: number): { x: number, z: number, ix: number, iz: number } {
+  const cx = Math.floor(x / size)
+  const cz = Math.floor(z / size)
+  let best = { x: 0, z: 0, ix: 0, iz: 0 }
+  let bestDistance = Infinity
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const ix = cx + dx
+      const iz = cz + dz
+      const px = (ix + cellRandom(ix, iz, seed, 0)) * size
+      const pz = (iz + cellRandom(ix, iz, seed, 1)) * size
+      const distance = (px - x) ** 2 + (pz - z) ** 2
+      if (distance < bestDistance) {
+        bestDistance = distance
+        best = { x: px, z: pz, ix, iz }
+      }
+    }
+  }
+  return best
+}
+
 export interface BladeChunk {
   count: number
   /** x, y, z of each blade's root, world space */
   offsets: Float32Array
   /** Turn about y (rad), height (m), width (m), a random 0 – 1 of its own */
   params: Float32Array
+  /** Its lean at rest (x, z: the way and how far, 0 – about 0.4), its shade 0 – 1 (its clump's, mostly), and 0 */
+  clumps: Float32Array
   /** World bounds of the roots: min x, y, z, max x, y, z */
   bounds: [number, number, number, number, number, number]
 }
@@ -25,7 +62,7 @@ export interface BladeChunk {
  */
 export function buildBladeChunk(
   map: DensityMap,
-  props: Pick<GrassProps, 'size' | 'bladesPerSquareMeter' | 'height' | 'width' | 'seed'>,
+  props: Pick<GrassProps, 'size' | 'bladesPerSquareMeter' | 'height' | 'width' | 'seed' | 'clumpSize' | 'clumping'>,
   cx: number,
   cz: number,
   origin: { x: number, y: number, z: number },
@@ -40,6 +77,10 @@ export function buildBladeChunk(
   const random = seededRandom(((props.seed * 73856093) ^ (cx * 19349663) ^ (cz * 83492791)) >>> 0)
   const offsets = new Float32Array(tries * 3)
   const params = new Float32Array(tries * 4)
+  const clumps = new Float32Array(tries * 4)
+  const clumping = props.clumpSize > 0
+    ? props.clumping
+    : 0
   const bounds: BladeChunk['bounds'] = [
     Infinity,
     Infinity,
@@ -60,8 +101,35 @@ export function buildBladeChunk(
     const density = map.sample(lx, lz)
     if (density <= 0 || keep >= density)
       continue
-    const x = origin.x + lx
-    const z = origin.z + lz
+    let x = origin.x + lx
+    let z = origin.z + lz
+    // Without clumps: turned and leaning its own way, as tall and as dark as it comes
+    let angle = turn * Math.PI * 2
+    let tallness = tall
+    let shade = own
+    const ownLean = (own - 0.5) * 0.25
+    let leanX = Math.cos(own * Math.PI * 2) * ownLean
+    let leanZ = Math.sin(own * Math.PI * 2) * ownLean
+    if (clumping > 0) {
+      // In a clump: drawn in towards its centre, mostly as tall, as dark and turned as its clump, leaning out from
+      // the centre the further out it stands, as a tuft does. Free to cross the chunk's edge: held at it, blades
+      // would line up along it
+      const clump = nearestClump(x, z, props.clumpSize, props.seed)
+      const dx = x - clump.x
+      const dz = z - clump.z
+      x -= dx * CLUMP_PULL * clumping
+      z -= dz * CLUMP_PULL * clumping
+      const clumpTurn = cellRandom(clump.ix, clump.iz, props.seed, 2) * Math.PI * 2
+      angle = clumpTurn + (turn - 0.5) * Math.PI * 2 * (1 - 0.8 * clumping)
+      tallness = tall + (cellRandom(clump.ix, clump.iz, props.seed, 3) - tall) * clumping * 0.8
+      shade = own + (cellRandom(clump.ix, clump.iz, props.seed, 4) - own) * clumping * 0.8
+      const distance = Math.hypot(dx, dz)
+      if (distance > 1e-4) {
+        const out = CLUMP_LEAN * clumping * Math.min(1, distance / props.clumpSize)
+        leanX = leanX * (1 - clumping) + dx / distance * out
+        leanZ = leanZ * (1 - clumping) + dz / distance * out
+      }
+    }
     const ground_ = ground?.(x, z)
     // null: no grass here (under water)
     if (ground_ === null)
@@ -71,10 +139,13 @@ export function buildBladeChunk(
     offsets[count * 3 + 1] = y
     offsets[count * 3 + 2] = z
     // Thinner grass is shorter too
-    params[count * 4] = turn * Math.PI * 2
-    params[count * 4 + 1] = (minHeight + (maxHeight - minHeight) * tall) * (0.55 + 0.45 * density)
+    params[count * 4] = angle
+    params[count * 4 + 1] = (minHeight + (maxHeight - minHeight) * tallness) * (0.55 + 0.45 * density)
     params[count * 4 + 2] = props.width * (0.75 + 0.5 * own)
     params[count * 4 + 3] = own
+    clumps[count * 4] = leanX
+    clumps[count * 4 + 1] = leanZ
+    clumps[count * 4 + 2] = shade
     bounds[0] = Math.min(bounds[0], x)
     bounds[1] = Math.min(bounds[1], y)
     bounds[2] = Math.min(bounds[2], z)
@@ -87,6 +158,7 @@ export function buildBladeChunk(
     count,
     offsets: offsets.subarray(0, count * 3),
     params: params.subarray(0, count * 4),
+    clumps: clumps.subarray(0, count * 4),
     bounds,
   }
 }
