@@ -1,4 +1,6 @@
 import type { Response } from 'express'
+import type { Say } from './messages'
+import { english } from './messages'
 
 /**
  * The pages the links in the plugin's mails open, for games without pages of their own (see `verifyUrl` and
@@ -36,7 +38,7 @@ const STYLE = `
 `
 
 /** Send a page: no scripts, nothing from elsewhere, not framed, and the token in its URL never sent on as a referrer */
-export function sendPage(res: Response, status: number, title: string, body: string) {
+export function sendPage(res: Response, status: number, title: string, body: string, lang = 'en') {
   res.status(status)
     .set({
       'Content-Type': 'text/html; charset=utf-8',
@@ -46,7 +48,7 @@ export function sendPage(res: Response, status: number, title: string, body: str
       'Cache-Control': 'no-store',
     })
     .send(`<!doctype html>
-<html lang="en">
+<html lang="${escapeHtml(lang)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -67,26 +69,26 @@ export function text(message: string, className?: string): string {
 
 /**
  * The page a confirmation link opens. It asks before confirming: mail scanners open links in mails, and a page that
- * confirmed on opening would let them
+ * confirmed on opening would let them. `say` gives the plugin's texts in the visitor's language
  */
-export function verifyEmailPage(action: string, token: string, email: string): string {
-  return `${text(`Confirm that ${email} is your email address.`)}
+export function verifyEmailPage(action: string, token: string, email: string, say: Say = english): string {
+  return `${text(say('page.verify.ask', { email }))}
 <form method="post" action="${escapeHtml(action)}">
 <input type="hidden" name="token" value="${escapeHtml(token)}">
-<button type="submit">Confirm my email</button>
+<button type="submit">${escapeHtml(say('page.verify.button'))}</button>
 </form>`
 }
 
-export function resetPasswordPage(action: string, token: string, minLength: number, error?: string): string {
+export function resetPasswordPage(action: string, token: string, minLength: number, error?: string, say: Say = english): string {
   return `${error
     ? text(error, 'error')
-    : ''}${text('Choose a new password. You will be logged out everywhere else.')}
+    : ''}${text(say('page.reset.ask'))}
 <form method="post" action="${escapeHtml(action)}">
 <input type="hidden" name="token" value="${escapeHtml(token)}">
-<label for="password">New password</label>
+<label for="password">${escapeHtml(say('page.reset.password'))}</label>
 <input id="password" name="password" type="password" autocomplete="new-password" minlength="${minLength}" required autofocus>
-<label for="confirm">Once more</label>
+<label for="confirm">${escapeHtml(say('page.reset.confirm'))}</label>
 <input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="${minLength}" required>
-<button type="submit">Set the password</button>
+<button type="submit">${escapeHtml(say('page.reset.button'))}</button>
 </form>`
 }

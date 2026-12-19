@@ -31,6 +31,9 @@ import { readGraph } from '../../Graph/loadGraphFile'
 import { logicGraphUsers, registerLogicGraphServerObject, reloadLogicGraph, setGraphSource, triggerGraphEvent } from '../../Graph/Logic/logicGraphObject'
 import { pluginGraphEvent, pluginNodeType, registerNode } from '../../Graph/NodeRegistry'
 import { GRAPHS_DIR } from '../../Graph/types'
+import { loadProjectLocales, localesDir } from '../../I18n/files'
+import { negotiateLocale, normalizeLocale, parseAcceptLanguage } from '../../I18n/locale'
+import { pluginMessageKey } from '../../I18n/Translations'
 import { currentNotifier, setNotifier } from '../../Notifications/Notifiable'
 import { hasMigrations, runPluginMigrations } from '../../Plugins/Database/migrate'
 import { tableName } from '../../Plugins/Database/tables'
@@ -146,6 +149,12 @@ export interface ServerOptions {
   appName?: string
 
   /**
+   * The language the game is written in, which texts fall back to when a player's language has none: a locale like
+   * `en` or `pt-BR`. Defaults to `defaultLocale` in mavonengine.json, else `en`
+   */
+  defaultLocale?: string
+
+  /**
    * The job queue, `server.queue`. Its jobs are kept in the database when the project has a database plugin, else in
    * memory, and run in this process
    */
@@ -246,6 +255,14 @@ export default abstract class Server<TClient extends GameObject> implements Serv
   private timers: ReturnType<typeof setInterval>[] = []
   private sceneWatcher?: FSWatcher
   private graphWatcher?: FSWatcher
+  private localeWatcher?: FSWatcher
+  /** The language each connected client runs in, by channel: see `localeOf()` */
+  private channelLocales = new Map<string, string>()
+  /**
+   * The language of a connection that is being made, by what becomes its channel's `userData`: from the request's
+   * Accept-Language, until the channel exists
+   */
+  private connectingLocales = new WeakMap<object, string>()
 
   /** File of the scene last opened with `openScene()` */
   activeSceneFile?: string
@@ -309,7 +326,18 @@ export default abstract class Server<TClient extends GameObject> implements Serv
 
     // Asked for every connection, before it gets a channel: what is returned becomes the channel's userData
     this.gameSocket = geckos({
-      authorization: (authorization, request) => this.authorizeConnection(authorization, request),
+      authorization: async (authorization, request) => {
+        const result = await this.authorizeConnection(authorization, request)
+        if (typeof result === 'number')
+          return result
+        // An object of this connection's own, to know its language by once it has a channel. geckos makes `true` an
+        // empty object too
+        const userData = result === true
+          ? {}
+          : { ...result }
+        this.connectingLocales.set(userData, this.requestLocale(request))
+        return userData
+      },
     })
     this.logger = logger
     this.options = options ?? {}
@@ -356,9 +384,14 @@ export default abstract class Server<TClient extends GameObject> implements Serv
           times.lastHeardAt = Date.now()
       }
 
+      const locale = this.connectingLocales.get(channel.userData as object) ?? this.game.translations.fallback
+      this.channelLocales.set(channel.id!, locale)
+
       const client = this.onConnection(channel)
-      if (client instanceof Player)
+      if (client instanceof Player) {
         client.channel = channel
+        client.locale = locale
+      }
       this.game.world.entities.items.set(client.id!.toString(), client)
 
       this.logger.info(`${(this.game.world as ServerWorld).players.length} total players connected`)
@@ -369,6 +402,16 @@ export default abstract class Server<TClient extends GameObject> implements Serv
 
       channel.on(ClientCommand.CL_EDITOR, () => this.attachEditor(channel))
       channel.on(ClientCommand.CL_SYNC_WATCH, data => this.watchSync(channel, (data as { watch?: unknown } | undefined)?.watch !== false))
+      // The game on the other end says which language it runs in: it may not be the browser's
+      channel.on(ClientCommand.CL_LOCALE, (data) => {
+        const said = normalizeLocale((data as { locale?: unknown } | undefined)?.locale)
+        if (!said || said === this.channelLocales.get(channel.id!))
+          return
+        this.channelLocales.set(channel.id!, said)
+        if (client instanceof Player)
+          client.locale = said
+        this.game.trigger('peerLocale', { channel, locale: said })
+      })
 
       channel.on('ping', () => {
         heard()
@@ -388,6 +431,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
         const now = Date.now()
         const times = this.peerTimes.get(playerId)
         this.peerTimes.delete(playerId)
+        this.channelLocales.delete(playerId)
         const connectedFor = times
           ? now - times.connectedAt
           : null
@@ -966,6 +1010,8 @@ export default abstract class Server<TClient extends GameObject> implements Serv
   }
 
   private boot(loaded: LoadedPlugin<ServerPlugin>[]): Promise<void> {
+    // Before the plugins, which add their own texts under the project's
+    this.loadTranslations()
     const host = this.createPluginHost(loaded)
     this.openDatabase(host)
     this.openQueue()
@@ -1019,6 +1065,13 @@ export default abstract class Server<TClient extends GameObject> implements Serv
       queue: this.queue,
       table: name => tableName(loaded.package, name),
       identity: identityOf,
+      localeOf: channel => this.localeOf(channel),
+      requestLocale: request => this.requestLocale(request),
+      translations: (messages) => {
+        for (const [locale, tree] of Object.entries(messages))
+          this.game.translations.add(locale, tree, 'defaults', pluginMessageKey(loaded.package, ''))
+      },
+      t: (key, params, locale) => this.game.translations.t(pluginMessageKey(loaded.package, key), params, locale),
       plugin: (pkg: string) => host.api(pkg) as any,
       registerSceneObject: (definition) => {
         registerSceneObject({ ...definition, plugin: loaded.package })
@@ -1226,7 +1279,66 @@ export default abstract class Server<TClient extends GameObject> implements Serv
     return name || undefined
   }
 
-  private configured(key: 'database' | 'auth' | 'notifications' | 'appUrl' | 'appName'): string | undefined {
+  /**
+   * The language the client on the other end of `channel` runs in, e.g. `de`: what its game said (`game.locale`
+   * there), and until then the best the game has for its browser's languages. The game's default locale for a channel
+   * that is gone. A player has it as `player.locale`
+   */
+  localeOf(channel: ServerChannel): string {
+    return this.channelLocales.get(channel.id!) ?? this.game.translations.fallback
+  }
+
+  /**
+   * The language to answer an HTTP request in: the best the game has for its `Accept-Language` header, else the
+   * game's default locale
+   */
+  requestLocale(request: IncomingMessage): string {
+    const translations = this.game.translations
+    return negotiateLocale(parseAcceptLanguage(request.headers?.['accept-language']), translations.locales) ?? translations.fallback
+  }
+
+  /**
+   * Read the project's `locales/<locale>.json` into `game.translations`, and outside production again whenever one
+   * changes. The default locale is the `defaultLocale` option, else `defaultLocale` in mavonengine.json, else `en`
+   */
+  private loadTranslations() {
+    const translations = this.game.translations
+    const fallback = this.options.defaultLocale ?? this.configured('defaultLocale')
+    if (fallback) {
+      const locale = normalizeLocale(fallback)
+      if (locale)
+        translations.fallback = locale
+      else
+        this.logger.warn(`The default locale "${fallback}" is no language tag like en, de or pt-BR: using ${translations.fallback}`)
+    }
+
+    const root = this.projectRoot
+    if (!root)
+      return
+    const read = () => loadProjectLocales(root, translations, message => this.logger.warn(message))
+    const loaded = read()
+    if (loaded.length)
+      this.logger.info(`Translations: ${loaded.join(', ')} (default ${translations.fallback})`)
+
+    const dir = localesDir(root)
+    if (this.localeWatcher || process.env.NODE_ENV === 'production' || !existsSync(dir))
+      return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    this.localeWatcher = watch(dir, () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        try {
+          this.logger.info(`Translations changed, read again: ${read().join(', ') || 'none'}`)
+        }
+        catch (err) {
+          this.logger.warn(`Could not read the translations again: ${(err as Error).message}`)
+        }
+      }, 50)
+    })
+    this.localeWatcher.on('error', err => this.logger.warn(`Stopped watching translations: ${err.message}`))
+  }
+
+  private configured(key: 'database' | 'auth' | 'notifications' | 'appUrl' | 'appName' | 'defaultLocale'): string | undefined {
     const root = this.projectRoot
     if (!root)
       return undefined
@@ -1521,6 +1633,8 @@ export default abstract class Server<TClient extends GameObject> implements Serv
     this.sceneWatcher = undefined
     this.graphWatcher?.close()
     this.graphWatcher = undefined
+    this.localeWatcher?.close()
+    this.localeWatcher = undefined
 
     const draining = this.queue.stop()
 

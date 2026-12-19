@@ -74,6 +74,9 @@ and state reconciliation.
   `mavonengine asset:publish` copies a plugin's files (such as a mail layout) into your project to change
 - **Admin panel** — `/admin/` on the game server, behind the admin token: the runtime, the server's scene graph
   and physics world, routes and plugins, with pages that plugins add (accounts, mail inbox, monitoring)
+- **Translations** — `locales/<locale>.json` in the project, `game.t('menu.play')` in the player's language with
+  `{placeholders}` and plurals, and `player.locale` on the server for what it sends. Plugins ship their own texts,
+  which a project rewords or translates in the same files
 - **Gamepad support** — Xbox, PlayStation and generic controllers with deadzones, button labels and rumble
 - **Job queue** — Background jobs on the server: `server.queue.dispatch(new MyJob(data))` with retries,
   backoff, delays and failed jobs. In memory by default, in the database when the project has a database plugin
@@ -84,6 +87,53 @@ and state reconciliation.
   server metrics, scenes and entities, the browser tabs' renderer stats, console and screenshots, and one entity
   compared on server and client, and the game's database. It also reads the documentation on mavonengine.com
 - **Full TypeScript** — Comprehensive types throughout
+
+## Translations
+
+A game's texts live in `locales/<locale>.json` in the project root, one file per language, named after its locale
+(`en.json`, `de.json`, `pt-BR.json`). Messages are grouped, with `{name}` where a value goes, and plural forms by the
+categories of the language:
+
+```json
+{
+  "menu": { "play": "Play", "greeting": "Hi {name}" },
+  "coins": { "zero": "No coins", "one": "{count} coin", "other": "{count} coins" }
+}
+```
+
+```ts
+game.t('menu.greeting', { name }) // in the player's language
+game.t('coins', { count: 3 }) // "3 coins"
+
+await game.setLocale('de') // loads de.json, remembered for the next visit
+game.on('localeChanged', () => rebuildTexts()) // also once at the start, when the messages are loaded
+```
+
+- **Which language:** what the player picked with `setLocale()`, else the best the game has for the browser's
+  languages (`de-AT` reads `de`), else `defaultLocale` from `mavonengine.json` (default `en`). A key the language
+  doesn't have is read from the default locale, and a key no language has is shown as it is. `game.locales` lists
+  what there is, for a language picker.
+- **Loading:** the Vite plugin serves the files at `/locales/`, ships them in the build and tells the game which
+  there are; only the player's language and the default are fetched. Wait for `game.localesReady`, or build texts on
+  `localeChanged`. Messages can also be added in code: `game.translations.add('en', { … })`.
+- **On the server:** it reads the same files, and again when one changes in development. A connected player has
+  `player.locale`, from the browser when it connects and then from the game, so the server answers in it:
+  `server.game.translations.t('quest.done', { name }, player.locale)`.
+- **Plugins** register their texts with `ctx.translations({ en: { … } })` and read them with `ctx.t(key, params,
+  locale)`. Their keys are `<package>:<key>`, which is how a project rewords one or adds a language, in the same
+  `locales/` files:
+
+```json
+{
+  "@mavonengine/auth:": {
+    "error": { "usernameTaken": "Der Name ist schon vergeben" },
+    "mail": { "reset": { "subject": "Passwort zurücksetzen" } }
+  }
+}
+```
+
+In a server plugin, `ctx.localeOf(channel)` is a connection's language and `ctx.requestLocale(req)` the one to answer
+an HTTP request in, from its `Accept-Language`.
 
 ## Plugins
 

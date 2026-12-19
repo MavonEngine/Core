@@ -1,6 +1,7 @@
+import type { ClientPluginContext } from '../src/Plugins/types'
+
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-
 import Game from '../src/Game'
 import { getParticle, particleLabel, unregisterParticle } from '../src/Particles/System/ParticlePreviewRegistry'
 import { getPrefab, unregisterPrefab } from '../src/Prefab/PrefabRegistry'
@@ -390,6 +391,88 @@ describe('game', () => {
     expect(mockInputManager.update).toHaveBeenCalled()
     expect(mockInputManager.update.mock.invocationCallOrder[0])
       .toBeLessThan(mockClientGameWorld.update.mock.invocationCallOrder[0])
+  })
+
+  describe('translations', () => {
+    const files: Record<string, unknown> = {
+      '/locales/en.json': {
+        menu: { play: 'Play', quit: 'Quit' },
+      },
+      '/locales/de.json': {
+        'menu': { play: 'Spielen' },
+        'forest:tree': 'Baum',
+      },
+    }
+
+    beforeEach(() => {
+      localStorage.clear()
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
+        ok: url in files,
+        status: url in files
+          ? 200
+          : 404,
+        statusText: '',
+        json: async () => files[url],
+      })))
+    })
+
+    afterEach(() => {
+      Game.usePlugins([])
+      Game.useLocales(undefined)
+    })
+
+    it('runs in the default language without translations', async () => {
+      const game = new Game([])
+      await game.localesReady
+
+      expect(game.locale).toBe('en')
+      expect(game.t('menu.play')).toBe('menu.play')
+      expect(fetch).not.toHaveBeenCalled()
+    })
+
+    it('loads the project\'s messages and switches language', async () => {
+      const plugins = Object.assign([
+        {
+          package: 'forest',
+          options: {},
+          plugin: {
+            setup: (ctx: ClientPluginContext) => ctx.translations({
+              en: { tree: 'Tree', leaf: 'Leaf' },
+            }),
+          },
+        },
+      ], {
+        locales: {
+          default: 'en',
+          available: ['de', 'en'],
+        },
+      })
+      Game.usePlugins(plugins)
+      const game = new Game([])
+      const changed = vi.fn()
+      game.on('localeChanged', changed)
+      await game.localesReady
+
+      expect(game.locale).toBe('en')
+      expect(game.locales).toEqual(['de', 'en'])
+      expect(game.t('menu.play')).toBe('Play')
+      expect(changed).toHaveBeenCalledWith('en')
+
+      expect(await game.setLocale('de-AT')).toBe('de')
+      expect(game.t('menu.play')).toBe('Spielen')
+      expect(game.t('menu.quit')).toBe('Quit')
+      expect(document.documentElement.lang).toBe('de')
+      expect(changed).toHaveBeenLastCalledWith('de')
+
+      // The plugin's own text, the project's translation of it, and its fallback
+      const ctx = game.plugins.contextOf('forest')!
+      expect(ctx.t('tree')).toBe('Baum')
+      expect(ctx.t('leaf')).toBe('Leaf')
+      expect(ctx.t('tree', undefined, 'en')).toBe('Tree')
+
+      // Remembered for the next visit
+      expect(new Game([]).locale).toBe('de')
+    })
   })
 
   it('update() calls editor.update when editor is set', () => {

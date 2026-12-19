@@ -191,6 +191,7 @@ export default class NetworkManager extends EventEmitter {
       })
       if (this._editorMode)
         this.announceEditor()
+      this.sendLocale()
       this.onConnect()
       // Connected again: the server forgot who watched
       if (this.syncWatchers)
@@ -211,6 +212,7 @@ export default class NetworkManager extends EventEmitter {
       clearInterval(this.pingInterval)
       this.pingInterval = undefined
       this._connected = false
+      this.sentLocale = undefined
       this.net.event('disconnect', {
         info: { ...info },
       })
@@ -234,6 +236,24 @@ export default class NetworkManager extends EventEmitter {
       if (this._connected)
         this.announceEditor()
     })
+
+    // The player switched language, or its messages finished loading
+    Game.instance().on('localeChanged', () => {
+      if (this._connected)
+        this.sendLocale()
+    })
+  }
+
+  /** The locale the server last heard from this connection */
+  private sentLocale?: string
+
+  /** Tell the server which language the game runs in, for the texts it sends this player */
+  private sendLocale() {
+    const locale = (Game.instance() as { locale?: unknown }).locale
+    if (typeof locale !== 'string' || locale === this.sentLocale)
+      return
+    this.sentLocale = locale
+    this._socket.emit(ClientCommand.CL_LOCALE, { locale }, { reliable: true })
   }
 
   /**

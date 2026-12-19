@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite'
+import type { ProjectLocales } from '../I18n/locale.js'
 import type { EnabledPlugin } from './ProjectConfig.js'
 import type { ReleaseFile } from './release.js'
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
@@ -7,6 +8,8 @@ import { dirname, extname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { graphFilePath, readGraphFile, resolveGraphFile, writeGraphFile } from '../Graph/loadGraphFile.js'
 import { GRAPH_NAME_RE, GRAPHS_DIR, isFunctionGraph } from '../Graph/types.js'
+import { localeFiles, localesDir, projectLocales } from '../I18n/files.js'
+import { DEFAULT_LOCALE, LOCALES_DIR } from '../I18n/locale.js'
 import { VEGETATION_NAME_RE } from '../Prefab/Foliage/vegetationGroupData.js'
 import { deleteVegetationFile, readVegetationGroups, writeVegetationFile } from '../Prefab/Foliage/vegetationGroupFiles.js'
 import { deleteBrushFile, listBrushes, writeBrushFile } from '../Scatter/loadBrushFile.js'
@@ -51,6 +54,8 @@ const SCENE_URL_RE = new RegExp(`^/${SCENES_DIR}/([\\w-]+)\\.json$`)
 const GRAPH_EXT = '.graph.json'
 // `/graphs/<name>.graph.json` for the project's, `/graphs/<package>/<name>.graph.json` for a plugin's
 const GRAPH_URL_RE = new RegExp(`^/${GRAPHS_DIR}/(?:((?:@[\\w.-]+/)?[\\w.-]+)/)?([\\w-]+)\\.graph\\.json$`)
+
+const LOCALE_URL_RE = new RegExp(`^/${LOCALES_DIR}/([\\w-]+)\\.json$`)
 
 const CONTENT_TYPES: Record<string, string> = {
   '.glb': 'model/gltf-binary',
@@ -111,6 +116,8 @@ export function fillAppName(html: string, appName: string | undefined): string {
  * - fills in the game's name, `appName` in mavonengine.json, where index.html has `%MAVONENGINE_APP_NAME%`, in dev
  *   and in the build
  * - `virtual:mavonengine/plugins` exports the client entries of the plugins enabled in mavonengine.json
+ * - serves the project's translations, `locales/<locale>.json`, at `/locales/`, ships them in the build, and tells the
+ *   game through `virtual:mavonengine/plugins` which there are
  * - in dev, serves plugin assets under `/plugins/<package>/` and records the prefabs the editor places
  * - in dev, lists the project's plugins with their version and readme for the editor's Plugins view
  * - in dev, under `mavonengine dev`, lets the editor install packages: the request is handed to that process
@@ -132,18 +139,38 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
 
   const projectRoot = () => options.root ?? findConfigRoot(config.root)
 
+  /** The project's locale files and default locale, as the game is told */
+  const locales = (root: string): ProjectLocales => {
+    let defaultLocale: unknown
+    try {
+      defaultLocale = readConfig(root).defaultLocale
+    }
+    catch {
+      // An unreadable mavonengine.json is reported where the plugins are read from it
+    }
+    return projectLocales(root, defaultLocale)
+  }
+
   const clientPlugins = (root: string) => {
     const result = enabledPlugins(root, 'client')
+    const projectLocales = locales(root)
     return {
       ...result,
-      signature: JSON.stringify(result.plugins.map(p => [p.package, p.entry, p.options])),
-      reloadSignature: JSON.stringify(result.plugins.map(p => [
-        p.package,
-        p.entry,
-        p.manifest.reloadOnOptions === false
-          ? null
-          : p.options,
-      ])),
+      locales: projectLocales,
+      signature: JSON.stringify([
+        result.plugins.map(p => [p.package, p.entry, p.options]),
+        projectLocales,
+      ]),
+      reloadSignature: JSON.stringify([
+        result.plugins.map(p => [
+          p.package,
+          p.entry,
+          p.manifest.reloadOnOptions === false
+            ? null
+            : p.options,
+        ]),
+        projectLocales,
+      ]),
     }
   }
 
@@ -222,7 +249,7 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       if (config.command === 'build')
         this.addWatchFile(join(root, CONFIG_FILE))
 
-      const { plugins, warnings, incompatible, signature, reloadSignature } = clientPlugins(root)
+      const { plugins, warnings, incompatible, signature, reloadSignature, locales: projectLocales } = clientPlugins(root)
       loadedSignature = signature
       loadedReloadSignature = reloadSignature
       warnings.forEach(warning => warn(`Plugin skipped: ${warning}`))
@@ -234,10 +261,10 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
         : undefined
 
       if (config.command !== 'serve')
-        return generatePluginsModule(plugins, shipped)
+        return generatePluginsModule(plugins, shipped, undefined, projectLocales)
 
       watchEntries(plugins)
-      return generatePluginsModule(plugins, shipped, entryVersions(plugins))
+      return generatePluginsModule(plugins, shipped, entryVersions(plugins), projectLocales)
     },
 
     transformIndexHtml: {
@@ -280,6 +307,7 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       devServer = server
       sendToPages = (event, data) => server.ws.send(event, data)
       watchConfig(server)
+      watchLocales(server)
       server.watcher.on('change', onEntryChange)
       server.watcher.on('add', onEntryChange)
       if (devBridge)
@@ -348,6 +376,9 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
         }
 
         if ((req.method === 'GET' || req.method === 'HEAD') && GRAPH_URL_RE.test(url) && serveGraph(url, req, res))
+          return
+
+        if ((req.method === 'GET' || req.method === 'HEAD') && LOCALE_URL_RE.test(url) && serveLocale(url, req, res))
           return
 
         if ((req.method === 'GET' || req.method === 'HEAD') && url.startsWith('/plugins/') && servePluginAsset(url, req, res))
@@ -432,6 +463,17 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       if (!root)
         return
 
+      const translations = localeFiles(root)
+      for (const file of translations) {
+        this.emitFile({
+          type: 'asset',
+          fileName: `${LOCALES_DIR}/${file.file}`,
+          source: readFileSync(file.path),
+        })
+      }
+      if (translations.length)
+        config.logger.info(`[mavonengine] Shipping translations: ${translations.map(file => file.locale).join(', ')}`)
+
       const { assets, warnings } = releaseAssets(root)
       warnings.forEach(warning => this.warn(warning))
 
@@ -513,6 +555,32 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
         return
 
       config.logger.info(`[mavonengine] ${CONFIG_FILE} plugins changed, reloading`)
+      server.ws.send({ type: 'full-reload' })
+    }
+
+    server.watcher.on('change', onChange)
+    server.watcher.on('add', onChange)
+    server.watcher.on('unlink', onChange)
+  }
+
+  /**
+   * Reload the page when a translations file of the project is written, added or removed: the game loads them when it
+   * starts, and is told which there are through the virtual module
+   */
+  function watchLocales(server: ViteDevServer) {
+    const root = projectRoot()
+    if (!root)
+      return
+    const dir = localesDir(root)
+    server.watcher.add(dir)
+
+    const onChange = (file: string) => {
+      if (dirname(resolve(file)) !== dir || !file.endsWith('.json'))
+        return
+      const module = server.moduleGraph.getModuleById(RESOLVED_VIRTUAL_PLUGINS_ID)
+      if (module)
+        server.moduleGraph.invalidateModule(module)
+      config.logger.info(`[mavonengine] Translations changed, reloading`)
       server.ws.send({ type: 'full-reload' })
     }
 
@@ -625,6 +693,36 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       res.end()
     else
       createReadStream(file).pipe(res)
+    return true
+  }
+
+  /**
+   * A translations file of the project, read from disk on every request. A locale the project has no file for is
+   * answered with 404 rather than left to the page fallback, which would send the game HTML. Left alone when the
+   * project has no `locales/`, e.g. for a game that serves translations of its own there
+   */
+  function serveLocale(url: string, req: IncomingMessage, res: ServerResponse): boolean {
+    const root = projectRoot()
+    if (!root || !existsSync(localesDir(root)))
+      return false
+
+    const name = LOCALE_URL_RE.exec(url)![1]
+    const file = localeFiles(root).find(candidate => candidate.locale === name)
+    if (!file) {
+      res.statusCode = 404
+      res.setHeader('Content-Type', 'application/json')
+      res.end(JSON.stringify({ error: `No translations for ${name}` }))
+      return true
+    }
+
+    res.statusCode = 200
+    res.setHeader('Content-Type', 'application/json')
+    res.setHeader('Content-Length', statSync(file.path).size)
+    res.setHeader('Cache-Control', 'no-store')
+    if (req.method === 'HEAD')
+      res.end()
+    else
+      createReadStream(file.path).pipe(res)
     return true
   }
 
@@ -1214,7 +1312,7 @@ export function entryVersions(plugins: Pick<EnabledPlugin, 'entry'>[]): Map<stri
  * Source of `virtual:mavonengine/plugins`. With `versions` (dev), each import carries its entry's version, so a rebuilt
  * plugin isn't taken from the browser's cache
  */
-export function generatePluginsModule(plugins: Pick<EnabledPlugin, 'package' | 'entry' | 'options'>[], shipped?: Map<string, string[]>, versions?: Map<string, number>): string {
+export function generatePluginsModule(plugins: Pick<EnabledPlugin, 'package' | 'entry' | 'options'>[], shipped?: Map<string, string[]>, versions?: Map<string, number>, locales?: ProjectLocales): string {
   const imports = plugins.map((plugin, i) => {
     const version = versions?.get(plugin.entry)
     const url = `${plugin.entry.split('\\').join('/')}${version === undefined
@@ -1233,6 +1331,21 @@ export function generatePluginsModule(plugins: Pick<EnabledPlugin, 'package' | '
       fields.push(`shippedAssets: ${JSON.stringify(shipped.get(plugin.package) ?? [])}`)
     return `  { ${fields.join(', ')} },`
   })
+
+  // Only said when the project has translations: `Game.usePlugins()` reads it off the list
+  if (locales && (locales.available.length || locales.default !== DEFAULT_LOCALE)) {
+    return [
+      ...imports,
+      '',
+      'const plugins = [',
+      ...entries,
+      ']',
+      `plugins.locales = ${JSON.stringify(locales)}`,
+      '',
+      'export default plugins',
+      '',
+    ].join('\n')
+  }
 
   return [
     ...imports,

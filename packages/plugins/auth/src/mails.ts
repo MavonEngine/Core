@@ -1,3 +1,5 @@
+import type { Say } from './messages'
+import { english } from './messages'
 import { escapeHtml } from './pages'
 import { RESET_PASSWORD_MINUTES, VERIFY_EMAIL_HOURS } from './protocol'
 
@@ -26,38 +28,41 @@ function paragraph(text: string): string {
 }
 
 /** The link as text too, for mail clients that hide the button */
-function fallback(url: string): string {
-  return `<p style="margin: 0 0 16px; font-size: 13px; color: #6b7080;">Or open this link: <a href="${escapeHtml(url)}" style="color: #3b5bdb; word-break: break-all;">${escapeHtml(url)}</a></p>`
+function fallback(url: string, label: string): string {
+  return `<p style="margin: 0 0 16px; font-size: 13px; color: #6b7080;">${escapeHtml(label)} <a href="${escapeHtml(url)}" style="color: #3b5bdb; word-break: break-all;">${escapeHtml(url)}</a></p>`
 }
 
-export function verifyEmailMail(to: string, name: string, url: string, appName?: string): MailInput {
-  const game = appName
-    ? ` for ${appName}`
-    : ''
-  const hello = `Hi ${name},`
-  const ask = `Please confirm that ${to} is your email address${game}.`
-  const expiry = `The link works for ${VERIFY_EMAIL_HOURS} hours. If you didn't make this account, you can ignore this mail.`
+/**
+ * The mail with the link to confirm an email. `say` gives the plugin's texts in the language of whoever it is for,
+ * English by default
+ */
+export function verifyEmailMail(to: string, name: string, url: string, appName?: string, say: Say = english): MailInput {
+  const hello = say('mail.greeting', { name })
+  const ask = appName
+    ? say('mail.verify.askFor', { email: to, appName })
+    : say('mail.verify.ask', { email: to })
+  const expiry = say('mail.verify.expiry', { hours: VERIFY_EMAIL_HOURS })
   return {
     to,
-    subject: 'Confirm your email address',
+    subject: say('mail.verify.subject'),
     preheader: ask,
     text: `${hello}\n\n${ask}\n\n${url}\n\n${expiry}`,
-    html: paragraph(hello) + paragraph(ask) + button(url, 'Confirm my email') + fallback(url) + paragraph(expiry),
+    html: paragraph(hello) + paragraph(ask) + button(url, say('mail.verify.button')) + fallback(url, say('mail.openLink')) + paragraph(expiry),
   }
 }
 
-export function resetPasswordMail(to: string, name: string, url: string, appName?: string): MailInput {
-  const game = appName
-    ? ` on ${appName}`
-    : ''
-  const hello = `Hi ${name},`
-  const ask = `Someone asked to reset the password of your account ${name}${game}. Choose a new one with this link.`
-  const expiry = `The link works for ${RESET_PASSWORD_MINUTES} minutes, once. If it wasn't you, ignore this mail: your password stays as it is.`
+/** The mail with the link to reset a password, see `verifyEmailMail()` */
+export function resetPasswordMail(to: string, name: string, url: string, appName?: string, say: Say = english): MailInput {
+  const hello = say('mail.greeting', { name })
+  const ask = appName
+    ? say('mail.reset.askFor', { name, appName })
+    : say('mail.reset.ask', { name })
+  const expiry = say('mail.reset.expiry', { minutes: RESET_PASSWORD_MINUTES })
   return {
     to,
-    subject: 'Reset your password',
-    preheader: 'Choose a new password',
+    subject: say('mail.reset.subject'),
+    preheader: say('mail.reset.preheader'),
     text: `${hello}\n\n${ask}\n\n${url}\n\n${expiry}`,
-    html: paragraph(hello) + paragraph(ask) + button(url, 'Choose a new password') + fallback(url) + paragraph(expiry),
+    html: paragraph(hello) + paragraph(ask) + button(url, say('mail.reset.button')) + fallback(url, say('mail.openLink')) + paragraph(expiry),
   }
 }

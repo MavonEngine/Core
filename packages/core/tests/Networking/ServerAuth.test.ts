@@ -82,8 +82,8 @@ describe('server auth', () => {
     })
 
     expect(server.authProvider).toBeUndefined()
-    expect(await authorize(undefined, request)).toBe(true)
-    expect(await authorize('Bearer anything', request)).toBe(true)
+    expect(await authorize(undefined, request)).toEqual({})
+    expect(await authorize('Bearer anything', request)).toEqual({})
     await server.stop()
   })
 
@@ -107,7 +107,7 @@ describe('server auth', () => {
       ],
     })
 
-    expect(await authorize(undefined, request)).toBe(true)
+    expect(await authorize(undefined, request)).toEqual({})
     expect(await authorize(undefined, request)).toBe(403)
     expect(await authorize(undefined, request)).toBe(451)
     await server.stop()
