@@ -2,16 +2,13 @@ import type { ClientPlugin, ClientPluginContext } from '@mavonengine/core/Plugin
 import type { ErrorResponse, PlanInfo, PlansResponse, ReturnResult, StripeErrorCode, SubscriptionInfo, SubscriptionsMessage, SubscriptionsResponse, UrlResponse } from './protocol'
 import { AUTH_EVENT, sessionToken } from '@mavonengine/auth/client'
 import { FAILED_EVENT, failureValues, registerStripeNodes } from './nodes'
-import { activeSubscription, DEFAULT_PATH, ERROR_MESSAGES, isErrorCode, isReturnResult, RESULT_PARAM, SESSION_PARAM, SUBSCRIPTION_EVENTS, SUBSCRIPTIONS_MESSAGE } from './protocol'
+import { activeSubscription, DEFAULT_PATH, ERROR_MESSAGES, isErrorCode, isReturnResult, RESULT_PARAM, SESSION_PARAM, SUBSCRIPTION_EVENTS, SUBSCRIPTIONS_CHANGE_EVENT, SUBSCRIPTIONS_MESSAGE } from './protocol'
 
 export { stripeNodes } from './nodes'
 export type { StripeNodeSide } from './nodes'
 export * from './protocol'
 
 const TRAILING_SLASHES_RE = /\/+$/
-
-/** Dispatched on `window` whenever what is known of the player's subscriptions changed, with them as `detail` */
-export const SUBSCRIPTIONS_EVENT = 'mavonengine:stripe'
 
 /** A request the server turned down. `code` says why, `message` in words to show the player */
 export class StripeError extends Error {
@@ -46,6 +43,8 @@ let known: SubscriptionInfo[] = []
 let loaded = false
 const listeners = new Set<(subscriptions: readonly SubscriptionInfo[]) => void>()
 let socket: Socket | undefined
+/** The game the plugin is set up in, whose listeners are told of changes: `game.on(SUBSCRIPTIONS_CHANGE_EVENT, …)` */
+let game: { trigger?(name: string, event?: unknown): void } | undefined
 /** Fires the plugin's events in the logic graphs, once the plugin is set up on a core that has events for plugins */
 let tellGraphs: ((event: string, values: Record<string, string>) => void) | undefined
 
@@ -62,8 +61,7 @@ function keep(subscriptions: unknown): SubscriptionInfo[] {
       // One listener's mistake isn't the others' to miss the change for
     }
   }
-  if (typeof window !== 'undefined')
-    window.dispatchEvent(new CustomEvent(SUBSCRIPTIONS_EVENT, { detail: known }))
+  game?.trigger?.(SUBSCRIPTIONS_CHANGE_EVENT, known)
   return known
 }
 
@@ -291,6 +289,7 @@ export default {
     known = []
     loaded = false
     socket = undefined
+    game = ctx.game as typeof game
 
     // Cores before 0.0.32 have no events for plugins
     tellGraphs = typeof ctx.triggerGraphEvent === 'function'

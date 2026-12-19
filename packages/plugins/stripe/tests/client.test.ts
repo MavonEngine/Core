@@ -3,7 +3,7 @@
 import type { SubscriptionInfo } from '../src/client'
 import { AUTH_EVENT, STORAGE_KEY } from '@mavonengine/auth/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import plugin, { cancel, checkoutUrl, completeCheckout, current, isLoaded, isSubscribed, onChange, plans, portalUrl, StripeError, subscriptions, SUBSCRIPTIONS_EVENT, SUBSCRIPTIONS_MESSAGE } from '../src/client'
+import plugin, { cancel, checkoutUrl, completeCheckout, current, isLoaded, isSubscribed, onChange, plans, portalUrl, StripeError, subscriptions, SUBSCRIPTIONS_CHANGE_EVENT, SUBSCRIPTIONS_MESSAGE } from '../src/client'
 
 const session = {
   token: 'tok-1',
@@ -125,10 +125,11 @@ describe('stripe client', () => {
     })
     const heard = vi.fn()
     const stop = onChange(heard)
-    const onWindow = vi.fn()
-    window.addEventListener(SUBSCRIPTIONS_EVENT, onWindow)
+    const trigger = vi.fn()
 
-    setup()
+    setup({
+      game: { trigger },
+    })
     expect(isLoaded()).toBe(false)
     await vi.waitFor(() => expect(isLoaded()).toBe(true))
 
@@ -138,9 +139,8 @@ describe('stripe client', () => {
     expect(isSubscribed('pro')).toBe(true)
     expect(isSubscribed('plus')).toBe(false)
     expect(heard).toHaveBeenCalledWith([pro])
-    expect(onWindow).toHaveBeenCalled()
+    expect(trigger).toHaveBeenCalledWith(SUBSCRIPTIONS_CHANGE_EVENT, [pro])
     stop()
-    window.removeEventListener(SUBSCRIPTIONS_EVENT, onWindow)
   })
 
   it('asks nothing while logged out', async () => {

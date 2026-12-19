@@ -14,6 +14,9 @@ export const SESSION_PARAM = 'stripe_session'
 /** Sent to a player's game with its subscriptions, when it connects and whenever they change: a `SubscriptionsMessage` */
 export const SUBSCRIPTIONS_MESSAGE = 'stripe:subscriptions'
 
+/** The game event the client plugin triggers whenever what is known of the player's subscriptions changed: `game.on(SUBSCRIPTIONS_CHANGE_EVENT, (subscriptions: SubscriptionInfo[]) => …)` */
+export const SUBSCRIPTIONS_CHANGE_EVENT = 'stripe:change'
+
 /** A plan's id, as in the options and the requests: `pro`, `supporter-yearly` */
 export const PLAN_ID_RE = /^[a-z][a-z0-9_-]{0,31}$/
 
