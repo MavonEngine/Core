@@ -101,7 +101,7 @@ export default class PlayerController extends GameObject {
     }
   }
 
-  updateFromNetwork(entityData: any) {
+  updateFromNetwork(entityData: Record<string, unknown>) {
     this.player.updateFromNetwork(entityData)
 
     NetworkManager.getInstance().dropCommandsAtSequenceId(this.player.lastProcessedSequenceId)

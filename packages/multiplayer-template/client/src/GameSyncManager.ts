@@ -13,6 +13,9 @@ import Character from './Entities/Player'
 import ClientServerNpc from './Entities/ServerNpc'
 import Trees from './World/Trees'
 
+/** An entity as the server's state sync sends it: its serialized fields, by its type */
+type SyncedEntity = { id: string, $typeName: string } & Record<string, unknown>
+
 // The Say in Chat node: graphs using it run on the server, but the editor needs to know it to edit them
 registerChatNodes()
 
@@ -49,8 +52,8 @@ export default class GameSyncManager implements GameObjectInterface {
       }
     })
 
-    this.networkManager.socket.on(ServerCommand.SV_REMOVE_ENTITY, (data: any) => {
-      this.handleEntityRemove(data.id)
+    this.networkManager.socket.on(ServerCommand.SV_REMOVE_ENTITY, (data) => {
+      this.handleEntityRemove((data as { id: string }).id)
     })
 
     this.listenForNpcClicks()
@@ -144,8 +147,8 @@ export default class GameSyncManager implements GameObjectInterface {
 
   update(_delta: number) { }
 
-  private handleStateUpdate(data: any) {
-    const updatedEntities: any[] = data.entities
+  private handleStateUpdate(data: { entities: SyncedEntity[], tracked: string[] }) {
+    const updatedEntities = data.entities
 
     for (const inEntity of updatedEntities) {
       const existing = Game.instance().world.entities.items.get(inEntity.id)
