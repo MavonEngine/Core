@@ -160,7 +160,12 @@ export default class NetworkManager extends EventEmitter {
     })
 
     this._socket.on(ServerCommand.SV_STATE, data => this.trackServerState(data as unknown as StatePacket))
-    this._socket.on(ServerCommand.SV_REMOVE_ENTITY, data => this.serverView.entities.delete((data as unknown as { id: string }).id))
+    // geckos.io hands a reliable message to the socket's first listener only, and this is it: passed on to the game's
+    // listeners (`on(ServerCommand.SV_REMOVE_ENTITY)`), which would never hear of a removal otherwise
+    this._socket.on(ServerCommand.SV_REMOVE_ENTITY, (data) => {
+      this.serverView.entities.delete((data as unknown as { id: string }).id)
+      this.trigger(ServerCommand.SV_REMOVE_ENTITY, data)
+    })
     this._socket.on(ServerCommand.SV_SYNC, data => this.trigger('sync', data as unknown as SyncSnapshot))
 
     this._socket.onConnect((error) => {
