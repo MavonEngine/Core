@@ -32,7 +32,16 @@ export interface CommandPacket<T extends Command | string> {
  * The world as one client should see it, sent every server tick
  */
 export interface StatePacket<TEntity = unknown> extends CommandPacket<ServerCommand.SV_STATE> {
+  /**
+   * The entities that changed, are new to this client, are its own player or are due their periodic refresh: an
+   * entity that did none of these since it was last sent is left out, and stays as the client has it
+   */
   entities: TEntity[]
+  /**
+   * The id of every entity this client is synced, those left out of `entities` included. An entity not in it is out
+   * of the client's sync distance (or gone): the client can drop it
+   */
+  tracked: string[]
   /** Number of the server tick this state was taken in. Goes up by one per tick, so a gap means a lost packet */
   tick: number
   /** Epoch ms on the server when the state was taken */

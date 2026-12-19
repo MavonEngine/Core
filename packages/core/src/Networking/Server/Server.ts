@@ -618,16 +618,28 @@ export default abstract class Server<TClient extends GameObject> implements Serv
   }
 
   /**
-   * Send full state update to all clients.
+   * Seconds between two sends of an entity that did not change, so a client that lost the state packet with its last
+   * change (SV_STATE goes over the unreliable channel) catches up. Each entity has its own tick in the interval, so the
+   * refreshes are spread over it rather than sent all at once
+   */
+  protected stateRefreshSeconds = 1
+
+  /**
+   * Send every client its state update: to a player, the entities in its sync distance that changed, are new to it,
+   * are itself or are due their refresh, with the ids of all it is synced; to an editor, every synced entity.
    */
   private stateSync() {
-    const trackedEntitiesForMarkingSyncd = new Map<string, NetworkedActor>() // Renamed to avoid confusion
+    // The entities that changed or came into a player's range this tick: once everyone has been sent them, they no
+    // longer need syncing
+    const sentForSync = new Map<string, NetworkedActor>()
+    const refreshTicks = Math.max(1, Math.round(this.game.tickRate * this.stateRefreshSeconds))
 
     this.gameSocket.connectionsManager.connections.forEach((con, id) => {
       if (this.editorChannels.has(id!)) {
-        this.sendState(con.channel, [
+        const entities = [
           ...this.game.world.entities.items.values(),
-        ].filter(entity => this.isSynced(entity)), null)
+        ].filter(entity => this.isSynced(entity))
+        this.sendState(con.channel, entities, entities.map(entity => entity.id), null)
         return
       }
 
@@ -635,53 +647,39 @@ export default abstract class Server<TClient extends GameObject> implements Serv
       if (!player)
         return
 
-      const entitiesToSend: GameObject[] = [] // Renamed for clarity
-
-      // Create a temporary set of entities that should be tracked for this player in this tick
-      const currentTickTrackedEntities = new Set<string>()
-      // Copied, because entities out of range are deleted from the player's set below
-      const previouslyTracked = this.net.enabled
-        ? new Set(player.trackedEntities)
-        : undefined
+      const entitiesToSend: GameObject[] = []
+      const tracked = new Set<string>()
+      const previouslyTracked = player.trackedEntities
 
       this.game.world.entities.items.forEach((entity) => {
         if (!this.isSynced(entity))
           return
+        if (player.position.distanceTo(entity.position) >= this.getStateSyncDistance())
+          return
 
-        const isWithinDistance = player.position.distanceTo(entity.position) < this.getStateSyncDistance()
+        tracked.add(entity.id)
 
-        if (isWithinDistance) {
-          // If within distance, always include it in the state update for this player
-          entitiesToSend.push(entity)
-          currentTickTrackedEntities.add(entity.id)
+        // An entity that tracks no changes of its own is sent every tick, as it always was
+        const changed = !(entity instanceof NetworkedGameObject) || (entity as NetworkedActor).needsSync
+        const isNew = !previouslyTracked.has(entity.id)
+        const refresh = (this.tickCount + refreshOffset(entity.id)) % refreshTicks === 0
+        if (!changed && !isNew && !refresh && entity !== player)
+          return
 
-          // If this entity has "needsSync" set, or if it's new for this player,
-          // we want to ensure its state is considered for marking as synced globally.
-          // This ensures that actual movement flags are reset.
-          if ((entity as NetworkedActor).needsSync || !player.trackedEntities.has(entity.id)) {
-            if (!trackedEntitiesForMarkingSyncd.has(entity.id)) {
-              trackedEntitiesForMarkingSyncd.set(entity.id, entity as NetworkedActor)
-            }
-          }
-        }
-        else {
-          // If outside distance, ensure it's removed from trackedEntities for this player
-          player.trackedEntities.delete(entity.id)
-        }
+        entitiesToSend.push(entity)
+        if ((changed || isNew) && entity instanceof NetworkedGameObject)
+          sentForSync.set(entity.id, entity as NetworkedActor)
       })
 
-      if (previouslyTracked)
-        this.recordSyncChanges(id!, previouslyTracked, currentTickTrackedEntities)
+      if (this.net.enabled)
+        this.recordSyncChanges(id!, previouslyTracked, tracked)
 
-      // Update the player's trackedEntities to reflect the current tick's within-distance entities
-      // This is crucial for correctly handling re-entry.
-      player.trackedEntities = currentTickTrackedEntities
+      player.trackedEntities = tracked
 
-      this.sendState(con.channel, entitiesToSend, player.lastProcessedSequenceId)
+      this.sendState(con.channel, entitiesToSend, [...tracked], player.lastProcessedSequenceId)
     })
 
-    // Mark entities as synced ONLY if they were actually sent to at least one client
-    trackedEntitiesForMarkingSyncd.forEach(entity => entity.markSyncd())
+    sentForSync.forEach(entity => entity.markSyncd())
   }
 
   /**
@@ -722,12 +720,13 @@ export default abstract class Server<TClient extends GameObject> implements Serv
   }
 
   /**
-   * Send `entities` to one client. `ack` is the sequence id of the last input of this client that was processed,
+   * Send `entities` to one client, with the ids of all it is synced (`tracked`). `ack` is the sequence id of the last input of this client that was processed,
    * null for a client without a player (the editor).
    */
-  private sendState(channel: ServerChannel, entities: GameObject[], ack: number | null) {
+  private sendState(channel: ServerChannel, entities: GameObject[], tracked: string[], ack: number | null) {
     const state: StatePacket<GameObject> = {
       entities,
+      tracked,
       sequenceId: 0,
       type: ServerCommand.SV_STATE,
       tick: this.tickCount,
@@ -744,6 +743,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
         tick: state.tick,
         bytes: Buffer.byteLength(json),
         entities: entities.length,
+        tracked: tracked.length,
       })
       for (const entity of entities)
         this.lastSentTick.set(entity.id, state.tick)
@@ -1572,4 +1572,12 @@ export default abstract class Server<TClient extends GameObject> implements Serv
 
     this.metrics.cpu.log()
   }
+}
+
+/** Which tick of the refresh interval an entity is resent in when it did not change: the same for it every interval */
+function refreshOffset(id: string): number {
+  let hash = 0
+  for (let i = 0; i < id.length; i++)
+    hash = (hash * 31 + id.charCodeAt(i)) >>> 0
+  return hash
 }
