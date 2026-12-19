@@ -123,7 +123,10 @@ export default class Server extends BaseServer<Player> {
     return player
   }
 
-  protected onCommand(command: CommandPacket<string> & { playerId: string }, _delta: number): void {
+  // The game's own commands as well as the engine's: `type` is any command name, and a command without a player is left
+  protected onCommand(command: CommandPacket<string> & { playerId?: string }, _delta: number): void {
+    if (!command.playerId)
+      return
     const player = this.game.world.entities.items.get(command.playerId) as Player | null
     if (!player || player.isDead())
       return
