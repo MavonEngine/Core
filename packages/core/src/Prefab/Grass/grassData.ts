@@ -10,7 +10,7 @@ import { readProps } from '../Sky/props'
 export const GRASS_TYPE = 'prefab:Grass'
 
 /** The most grass types a layer has */
-export const MAX_GRASS_TYPES = 8
+export const MAX_GRASS_TYPES = 16
 
 /** One kind of grass a layer grows: a lawn, a meadow, tall prairie, reeds... Where it grows is the type map's */
 export interface GrassType {
@@ -43,7 +43,26 @@ export interface GrassType {
   roughness: number
   /** How much light comes through a blade lit from behind, 0 – 1 */
   translucency: number
+  /**
+   * Share of its blades that carry a head at the tip, 0 – 1: a seed head, an ear or a flower. Those blades are thin
+   * stems, and droop under it
+   */
+  seedHeads: number
+  /** A spike (a seed head, an ear, a cattail, a plume) along the stem's top, or a flower (petals round a middle) on it */
+  headShape: GrassHeadShape
+  /** A spike's length, of its blade's height */
+  headLength: number
+  /** A spike's thickness or a flower's breadth (m) */
+  headWidth: number
+  /** A spike's colour, or a flower's petals' (CSS) */
+  headColor: string
+  /** A flower's middle (CSS) */
+  headCenterColor: string
+  /** How far a head bows its stem over, 0 – 1 */
+  headDroop: number
 }
+
+export type GrassHeadShape = 'spike' | 'flower'
 
 export const GRASS_TYPE_DEFAULTS: GrassType = {
   name: 'grass',
@@ -60,6 +79,13 @@ export const GRASS_TYPE_DEFAULTS: GrassType = {
   clumping: 0.6,
   roughness: 0.45,
   translucency: 0.5,
+  seedHeads: 0,
+  headShape: 'spike',
+  headLength: 0.2,
+  headWidth: 0.03,
+  headColor: '#b5a77a',
+  headCenterColor: '#4a3520',
+  headDroop: 0.3,
 }
 
 export interface GrassProps {
@@ -117,6 +143,12 @@ export function grassTypeFrom(props?: Record<string, unknown>): GrassType {
   out.clumping = unit(out.clumping)
   out.roughness = Math.min(1, Math.max(0.05, out.roughness))
   out.translucency = unit(out.translucency)
+  out.seedHeads = unit(out.seedHeads)
+  if (out.headShape !== 'spike' && out.headShape !== 'flower')
+    out.headShape = 'spike'
+  out.headLength = Math.min(0.8, Math.max(0.02, out.headLength))
+  out.headWidth = Math.min(0.5, Math.max(0.002, out.headWidth))
+  out.headDroop = unit(out.headDroop)
   return out
 }
 

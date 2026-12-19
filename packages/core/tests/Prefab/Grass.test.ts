@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { vegetationBrushes } from '../../src/Brushes/vegetationBrushes'
 import { buildBladeChunk, CHUNK_SIZE, nearestClump } from '../../src/Prefab/Grass/grassBlades'
 import { DensityMap, GRASS_DEFAULTS, GRASS_TYPE_DEFAULTS, grassPropsFrom, TypeMap } from '../../src/Prefab/Grass/grassData'
+import { flowerGeometry, spikeGeometry } from '../../src/Prefab/Grass/grassGeometry'
 import { registerVegetation } from '../../src/Prefab/vegetation'
 
 describe('densityMap', () => {
@@ -197,6 +198,58 @@ describe('buildBladeChunk', () => {
   })
 })
 
+describe('heads', () => {
+  const props = {
+    ...structuredClone(GRASS_DEFAULTS),
+    size: 32,
+  }
+  const map = new DensityMap(64, 32)
+  map.data.fill(255)
+  const build = (type: Partial<GrassType>) => buildBladeChunk(map, {
+    ...props,
+    types: [
+      {
+        ...GRASS_TYPE_DEFAULTS,
+        clumping: 0,
+        ...type,
+      },
+    ],
+  }, 0, 0, { x: 0, y: 0, z: 0 })
+
+  it('puts heads on the share of blades its type says, of its shape, on thin stems bowed over', () => {
+    const bare = build({ seedHeads: 0 })
+    expect(bare.spikes.length + bare.flowers.length).toBe(0)
+
+    const spiked = build({ seedHeads: 0.3, headDroop: 1 })
+    expect(spiked.flowers.length).toBe(0)
+    expect(spiked.spikes.length / spiked.count).toBeGreaterThan(0.25)
+    expect(spiked.spikes.length / spiked.count).toBeLessThan(0.35)
+    // The same blades as without heads, but those with one thinner and leaning further
+    expect(spiked.offsets).toEqual(bare.offsets)
+    for (const i of spiked.spikes.subarray(0, 50)) {
+      expect(spiked.params[i * 4 + 2]).toBeLessThan(bare.params[i * 4 + 2]!)
+      expect(Math.hypot(spiked.clumps[i * 4]!, spiked.clumps[i * 4 + 1]!)).toBeGreaterThan(Math.hypot(bare.clumps[i * 4]!, bare.clumps[i * 4 + 1]!))
+    }
+
+    const flowered = build({ seedHeads: 0.3, headShape: 'flower' })
+    expect(flowered.spikes.length).toBe(0)
+    expect(Array.from(flowered.flowers)).toEqual(Array.from(spiked.spikes))
+  })
+
+  it('builds heads whose triangles stay within their points', () => {
+    for (const geometry of [
+      spikeGeometry(4),
+      flowerGeometry(8),
+    ]) {
+      const points = geometry.getAttribute('position').count
+      const index = Array.from(geometry.index!.array)
+      expect(index.length % 3).toBe(0)
+      expect(Math.max(...index)).toBeLessThan(points)
+      expect(geometry.getAttribute('uv').count).toBe(points)
+    }
+  })
+})
+
 describe('typeMap', () => {
   it('paints a type with a ragged edge, saves it and comes back', () => {
     const types = new TypeMap(64, 32)
@@ -224,7 +277,7 @@ describe('typeMap', () => {
     expect(back.data).toEqual(types.data)
   })
 
-  it('reads a layer\'s types, at most eight, sensible where they say nonsense', () => {
+  it('reads a layer\'s types, at most sixteen, sensible where they say nonsense', () => {
     const props = grassPropsFrom({
       types: [
         {
@@ -233,10 +286,10 @@ describe('typeMap', () => {
           clumping: 7,
         },
         'not a type',
-        ...Array.from({ length: 12 }, (_, i) => ({ name: `t${i}` })),
+        ...Array.from({ length: 20 }, (_, i) => ({ name: `t${i}` })),
       ],
     })
-    expect(props.types).toHaveLength(8)
+    expect(props.types).toHaveLength(16)
     expect(props.types[0]!.name).toBe('lawn')
     expect(props.types[0]!.height).toEqual([0.04, 0.08])
     expect(props.types[0]!.clumping).toBe(1)

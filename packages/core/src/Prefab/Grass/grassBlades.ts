@@ -13,6 +13,9 @@ export const CHUNK_SIZE = 16
 /** At full clumping: how far a blade is drawn towards its clump's centre (of the way), and leans out from it */
 const CLUMP_PULL = 0.15
 const CLUMP_LEAN = 0.35
+/** A blade with a head: how thin its stem is, of a blade's width, and how far a full droop leans it */
+const STEM_WIDTH = 0.45
+const HEAD_DROOP = 0.7
 
 /** A 0 – 1 of a clump cell's own, the `k`th, for the layer's seed */
 function cellRandom(ix: number, iz: number, seed: number, k: number): number {
@@ -52,6 +55,9 @@ export interface BladeChunk {
   params: Float32Array
   /** Its lean at rest (x, z: the way and how far, 0 – about 0.6), its shade 0 – 1 (its clump's, mostly), its type */
   clumps: Float32Array
+  /** The blades carrying a head, by its shape: their indices */
+  spikes: Uint32Array
+  flowers: Uint32Array
   /** World bounds of the roots: min x, y, z, max x, y, z */
   bounds: [number, number, number, number, number, number]
 }
@@ -83,6 +89,8 @@ export function buildBladeChunk(
   const offsets = new Float32Array(tries * 3)
   const params = new Float32Array(tries * 4)
   const clumps = new Float32Array(tries * 4)
+  const spikes: number[] = []
+  const flowers: number[] = []
   const bounds: BladeChunk['bounds'] = [
     Infinity,
     Infinity,
@@ -153,6 +161,22 @@ export function buildBladeChunk(
     // null: no grass here (under water)
     if (ground_ === null)
       continue
+    // A head on it: as random as its others, from them. A thin stem, bowed over the way it leans
+    const headed = type.seedHeads > 0 && (own * 7919.31 + tall * 104.729) % 1 < type.seedHeads
+    if (headed) {
+      const lean = Math.hypot(leanX, leanZ)
+      const [wayX, wayZ] = lean > 1e-4
+        ? [leanX / lean, leanZ / lean]
+        : [
+            Math.cos(own * Math.PI * 2),
+            Math.sin(own * Math.PI * 2),
+          ]
+      leanX += wayX * type.headDroop * HEAD_DROOP
+      leanZ += wayZ * type.headDroop * HEAD_DROOP
+      ;(type.headShape === 'flower'
+        ? flowers
+        : spikes).push(count)
+    }
     const y = ground_ ?? origin.y
     const [minHeight, maxHeight] = type.height
     offsets[count * 3] = x
@@ -161,7 +185,7 @@ export function buildBladeChunk(
     // Thinner grass is shorter too
     params[count * 4] = angle
     params[count * 4 + 1] = (minHeight + (maxHeight - minHeight) * tallness) * (0.55 + 0.45 * density)
-    params[count * 4 + 2] = type.width * (0.75 + 0.5 * own)
+    params[count * 4 + 2] = type.width * (0.75 + 0.5 * own) * (headed ? STEM_WIDTH : 1)
     params[count * 4 + 3] = own
     clumps[count * 4] = leanX
     clumps[count * 4 + 1] = leanZ
@@ -180,6 +204,8 @@ export function buildBladeChunk(
     offsets: offsets.subarray(0, count * 3),
     params: params.subarray(0, count * 4),
     clumps: clumps.subarray(0, count * 4),
+    spikes: new Uint32Array(spikes),
+    flowers: new Uint32Array(flowers),
     bounds,
   }
 }
