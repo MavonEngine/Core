@@ -6,7 +6,7 @@ import type StripeStore from './store'
 import type { OrderRecord, SubscriptionRecord } from './store'
 import type { Stripe } from './stripe'
 import { PLAN_ID_RE } from './protocol'
-import { currencyDigits, formatAmount, idOf, isStripeError } from './stripe'
+import { currencyDigits, formatAmount, idOf, isStripeError, wholeUnitsOnly } from './stripe'
 
 /**
  * The plugin's pages in the game server's admin panel (`/admin/stripe/`): every subscription with its account and
@@ -644,6 +644,9 @@ function pricedFromForm(form: Record<string, string>, what: string): { id: strin
   if (!decimals)
     throw new Error('The price is a number, e.g. 4.99')
   const digits = currencyDigits(currency)
+  // 500 ISK is typed as 500, and sent to Stripe as 50000
+  if (wholeUnitsOnly(currency) && decimals[1])
+    throw new Error(`A price in ${currency.toUpperCase()} has no digits after the point`)
   if ((decimals[1]?.length ?? 0) > digits)
     throw new Error(`A price in ${currency.toUpperCase()} has at most ${digits} digits after the point`)
   return {

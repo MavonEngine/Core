@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer'
 import { describe, expect, it } from 'vitest'
-import { createStripeClient, currencyDigits, formatAmount, idOf, isStripeError, signWebhook } from '../src/stripe'
+import { createStripeClient, currencyDigits, formatAmount, idOf, isStripeError, signWebhook, wholeUnitsOnly } from '../src/stripe'
 
 const SECRET = 'whsec_test'
 
@@ -57,11 +57,17 @@ describe('amounts', () => {
     expect(currencyDigits('usd')).toBe(2)
     expect(currencyDigits('jpy')).toBe(0)
     expect(currencyDigits('nonsense')).toBe(2)
+    // Stripe counts these two in hundredths, though they have none
+    expect(currencyDigits('isk')).toBe(2)
+    expect(currencyDigits('UGX')).toBe(2)
+    expect(wholeUnitsOnly('isk')).toBe(true)
+    expect(wholeUnitsOnly('jpy')).toBe(false)
   })
 
   it('says an amount in words', () => {
     expect(formatAmount(499, 'usd')).toBe('$4.99')
     expect(formatAmount(500, 'jpy')).toBe('¥500')
+    expect(formatAmount(50000, 'isk')).toBe('ISK\u00A0500')
   })
 })
 

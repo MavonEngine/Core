@@ -11,7 +11,7 @@ import { mountAdminPages } from './admin'
 import { registerStripeNodes } from './nodes'
 import { activeSubscription, boughtCount, DEFAULT_PATH, ERROR_MESSAGES, ORDERS_MESSAGE, PLAN_ID_RE, RESULT_PARAM, safeReturnTo, SESSION_PARAM, SUBSCRIPTIONS_MESSAGE } from './protocol'
 import StripeStore, { migrations } from './store'
-import { createStripeClient, idOf, isStripeError } from './stripe'
+import { createStripeClient, idOf, isStripeError, wholeUnitsOnly } from './stripe'
 
 export { stripeNodes } from './nodes'
 export type { StripeNodeSide } from './nodes'
@@ -1107,6 +1107,8 @@ async function createPlan(state: StripeState, plan: NewPlan): Promise<Plan> {
     throw new PlanError('A plan costs a whole number of the currency\'s smallest unit, above 0')
   if (!CURRENCY_RE.test(currency))
     throw new PlanError('A currency is three letters, e.g. usd')
+  if (wholeUnitsOnly(currency) && amount % 100 !== 0)
+    throw new PlanError(`Stripe counts ${currency.toUpperCase()} in hundredths that are always 00: ${Math.round(amount / 100) || 1} ${currency.toUpperCase()} is the amount ${(Math.round(amount / 100) || 1) * 100}`)
   if (!INTERVALS.includes(interval) || !Number.isInteger(intervalCount) || intervalCount < 1)
     throw new PlanError('A period is a number of days, weeks, months or years')
   if (trialDays !== undefined && (!Number.isInteger(trialDays) || trialDays < 0))
@@ -1167,6 +1169,8 @@ async function createProduct(state: StripeState, product: NewProduct): Promise<P
     throw new PlanError('A product costs a whole number of the currency\'s smallest unit, above 0')
   if (!CURRENCY_RE.test(currency))
     throw new PlanError('A currency is three letters, e.g. usd')
+  if (wholeUnitsOnly(currency) && amount % 100 !== 0)
+    throw new PlanError(`Stripe counts ${currency.toUpperCase()} in hundredths that are always 00: ${Math.round(amount / 100) || 1} ${currency.toUpperCase()} is the amount ${(Math.round(amount / 100) || 1) * 100}`)
   await freshPlans(state, true)
   if (state.products.has(id))
     throw new PlanError(`There is a product "${id}" already`)

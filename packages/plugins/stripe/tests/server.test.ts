@@ -1231,6 +1231,8 @@ describe('plans made in Stripe', () => {
     await expect(api.createPlan({ ...gold, id: 'Gold!' })).rejects.toBeInstanceOf(PlanError)
     await expect(api.createPlan({ ...gold, amount: 9.99 })).rejects.toThrow('whole number')
     await expect(api.createPlan({ ...gold, currency: 'dollars' })).rejects.toThrow('three letters')
+    await expect(api.createPlan({ ...gold, amount: 520, currency: 'isk' })).rejects.toThrow('5 ISK is the amount 500')
+    await expect(api.createPlan({ ...gold, amount: 999, currency: 'ugx' })).rejects.toThrow('hundredths')
     await expect(api.createPlan({ ...gold, name: ' ' })).rejects.toThrow('name')
     expect(requestsTo(stripe, 'POST', '/v1/prices')).toHaveLength(0)
   })
@@ -1481,6 +1483,9 @@ describe('the admin panel', () => {
     expect(planFromForm({ ...form, amount: '500', currency: 'JPY' })).toMatchObject({ amount: 500, currency: 'jpy' })
     expect(() => planFromForm({ ...form, amount: '4.999' })).toThrow('at most 2 digits')
     expect(() => planFromForm({ ...form, amount: '500.5', currency: 'jpy' })).toThrow('at most 0 digits')
+    // Stripe takes 500 ISK as 50000
+    expect(planFromForm({ ...form, amount: '500', currency: 'isk' }).amount).toBe(50000)
+    expect(() => planFromForm({ ...form, amount: '500.50', currency: 'ISK' })).toThrow('no digits after the point')
     expect(planFromForm({ ...form, amount: '5', interval: 'fortnight' }).interval).toBe('month')
   })
 

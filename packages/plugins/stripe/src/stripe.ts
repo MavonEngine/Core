@@ -83,8 +83,24 @@ export function idOf(value: unknown): string | undefined {
     : undefined
 }
 
-/** How many digits a currency has after the point: 2 for usd, 0 for jpy */
+/**
+ * Currencies that have no smaller unit, but which Stripe's API still takes as if they had hundredths: 5 ISK is the
+ * amount 500, and the last two digits are always 00. See the special cases of https://docs.stripe.com/currencies
+ */
+const WHOLE_AS_HUNDREDTHS: ReadonlySet<string> = new Set(['isk', 'ugx'])
+
+/** Whether amounts in a currency have to be whole units of it, though Stripe counts them in hundredths: ISK and UGX */
+export function wholeUnitsOnly(currency: string): boolean {
+  return WHOLE_AS_HUNDREDTHS.has(currency.toLowerCase())
+}
+
+/**
+ * How many digits Stripe's amounts in a currency have after the point: 2 for usd, 0 for jpy. As the currency is
+ * written everywhere, but for ISK and UGX, which Stripe counts in hundredths
+ */
 export function currencyDigits(currency: string): number {
+  if (wholeUnitsOnly(currency))
+    return 2
   try {
     return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2
   }
