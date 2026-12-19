@@ -1,12 +1,12 @@
-import type { BufferGeometry } from 'three'
+import type { BufferGeometry, Vector4 } from 'three'
 import type { MeshStandardNodeMaterial } from 'three/webgpu'
 import type { PropertyField } from '../../Editor/EditorHelper'
 import type { SceneObjectData } from '../../Scene/types'
 import type { VegetationLayer } from '../vegetation'
 import type { WaterSurface } from '../waterSurfaces'
 import type { BladeChunk } from './grassBlades'
-import type { GrassProps } from './grassData'
-import { Box3, Group, InstancedBufferAttribute, InstancedBufferGeometry, MathUtils, Mesh, Sphere, Vector3 } from 'three'
+import type { GrassProps, GrassType } from './grassData'
+import { Box3, Color, Group, InstancedBufferAttribute, InstancedBufferGeometry, MathUtils, Mesh, Sphere, Vector3 } from 'three'
 import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
 import { collectPushPoints, PushPoints } from '../../Shaders/Nodes/pushPoints'
@@ -16,7 +16,7 @@ import { skyState } from '../Sky/skyState'
 import { retainWindField } from '../Sky/windFieldNode'
 import { worldWaters } from '../waterSurfaces'
 import { buildBladeChunk, CHUNK_SIZE, chunksPerSide } from './grassBlades'
-import { DensityMap, densityResolution, GRASS_DEFAULTS, grassPropsFrom } from './grassData'
+import { DensityMap, densityResolution, GRASS_DEFAULTS, grassPropsFrom, grassTypeFrom, MAX_GRASS_TYPES, TypeMap } from './grassData'
 import { bladeGeometry, createGrassMaterial, createGrassUniforms, WAVE_LENGTH } from './grassMaterial'
 
 const MAX_PUSH_POINTS = 32
@@ -29,6 +29,8 @@ const BUILDS_PER_FRAME = 4
 const FAR_SHARE = 0.35
 /** Seconds between checks whether a terrain under the grass changed */
 const GROUND_CHECK = 0.5
+
+const _color = new Color()
 
 interface Chunk {
   cx: number
@@ -58,6 +60,12 @@ let templates: { near: BufferGeometry, far: BufferGeometry } | undefined
 export default class Grass extends WithEditorHelper(GameObject) implements VegetationLayer {
   readonly props: GrassProps
   map: DensityMap
+  /** Which of its types grows in each cell */
+  typeMap: TypeMap
+  /** The type the Vegetation brush paints (and the editor's type fields show), an index into `props.types` */
+  brushType = 0
+  /** Whether the brush paints only the type, leaving the density as it is */
+  brushTypeOnly = false
   readonly group = new Group()
   readonly uniforms = createGrassUniforms()
   readonly pushPoints = new PushPoints(MAX_PUSH_POINTS)
@@ -71,6 +79,7 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
   private groundKey = ''
   private groundCheck = 0
   private encoded?: string | null
+  private encodedTypes?: string | null
   private onFrame = (delta: number) => this.frame(delta)
   private releaseWind: () => void
 
@@ -79,6 +88,7 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
     super(undefined, position)
     this.props = grassPropsFrom(data.props)
     this.map = DensityMap.fromProps(this.props)
+    this.typeMap = TypeMap.fromProps(this.props)
     // Dropped in from the asset list with nothing painted: a patch to start from
     if (!data.props)
       this.map.paint(0, 0, this.props.size * 0.4, 1, 0.5, false)
@@ -101,22 +111,83 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
         this.position.add(delta)
         this.markAllDirty()
       },
-      properties: this.properties(),
+      properties: () => this.properties(),
     })
   }
 
-  /** The props to save, the density map encoded (only again once it changed) */
+  /** The props to save, the density and type maps encoded (only again once they changed) */
   sceneProps(): Record<string, unknown> {
     if (this.encoded === undefined)
       this.encoded = this.map.encode() ?? null
+    if (this.encodedTypes === undefined)
+      this.encodedTypes = this.typeMap.encode() ?? null
     const props: Record<string, unknown> = {
       ...this.props,
-      height: [...this.props.height],
+      types: structuredClone(this.props.types),
     }
     delete props.density
+    delete props.typeMap
     if (this.encoded)
       props.density = this.encoded
+    if (this.encodedTypes)
+      props.typeMap = this.encodedTypes
     return props
+  }
+
+  // --- Its grass types ---
+
+  /** The index of the type called `name`, -1 if it has none */
+  typeIndex(name: string): number {
+    return this.props.types.findIndex(type => type.name === name)
+  }
+
+  /**
+   * Its types anew (at least one, at most MAX_GRASS_TYPES), from what each says (grassTypeFrom). Cells of a type it no
+   * longer has grow the first
+   */
+  setTypes(types: Partial<GrassType>[]): void {
+    const next = types.slice(0, MAX_GRASS_TYPES).map(type => grassTypeFrom(type as Record<string, unknown>))
+    this.props.types = next.length
+      ? next
+      : [
+          grassTypeFrom(),
+        ]
+    const count = this.props.types.length
+    const data = this.typeMap.data
+    for (let i = 0; i < data.length; i++) {
+      if (data[i]! >= count)
+        data[i] = 0
+    }
+    this.brushType = Math.min(this.brushType, count - 1)
+    this.encodedTypes = undefined
+    this.applyLook()
+    this.markAllDirty()
+  }
+
+  /**
+   * Grow type `type` (its index, or its name) in a disc around world `center`, the density as it is, with a ragged edge
+   * over its outer `falloff` (0 – 1)
+   */
+  paintType(center: Vector3, radius: number, type: number | string, falloff = 0.4): void {
+    const index = typeof type === 'string'
+      ? this.typeIndex(type)
+      : type
+    if (index < 0 || index >= this.props.types.length)
+      return
+    const area = this.typeMap.paint(center.x - this.position.x, center.z - this.position.z, radius, index, falloff)
+    if (area)
+      this.typesChanged(area)
+  }
+
+  /** Grow type `type` (its index, or its name) over the whole square */
+  fillType(type: number | string): void {
+    const index = typeof type === 'string'
+      ? this.typeIndex(type)
+      : type
+    if (index < 0 || index >= this.props.types.length)
+      return
+    this.typeMap.data.fill(index)
+    this.typesChanged()
   }
 
   /** What logging it shows: its settings, not its blades */
@@ -136,20 +207,33 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
     return Math.abs(point.x - this.position.x) <= half && Math.abs(point.z - this.position.z) <= half
   }
 
+  /** Painting grows the brush's type there too (`brushType`); with `brushTypeOnly` only that, the density as it is */
   paint(center: Vector3, radius: number, strength: number, falloff: number, erase: boolean): void {
+    if (!erase)
+      this.paintType(center, radius, this.brushType, falloff)
+    if (!erase && this.brushTypeOnly)
+      return
     const area = this.map.paint(center.x - this.position.x, center.z - this.position.z, radius, strength, falloff, erase)
     if (area)
       this.densityChanged(area)
   }
 
   snapshot(): unknown {
-    return this.map.data.slice()
+    return {
+      density: this.map.data.slice(),
+      types: this.typeMap.data.slice(),
+    }
   }
 
   restore(snapshot: unknown): void {
-    if (snapshot instanceof Uint8Array && snapshot.length === this.map.data.length) {
-      this.map.data.set(snapshot)
+    const { density, types } = (snapshot ?? {}) as { density?: unknown, types?: unknown }
+    if (density instanceof Uint8Array && density.length === this.map.data.length) {
+      this.map.data.set(density)
       this.densityChanged()
+    }
+    if (types instanceof Uint8Array && types.length === this.typeMap.data.length) {
+      this.typeMap.data.set(types)
+      this.typesChanged()
     }
   }
 
@@ -159,9 +243,19 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
     this.densityChanged()
   }
 
+  /** The type map changed, as densityChanged */
+  private typesChanged(area?: [number, number, number, number]) {
+    this.encodedTypes = undefined
+    this.chunksChanged(area)
+  }
+
   /** The density map changed, in a local square [minX, minZ, maxX, maxZ] or all of it: those chunks are built again */
   private densityChanged(area?: [number, number, number, number]) {
     this.encoded = undefined
+    this.chunksChanged(area)
+  }
+
+  private chunksChanged(area?: [number, number, number, number]) {
     if (!area) {
       this.markAllDirty()
       return
@@ -185,22 +279,24 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
     this.props.size = size
     this.props.cellSize = cellSize
     this.map = this.map.resample(densityResolution(size, cellSize), size)
+    this.typeMap = this.typeMap.resample(densityResolution(size, cellSize), size)
     this.encoded = undefined
+    this.encodedTypes = undefined
     this.dropChunks()
   }
 
   private applyLook() {
     const u = this.uniforms
     const p = this.props
-    u.baseColor.value.set(p.baseColor)
-    u.tipColor.value.set(p.tipColor)
-    u.colorVariation.value = p.colorVariation
-    u.sway.value = p.sway
-    u.windResponse.value = p.windResponse
     u.maxDistance.value = p.maxDistance
-    u.translucency.value = p.translucency
-    this.nearMaterial.roughness = p.roughness
-    this.farMaterial.roughness = p.roughness
+    // Each type's look, by its index (linear colours, as the shaders work in)
+    p.types.forEach((type, i) => {
+      _color.set(type.baseColor)
+      ;(u.typeBase.array[i] as Vector4).set(_color.r, _color.g, _color.b, type.colorVariation)
+      _color.set(type.tipColor)
+      ;(u.typeTip.array[i] as Vector4).set(_color.r, _color.g, _color.b, type.roughness)
+      ;(u.typeMotion.array[i] as Vector4).set(type.windResponse, type.sway, type.translucency, 0)
+    })
     for (const chunk of this.chunks.values()) {
       if (chunk.mesh) {
         chunk.mesh.castShadow = p.castShadow
@@ -310,7 +406,7 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
     }
     const blades = buildBladeChunk(this.map, this.props, chunk.cx, chunk.cz, this.position, ground || waters.length
       ? height
-      : undefined)
+      : undefined, this.typeMap)
     this.disposeChunk(chunk)
     chunk.blades = blades
     if (!blades.count)
@@ -320,7 +416,7 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
     const params = new InstancedBufferAttribute(blades.params, 4)
     const clumps = new InstancedBufferAttribute(blades.clumps, 4)
     // Bounds of the roots, raised by the tallest blade and widened by how far it bends
-    const reachUp = this.props.height[1]
+    const reachUp = Math.max(...this.props.types.map(type => type.height[1]))
     const box = new Box3(
       new Vector3(blades.bounds[0] - reachUp, blades.bounds[1] - 0.1, blades.bounds[2] - reachUp),
       new Vector3(blades.bounds[3] + reachUp, blades.bounds[4] + reachUp, blades.bounds[5] + reachUp),
@@ -401,6 +497,8 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
       apply()
       this.markAllDirty()
     }
+    /** The type picked */
+    const type = () => p.types[this.brushType] ?? p.types[0]!
     return [
       slider('size (m)', 2, 1024, 1, () => p.size, v => this.resize(v, p.cellSize)),
       slider('cell size (m)', 0.1, 4, 0.05, () => p.cellSize, v => this.resize(p.size, v)),
@@ -418,34 +516,108 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
           : 0),
       },
       slider('blades per m²', 1, 400, 1, () => p.bladesPerSquareMeter, v => blades(() => p.bladesPerSquareMeter = v)),
-      slider('shortest (m)', 0.05, 3, 0.01, () => p.height[0], v => blades(() => p.height = [
+      // The types: the one picked is the one its fields show and the brush paints
+      {
+        type: 'select',
+        label: 'grass type',
+        options: () => p.types.map((type, i) => ({
+          value: String(i),
+          label: `${i + 1}. ${type.name}`,
+        })),
+        getValue: () => String(this.brushType),
+        setValue: v => this.brushType = Math.min(p.types.length - 1, Math.max(0, Number(v) || 0)),
+      },
+      // Shown so the panel draws the fields again when another type is picked
+      {
+        type: 'info',
+        label: 'brush paints',
+        getValue: () => `${this.brushType + 1}. ${type().name}`,
+      },
+      {
+        type: 'buttons',
+        label: 'types',
+        buttons: [
+          {
+            label: 'Copy',
+            onClick: () => {
+              if (p.types.length >= MAX_GRASS_TYPES)
+                return
+              this.setTypes([
+                ...p.types,
+                {
+                  ...structuredClone(type()),
+                  name: `${type().name} ${p.types.length + 1}`,
+                },
+              ])
+              this.brushType = p.types.length - 1
+            },
+          },
+          {
+            label: 'Remove',
+            onClick: () => {
+              if (p.types.length <= 1)
+                return
+              // Its cells grow the first type, those of the types after it keep theirs
+              const removed = this.brushType
+              const data = this.typeMap.data
+              for (let i = 0; i < data.length; i++) {
+                if (data[i] === removed)
+                  data[i] = 0
+                else if (data[i]! > removed)
+                  data[i]!--
+              }
+              this.setTypes(p.types.filter((_, i) => i !== removed))
+              this.typesChanged()
+            },
+          },
+        ],
+      },
+      {
+        type: 'checkbox',
+        label: 'brush paints only the type',
+        getValue: () => this.brushTypeOnly,
+        setValue: v => this.brushTypeOnly = v,
+      },
+      {
+        type: 'select',
+        label: 'type map',
+        options: () => [
+          { value: '', label: 'Paint with the Vegetation brush…' },
+          { value: 'fill', label: 'Fill all with this type' },
+        ],
+        getValue: () => '',
+        setValue: v => v === 'fill' && this.fillType(this.brushType),
+      },
+      slider('density share', 0, 1, 0.01, () => type().density, v => blades(() => type().density = v)),
+      slider('shortest (m)', 0.05, 3, 0.01, () => type().height[0], v => blades(() => type().height = [
         v,
-        Math.max(v, p.height[1]),
+        Math.max(v, type().height[1]),
       ])),
-      slider('tallest (m)', 0.05, 3, 0.01, () => p.height[1], v => blades(() => p.height = [
-        Math.min(v, p.height[0]),
+      slider('tallest (m)', 0.05, 3, 0.01, () => type().height[1], v => blades(() => type().height = [
+        Math.min(v, type().height[0]),
         v,
       ])),
-      slider('clump size (m)', 0.1, 10, 0.05, () => p.clumpSize, v => blades(() => p.clumpSize = v)),
-      slider('clumping', 0, 1, 0.01, () => p.clumping, v => blades(() => p.clumping = v)),
-      slider('blade width (m)', 0.01, 0.3, 0.005, () => p.width, v => blades(() => p.width = v)),
+      slider('blade width (m)', 0.005, 0.3, 0.005, () => type().width, v => blades(() => type().width = v)),
+      slider('lean', 0, 1, 0.01, () => type().lean, v => blades(() => type().lean = v)),
+      slider('clump size (m)', 0.1, 10, 0.05, () => type().clumpSize, v => blades(() => type().clumpSize = v)),
+      slider('clumping', 0, 1, 0.01, () => type().clumping, v => blades(() => type().clumping = v)),
       {
         type: 'color',
         label: 'base colour',
-        getValue: () => p.baseColor,
-        setValue: v => look(() => p.baseColor = v),
+        getValue: () => type().baseColor,
+        setValue: v => look(() => type().baseColor = v),
       },
       {
         type: 'color',
         label: 'tip colour',
-        getValue: () => p.tipColor,
-        setValue: v => look(() => p.tipColor = v),
+        getValue: () => type().tipColor,
+        setValue: v => look(() => type().tipColor = v),
       },
-      slider('colour variation', 0, 1, 0.01, () => p.colorVariation, v => look(() => p.colorVariation = v)),
-      slider('sway', 0, 1, 0.01, () => p.sway, v => look(() => p.sway = v)),
-      slider('wind response', 0, 3, 0.05, () => p.windResponse, v => look(() => p.windResponse = v)),
-      slider('roughness', 0.05, 1, 0.01, () => p.roughness, v => look(() => p.roughness = v)),
-      slider('translucency', 0, 1, 0.01, () => p.translucency, v => look(() => p.translucency = v)),
+      slider('colour variation', 0, 1, 0.01, () => type().colorVariation, v => look(() => type().colorVariation = v)),
+      slider('sway', 0, 1, 0.01, () => type().sway, v => look(() => type().sway = v)),
+      slider('wind response', 0, 3, 0.05, () => type().windResponse, v => look(() => type().windResponse = v)),
+      slider('roughness', 0.05, 1, 0.01, () => type().roughness, v => look(() => type().roughness = v)),
+      slider('translucency', 0, 1, 0.01, () => type().translucency, v => look(() => type().translucency = v)),
       slider('detail distance (m)', 5, 200, 1, () => p.lodDistance, v => look(() => p.lodDistance = v)),
       slider('max distance (m)', 10, 400, 1, () => p.maxDistance, v => look(() => p.maxDistance = v)),
       {

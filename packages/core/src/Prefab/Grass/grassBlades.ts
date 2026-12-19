@@ -1,4 +1,4 @@
-import type { DensityMap, GrassProps } from './grassData'
+import type { DensityMap, GrassProps, TypeMap } from './grassData'
 import { seededRandom } from '../../Terrain/codec'
 import { LATTICE_SHIFT, latticeHash } from '../Sky/windField'
 
@@ -50,23 +50,28 @@ export interface BladeChunk {
   offsets: Float32Array
   /** Turn about y (rad), height (m), width (m), a random 0 – 1 of its own */
   params: Float32Array
-  /** Its lean at rest (x, z: the way and how far, 0 – about 0.4), its shade 0 – 1 (its clump's, mostly), and 0 */
+  /** Its lean at rest (x, z: the way and how far, 0 – about 0.6), its shade 0 – 1 (its clump's, mostly), its type */
   clumps: Float32Array
   /** World bounds of the roots: min x, y, z, max x, y, z */
   bounds: [number, number, number, number, number, number]
 }
 
+/** How far (in cells) a blade looks around its root for its type: types blend into each other over their edges */
+const TYPE_BLEND = 1.5
+
 /**
  * The blades of chunk (`cx`, `cz`) of a layer whose centre is at world `origin`. `ground` gives the ground's height at
- * a world point, undefined where there is none: the blade then stands at the layer's height. null: nothing grows there
+ * a world point, undefined where there is none: the blade then stands at the layer's height. null: nothing grows there.
+ * `typeMap` says which of the layer's types grows where: without one, the first everywhere
  */
 export function buildBladeChunk(
   map: DensityMap,
-  props: Pick<GrassProps, 'size' | 'bladesPerSquareMeter' | 'height' | 'width' | 'seed' | 'clumpSize' | 'clumping'>,
+  props: Pick<GrassProps, 'size' | 'bladesPerSquareMeter' | 'seed' | 'types'>,
   cx: number,
   cz: number,
   origin: { x: number, y: number, z: number },
   ground?: (x: number, z: number) => number | undefined | null,
+  typeMap?: TypeMap,
 ): BladeChunk {
   const half = props.size / 2
   const x0 = -half + cx * CHUNK_SIZE
@@ -78,9 +83,6 @@ export function buildBladeChunk(
   const offsets = new Float32Array(tries * 3)
   const params = new Float32Array(tries * 4)
   const clumps = new Float32Array(tries * 4)
-  const clumping = props.clumpSize > 0
-    ? props.clumping
-    : 0
   const bounds: BladeChunk['bounds'] = [
     Infinity,
     Infinity,
@@ -89,7 +91,9 @@ export function buildBladeChunk(
     -Infinity,
     -Infinity,
   ]
-  const [minHeight, maxHeight] = props.height
+  const blend = typeMap
+    ? typeMap.size / typeMap.resolution * TYPE_BLEND
+    : 0
   let count = 0
   for (let i = 0; i < tries; i++) {
     const lx = x0 + random() * width
@@ -99,33 +103,48 @@ export function buildBladeChunk(
     const tall = random()
     const own = random()
     const density = map.sample(lx, lz)
-    if (density <= 0 || keep >= density)
+    if (density <= 0)
       continue
+    // Its type: the type map's a little way off its root, so where two meet their blades mix
+    const typeIndex = typeMap
+      ? typeMap.sample(lx + (turn - 0.5) * blend, lz + (tall - 0.5) * blend)
+      : 0
+    const type = props.types[typeIndex] ?? props.types[0]!
+    const index = props.types[typeIndex]
+      ? typeIndex
+      : 0
+    if (keep >= density * type.density)
+      continue
+    const clumping = type.clumpSize > 0
+      ? type.clumping
+      : 0
+    // Each type its own clumps
+    const seed = props.seed + index * 7919
     let x = origin.x + lx
     let z = origin.z + lz
     // Without clumps: turned and leaning its own way, as tall and as dark as it comes
     let angle = turn * Math.PI * 2
     let tallness = tall
     let shade = own
-    const ownLean = (own - 0.5) * 0.25
+    const ownLean = (own - 0.5) * 0.5 * type.lean
     let leanX = Math.cos(own * Math.PI * 2) * ownLean
     let leanZ = Math.sin(own * Math.PI * 2) * ownLean
     if (clumping > 0) {
       // In a clump: drawn in towards its centre, mostly as tall, as dark and turned as its clump, leaning out from
       // the centre the further out it stands, as a tuft does. Free to cross the chunk's edge: held at it, blades
       // would line up along it
-      const clump = nearestClump(x, z, props.clumpSize, props.seed)
+      const clump = nearestClump(x, z, type.clumpSize, seed)
       const dx = x - clump.x
       const dz = z - clump.z
       x -= dx * CLUMP_PULL * clumping
       z -= dz * CLUMP_PULL * clumping
-      const clumpTurn = cellRandom(clump.ix, clump.iz, props.seed, 2) * Math.PI * 2
+      const clumpTurn = cellRandom(clump.ix, clump.iz, seed, 2) * Math.PI * 2
       angle = clumpTurn + (turn - 0.5) * Math.PI * 2 * (1 - 0.8 * clumping)
-      tallness = tall + (cellRandom(clump.ix, clump.iz, props.seed, 3) - tall) * clumping * 0.8
-      shade = own + (cellRandom(clump.ix, clump.iz, props.seed, 4) - own) * clumping * 0.8
+      tallness = tall + (cellRandom(clump.ix, clump.iz, seed, 3) - tall) * clumping * 0.8
+      shade = own + (cellRandom(clump.ix, clump.iz, seed, 4) - own) * clumping * 0.8
       const distance = Math.hypot(dx, dz)
       if (distance > 1e-4) {
-        const out = CLUMP_LEAN * clumping * Math.min(1, distance / props.clumpSize)
+        const out = CLUMP_LEAN * clumping * (0.5 + type.lean) * Math.min(1, distance / type.clumpSize)
         leanX = leanX * (1 - clumping) + dx / distance * out
         leanZ = leanZ * (1 - clumping) + dz / distance * out
       }
@@ -135,17 +154,19 @@ export function buildBladeChunk(
     if (ground_ === null)
       continue
     const y = ground_ ?? origin.y
+    const [minHeight, maxHeight] = type.height
     offsets[count * 3] = x
     offsets[count * 3 + 1] = y
     offsets[count * 3 + 2] = z
     // Thinner grass is shorter too
     params[count * 4] = angle
     params[count * 4 + 1] = (minHeight + (maxHeight - minHeight) * tallness) * (0.55 + 0.45 * density)
-    params[count * 4 + 2] = props.width * (0.75 + 0.5 * own)
+    params[count * 4 + 2] = type.width * (0.75 + 0.5 * own)
     params[count * 4 + 3] = own
     clumps[count * 4] = leanX
     clumps[count * 4 + 1] = leanZ
     clumps[count * 4 + 2] = shade
+    clumps[count * 4 + 3] = index
     bounds[0] = Math.min(bounds[0], x)
     bounds[1] = Math.min(bounds[1], y)
     bounds[2] = Math.min(bounds[2], z)

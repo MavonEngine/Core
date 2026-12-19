@@ -1,7 +1,7 @@
 import type { NodeBuilder } from 'three/webgpu'
 import type { PushPoints } from '../../Shaders/Nodes/pushPoints'
 import * as tsl from 'three/tsl'
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, MeshStandardNodeMaterial, PhysicalLightingModel, Vector2 } from 'three/webgpu'
+import { BufferAttribute, BufferGeometry, DoubleSide, MeshStandardNodeMaterial, PhysicalLightingModel, Vector2, Vector4 } from 'three/webgpu'
 import { windFieldTexture } from '../Sky/windFieldNode'
 
 // TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
@@ -16,6 +16,7 @@ const {
   dot,
   float,
   Fn,
+  int,
   length,
   max,
   min,
@@ -30,6 +31,7 @@ const {
   smoothstep,
   transformNormalToView,
   uniform,
+  uniformArray,
   uv,
   varyingProperty,
   vec2,
@@ -38,8 +40,12 @@ const {
 } = tsl as any
 type N = any
 
+/** The most grass types a layer's material has room for (MAX_GRASS_TYPES) */
+const TYPE_SLOTS = 8
+
 /** What every blade of a layer reads, updated in place each frame */
 export function createGrassUniforms() {
+  const slots = () => Array.from({ length: TYPE_SLOTS }, () => new Vector4())
   return {
     time: uniform(0),
     /**
@@ -47,14 +53,14 @@ export function createGrassUniforms() {
      * Grass). The wind itself, place by place, is the wind field's (windFieldTexture)
      */
     windShare: uniform(0),
-    windResponse: uniform(1),
-    sway: uniform(0.25),
     maxDistance: uniform(70),
-    baseColor: uniform(new Color()),
-    tipColor: uniform(new Color()),
-    colorVariation: uniform(0.25),
-    /** How much light comes through a blade lit from behind, 0 – 1 */
-    translucency: uniform(0.5),
+    /**
+     * Each grass type's look, by its index (a blade's `bladeClump` w). Linear colours: the base colour and its colour
+     * variation; the tip colour and its roughness; its wind response, sway and translucency
+     */
+    typeBase: uniformArray(slots(), 'vec4'),
+    typeTip: uniformArray(slots(), 'vec4'),
+    typeMotion: uniformArray(slots(), 'vec4'),
     /**
      * The waves running through the grass: the way they go (x, z), and how far they've gone (m, within a wave). Moved on
      * by Grass each frame as far as the wind blew, so a gust speeds them up smoothly rather than jumping them along
@@ -144,7 +150,7 @@ class GrassNodeMaterial extends MeshStandardNodeMaterial {
 
 /**
  * The blades' material: each blade placed by its `bladeOffset` and `bladeParams` (turn, height, width, random),
- * leaning and shaded by its `bladeClump` (lean x, z, shade),
+ * leaning, shaded and of the type its `bladeClump` says (lean x, z, shade, type),
  * bent by the wind (its direction and gusts rolling across the field, and waves running through it downwind), a little
  * sway of its own, and pushed aside by the push points. Lit by its own bent, rounded surface (GrassLightingModel): the
  * sun, the moon and every lamp catch on the blades turned the right way, and shine through those lit from behind.
@@ -152,9 +158,12 @@ class GrassNodeMaterial extends MeshStandardNodeMaterial {
  * are drawn wider, so a field seen along its blades stays full. `widthScale` widens the far chunks' fewer blades
  */
 export function createGrassMaterial(u: GrassUniforms, push: PushPoints, widthScale: number): MeshStandardNodeMaterial {
-  const material = new GrassNodeMaterial({ side: DoubleSide, roughness: 0.45, metalness: 0 })
-  material.translucencyNode = u.translucency
+  const material = new GrassNodeMaterial({ side: DoubleSide, metalness: 0 })
   const t = uv().y
+  /** The blade's type: its look is that type's */
+  const typeOf = () => int(attribute('bladeClump', 'vec4').w)
+  material.roughnessNode = u.typeTip.element(typeOf()).w
+  material.translucencyNode = u.typeMotion.element(typeOf()).z
   /** The blade's normal at each vertex, world space */
   const bladeNormal = varyingProperty('vec3', 'vBladeNormal')
 
@@ -162,6 +171,7 @@ export function createGrassMaterial(u: GrassUniforms, push: PushPoints, widthSca
     const offset = attribute('bladeOffset', 'vec3').toVar()
     const params = attribute('bladeParams', 'vec4').toVar()
     const clump = attribute('bladeClump', 'vec4').toVar()
+    const motion = u.typeMotion.element(int(clump.w)).toVar()
     const local = attribute('position', 'vec3')
     const h = local.y
 
@@ -176,14 +186,14 @@ export function createGrassMaterial(u: GrassUniforms, push: PushPoints, widthSca
     const wind = windFieldTexture().sample(offset.xz).mul(u.windShare).toVar()
     const speed = length(wind).toVar()
     const dir = select(speed.greaterThan(0.01), wind.div(max(speed, 0.01)), vec2(1, 0)).toVar()
-    const windBend = clamp(speed.div(14), 0, 1.4).mul(u.windResponse).toVar()
+    const windBend = clamp(speed.div(14), 0, 1.4).mul(motion.x).toVar()
     // Waves running downwind through the field, as fast as the wind and swinging more the harder it blows
     const wave = sin(dot(offset.xz, u.waveDirection).sub(u.wavePhase).mul(Math.PI * 2 / WAVE_LENGTH).add(params.w.mul(0.8)))
     const waveBend = wave.mul(0.5).add(0.5).mul(windBend).mul(WAVE_SWING)
     // Each blade's own lean and sway, in its own direction
     const ownAngle = params.w.mul(Math.PI * 2)
     const own = vec2(cos(ownAngle), sin(ownAngle))
-    const sway = sin(u.time.mul(params.w.mul(0.8).add(1.3)).add(params.w.mul(17)).add(offset.x.mul(0.3))).mul(u.sway).mul(0.35)
+    const sway = sin(u.time.mul(params.w.mul(0.8).add(1.3)).add(params.w.mul(17)).add(offset.x.mul(0.3))).mul(motion.y).mul(0.35)
     // Its lean at rest: its own, or out from its clump's middle
     const bend = dir.mul(windBend.add(waveBend)).add(own.mul(sway)).add(clump.xy).toVar()
 
@@ -229,9 +239,11 @@ export function createGrassMaterial(u: GrassUniforms, push: PushPoints, widthSca
   })()
 
   material.colorNode = Fn(() => {
-    // Its shade: mostly its clump's
-    const shade = attribute('bladeClump', 'vec4').z
-    const color = mix(u.baseColor, u.tipColor, pow(t, 1.2)).mul(shade.sub(0.5).mul(u.colorVariation).add(1))
+    // Its type's colours, in its shade: mostly its clump's
+    const clump = attribute('bladeClump', 'vec4')
+    const base = u.typeBase.element(int(clump.w))
+    const tip = u.typeTip.element(int(clump.w))
+    const color = mix(base.xyz, tip.xyz, pow(t, 1.2)).mul(clump.z.sub(0.5).mul(base.w).add(1))
     // Darker down among the blades
     return vec4(color.mul(mix(0.45, 1, t)), 1)
   })()
