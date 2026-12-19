@@ -28,6 +28,8 @@ export function groundSignature(terrains = worldTerrains()): string {
 }
 
 const _p = new Vector3()
+/** How far (in a terrain's own units) off a terrain's edge a point still stands on it, at the edge's height */
+const OVERHANG = 1
 
 /** Samples the ground fast: the terrains' matrices are taken once, when it's made */
 export class GroundSampler {
@@ -50,18 +52,32 @@ export class GroundSampler {
     return this.entries.length === 0
   }
 
-  /** The highest terrain's surface at world (x, z), or undefined where there is none */
+  /**
+   * The highest terrain's surface at world (x, z), or undefined where there is none. A point just off every terrain
+   * (within OVERHANG of one's edge) stands at that edge's height: what's laid out on a terrain's square may root a
+   * little over it (a grass blade drawn into its clump), and would drop to no ground there
+   */
   heightAt(x: number, z: number): number | undefined {
     let best: number | undefined
+    let beside: number | undefined
+    let nearest = OVERHANG
     for (const { terrain, matrix, inverse, half } of this.entries) {
       _p.set(x, 0, z).applyMatrix4(inverse)
-      if (Math.abs(_p.x) > half || Math.abs(_p.z) > half)
+      const over = Math.max(Math.abs(_p.x) - half, Math.abs(_p.z) - half)
+      if (over > nearest || (over > 0 && best !== undefined))
         continue
+      _p.x = Math.min(half, Math.max(-half, _p.x))
+      _p.z = Math.min(half, Math.max(-half, _p.z))
       _p.y = terrain.heightmap.sample(_p.x, _p.z)
       _p.applyMatrix4(matrix)
-      if (best === undefined || _p.y > best)
+      if (over > 0) {
+        nearest = over
+        beside = _p.y
+      }
+      else if (best === undefined || _p.y > best) {
         best = _p.y
+      }
     }
-    return best
+    return best ?? beside
   }
 }
