@@ -14,13 +14,18 @@
  *    a tab without a session is turned away and told so (connectError 401), a player who registers joins the game
  *    as that account (network.identity, and the server's log), and a guest in a second browser joins next to it
  *
- * Needs Chrome, core and the auth and sqlite plugins built and the template's dependencies installed. The database goes to a
+ * 6. with the built @mavonengine/oauth and a provider in this test, on another site than the game: Chrome goes to
+ *    the provider's login page and comes back logged in, a guest keeping its account, and joins the game as it.
+ *    A browser that didn't start the login gets nothing out of the provider's answer
+ *
+ * Needs Chrome, core and the auth, oauth and sqlite plugins built and the template's dependencies installed. The database goes to a
  * temporary directory. The template is restored afterwards, also on failure.
  *
  *   node e2e/auth/run.mjs
  *   MAVONENGINE_E2E_CHROME=/path/to/chrome node e2e/auth/run.mjs   # without Chrome installed
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import process from 'node:process'
@@ -32,6 +37,8 @@ const here = dirname(fileURLToPath(import.meta.url))
 const AUTH = 'e2e-token-auth'
 const REAL_AUTH = '@mavonengine/auth'
 const SQLITE = '@mavonengine/sqlite'
+const OAUTH = '@mavonengine/oauth'
+const OAUTH_SECRET = 'e2e-client-secret'
 // The template's client connects through /socket on the HTTP port, and geckos answers its routes under any prefix
 const CONNECTIONS = `${base}/socket/.wrtc/v2/connections`
 
@@ -71,6 +78,47 @@ async function keepSession(page, storageKey, session) {
   await page.evaluate(([key, value]) => localStorage.setItem(key, JSON.stringify(value)), [storageKey, session])
 }
 
+/**
+ * An OAuth provider whose login page logs everyone in as Ada right away. On 127.0.0.1 while the game is on localhost,
+ * so to the browser it is another site, like a real one: the cookie of the login has to survive the trip
+ */
+async function startProvider() {
+  const tokenRequests = []
+  const http = createServer((req, res) => {
+    const url = new URL(req.url, 'http://provider')
+    const answer = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
+    if (url.pathname === '/authorize') {
+      const back = new URL(url.searchParams.get('redirect_uri'))
+      back.searchParams.set('code', 'code-ada')
+      back.searchParams.set('state', url.searchParams.get('state'))
+      res.writeHead(302, { Location: back.toString() }).end()
+    }
+    else if (url.pathname === '/token' && req.method === 'POST') {
+      let body = ''
+      req.setEncoding('utf8').on('data', chunk => body += chunk).on('end', () => {
+        const form = Object.fromEntries(new URLSearchParams(body))
+        tokenRequests.push(form)
+        if (form.client_secret === OAUTH_SECRET && form.code === 'code-ada')
+          answer(200, { access_token: 'token-ada', token_type: 'Bearer' })
+        else
+          answer(400, { error: 'invalid_grant' })
+      })
+    }
+    else if (url.pathname === '/user' && req.headers.authorization === 'Bearer token-ada') {
+      answer(200, { sub: 'provider-user-1', name: 'Ada Lovelace', email: 'ada@example.com', email_verified: true })
+    }
+    else {
+      answer(404, { error: 'not_found' })
+    }
+  })
+  await new Promise(resolve => http.listen(0, '127.0.0.1', resolve))
+  return {
+    url: `http://127.0.0.1:${http.address().port}`,
+    tokenRequests,
+    stop: () => new Promise(resolve => http.close(resolve)),
+  }
+}
+
 const waitFor = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 60000, polling: 200 })
 
 async function main() {
@@ -80,6 +128,7 @@ async function main() {
   const dataDir = mkdtempSync(join(tmpdir(), 'mavonengine-auth-e2e-'))
   let server
   let browser
+  let provider
   const pageErrors = []
 
   const configure = (config) => {
@@ -199,6 +248,87 @@ async function main() {
     check(await server.waitForOutput(`as ${visiting.account.name} (${visiting.account.id})`), 'the server knows the guest too')
     check(await server.waitForOutput('2 total players connected'), 'the guest plays next to the registered player')
     check(pageErrors.length === 0, `no errors in the pages${pageErrors.length ? `: ${pageErrors.join('; ')}` : ''}`)
+    await server.stop()
+    server = undefined
+
+    log('\n== logging in through a provider (@mavonengine/oauth)')
+    provider = await startProvider()
+    links.push(linkIntoTemplate(OAUTH, join(repo, 'packages/plugins/oauth')))
+    configure({
+      plugins: {
+        [SQLITE]: { options: { path: join(dataDir, 'oauth.sqlite') } },
+        [REAL_AUTH]: { options: { guests: true } },
+        [OAUTH]: {
+          options: {
+            providers: {
+              fake: {
+                name: 'Fake',
+                clientId: 'e2e-client',
+                authorizeUrl: `${provider.url}/authorize`,
+                tokenUrl: `${provider.url}/token`,
+                userUrl: `${provider.url}/user`,
+              },
+            },
+          },
+        },
+      },
+    })
+    server = await startServer({ LOG_LEVEL: 'debug', MAVONENGINE_DEV_CLIENT: '1', MAVONENGINE_OAUTH_FAKE_CLIENT_SECRET: OAUTH_SECRET })
+    check(server.output().includes('OAuth: players can log in with Fake'), 'the server takes logins through the provider')
+    check((await json('/api/auth/oauth/providers')).providers?.[0]?.id === 'fake', 'and lists it for the game\'s buttons')
+
+    // What the plugin's client does in loginUrl() and completeLogin(), which the template has no buttons for
+    const startLogin = (page, token) => page.evaluate(async (bearer) => {
+      const headers = { 'Content-Type': 'application/json' }
+      if (bearer)
+        headers.Authorization = `Bearer ${bearer}`
+      return (await fetch('/api/auth/oauth/fake/start', { method: 'POST', headers, body: JSON.stringify({ returnTo: '/?from=e2e' }) })).json()
+    }, token)
+    const completeLogin = page => page.evaluate(async () => {
+      const res = await fetch('/api/auth/oauth/complete', { method: 'POST' })
+      return { status: res.status, session: await res.json() }
+    })
+
+    const social = await (await browser.newContext({ viewport: { width: 1000, height: 700 } })).newPage()
+    social.on('pageerror', error => pageErrors.push(`social: ${error.message}`))
+    await social.goto(base)
+    const before = await social.evaluate(async () => (await fetch('/api/auth/guest', { method: 'POST' })).json())
+    const begun = await startLogin(social, before.token)
+    check(begun.url?.startsWith(`${provider.url}/authorize?`), 'a guest starts a login and is given the provider\'s login page')
+
+    // Someone who got hold of the provider's way back, but isn't the browser that started the login
+    const state = new URL(begun.url).searchParams.get('state')
+    const thief = await (await browser.newContext()).newPage()
+    await thief.goto(`${base}/api/auth/oauth/fake/callback?code=code-ada&state=made-up`)
+    check(new URL(thief.url()).search === '?oauth_error=expired', 'a browser that didn\'t start a login is sent back with an error')
+    check((await completeLogin(thief)).status === 404, 'and gets no session')
+    check(provider.tokenRequests.length === 0, 'the provider isn\'t even asked')
+
+    await social.goto(begun.url)
+    await social.waitForURL(url => url.searchParams.has('oauth') || url.searchParams.has('oauth_error'), { timeout: 30000 })
+    check(social.url() === `${base}/?from=e2e&oauth=fake`, 'the browser comes back from the provider to the page it left, logged in')
+    check(provider.tokenRequests[0]?.client_secret === OAUTH_SECRET && typeof provider.tokenRequests[0]?.code_verifier === 'string', 'the server sent the provider its secret and the PKCE verifier')
+    const done = await completeLogin(social)
+    check(done.status === 200 && typeof done.session.token === 'string', 'the page fetches its session')
+    check(done.session.account.id === before.account.id && !done.session.account.guest, 'the guest kept its account, which is a full one now')
+    check(done.session.account.name === 'Ada Lovelace' && done.session.account.emailVerified === true, 'with the name and the confirmed email the provider gave')
+    check((await completeLogin(social)).status === 404, 'the session is handed out once')
+    await thief.goto(`${base}/api/auth/oauth/fake/callback?code=code-ada&state=${state}`)
+    check(new URL(thief.url()).search === '?oauth_error=expired', 'the provider\'s answer can\'t be used again')
+
+    await keepSession(social, STORAGE_KEY, done.session)
+    await joinGame(social, 'Ada')
+    await waitFor(social, () => window.Game?.network?.connected)
+    check(await social.evaluate(() => window.Game.network.identity?.id) === before.account.id, 'the game connects as that account')
+    check(await server.waitForOutput(`as Ada Lovelace (${before.account.id})`), 'and the server knows it by the provider\'s name')
+
+    // Another browser, same user at the provider: the same account
+    const returning = await (await browser.newContext({ viewport: { width: 1000, height: 700 } })).newPage()
+    await returning.goto(base)
+    await returning.goto((await startLogin(returning)).url)
+    await returning.waitForURL(url => url.searchParams.has('oauth') || url.searchParams.has('oauth_error'), { timeout: 30000 })
+    check((await completeLogin(returning)).session.account?.id === before.account.id, 'logging in again from another browser gets the same account')
+    check(pageErrors.length === 0, `no errors in the pages${pageErrors.length ? `: ${pageErrors.join('; ')}` : ''}`)
 
     log('\nauth e2e passed')
   }
@@ -210,6 +340,7 @@ async function main() {
   finally {
     await browser?.close()
     await server?.stop()
+    await provider?.stop()
     restore()
     for (const link of links)
       rmSync(link, { recursive: true, force: true })

@@ -59,6 +59,10 @@ jobs:
       run: npm run typecheck
       working-directory: ./packages/plugins/sqlite
 
+    - name: Typecheck oauth plugin
+      run: npm run typecheck
+      working-directory: ./packages/plugins/oauth
+
     - name: Typecheck mail plugin
       run: npm run typecheck
       working-directory: ./packages/plugins/mail
@@ -166,7 +170,9 @@ jobs:
           # Boots the template's game server with a stub auth plugin and sends geckos' connection request the way a client
           # does: refused tokens get the plugin's status, the right one its identity, and a missing auth plugin locks everyone out.
           # Then the built @mavonengine/auth on sqlite: register, connect as the account, a restart, disabling the account.
-          # Last, in the runner's Chrome: a tab without a session is refused, a registered player and a guest join the game
+          # In the runner's Chrome: a tab without a session is refused, a registered player and a guest join the game.
+          # Last, the built @mavonengine/oauth with a provider in the test: Chrome logs in through it and back, a guest
+          # keeps its account, and a browser that didn't start the login gets nothing
           - { name: auth, dir: auth }
           # Boots the template's game server with the built queue, mail, notifications and auth plugins on sqlite, mailing
           # over SMTP to a small SMTP server in the test: confirming an email and resetting a password with the mailed links,
