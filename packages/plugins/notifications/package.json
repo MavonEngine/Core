@@ -54,7 +54,7 @@
     "@geckos.io/server": "^3.1.0",
     "@mavonengine/core": "*",
     "@mavonengine/mail": "*",
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "kysely": "^0.29.9",
     "tsup": "^9.0.0",
     "typescript": "7.0.2",
