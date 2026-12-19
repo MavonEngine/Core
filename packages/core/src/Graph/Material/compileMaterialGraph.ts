@@ -1,3 +1,5 @@
+/* eslint-disable ts/no-unsafe-assignment, ts/no-unsafe-return --
+ * Material graph nodes are typed when the graph is compiled, not before: see TslNode */
 import type { Texture } from 'three'
 import type { GraphData, GraphNodeData, GraphParameter, GraphValue, PinType } from '../types'
 import type { GraphAnalysis, GraphIssue } from '../validate'

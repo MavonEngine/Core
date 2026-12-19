@@ -1,5 +1,6 @@
 import type { ScatterColliderShape, ScatterInstance } from './scatterData'
 import { Quaternion, Vector3 } from 'three'
+import { isOneOf, isRecord } from '../Utils/json.js'
 
 /*
  * A scatter brush: which assets it paints and how, each with its own placement rules. Saved in the project as
@@ -110,12 +111,21 @@ const SHAPES: ScatterColliderShape[] = ['none', 'box', 'cylinder', 'sphere']
 function entryFrom(value: unknown): ScatterBrushEntry | undefined {
   if (!value || typeof value !== 'object')
     return undefined
-  const raw = value as Record<string, any>
+  const raw = value as Record<string, unknown>
   if (typeof raw.asset !== 'string' || !raw.asset)
     return undefined
   const d = defaultBrushEntry(raw.asset)
-  const scaleMin = num(raw.scale?.min, d.scale.min, 0.001)
-  const scaleMax = num(raw.scale?.max, d.scale.max, 0.001)
+  const scale = isRecord(raw.scale)
+    ? raw.scale
+    : {}
+  const layerFilter = isRecord(raw.layerFilter)
+    ? raw.layerFilter
+    : {}
+  const collider = isRecord(raw.collider)
+    ? raw.collider
+    : {}
+  const scaleMin = num(scale.min, d.scale.min, 0.001)
+  const scaleMax = num(scale.max, d.scale.max, 0.001)
   return {
     asset: raw.asset,
     weight: num(raw.weight, d.weight, 0),
@@ -124,8 +134,8 @@ function entryFrom(value: unknown): ScatterBrushEntry | undefined {
     scale: {
       min: Math.min(scaleMin, scaleMax),
       max: Math.max(scaleMin, scaleMax),
-      mode: SCALE_MODES.includes(raw.scale?.mode)
-        ? raw.scale.mode
+      mode: isOneOf(SCALE_MODES, scale.mode)
+        ? scale.mode
         : 'uniform',
     },
     randomYaw: raw.randomYaw !== false,
@@ -134,18 +144,18 @@ function entryFrom(value: unknown): ScatterBrushEntry | undefined {
     slope: range(raw.slope, d.slope, 0, 90),
     height: range(raw.height, d.height),
     zOffset: range(raw.zOffset, d.zOffset),
-    layerFilter: raw.layerFilter && typeof raw.layerFilter.graph === 'string' && raw.layerFilter.graph
+    layerFilter: typeof layerFilter.graph === 'string' && layerFilter.graph
       ? {
-          graph: raw.layerFilter.graph,
-          minWeight: num(raw.layerFilter.minWeight, 0.5, 0, 1),
+          graph: layerFilter.graph,
+          minWeight: num(layerFilter.minWeight, 0.5, 0, 1),
         }
       : undefined,
     collision: raw.collision !== false,
     collider: {
-      shape: SHAPES.includes(raw.collider?.shape)
-        ? raw.collider.shape
+      shape: isOneOf(SHAPES, collider.shape)
+        ? collider.shape
         : d.collider.shape,
-      fit: num(raw.collider?.fit, d.collider.fit, 0.01, 2),
+      fit: num(collider.fit, d.collider.fit, 0.01, 2),
     },
     castShadow: raw.castShadow !== false,
     receiveShadow: raw.receiveShadow !== false,

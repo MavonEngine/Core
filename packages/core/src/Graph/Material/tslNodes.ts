@@ -1,5 +1,8 @@
+/* eslint-disable ts/no-unsafe-argument, ts/no-unsafe-assignment, ts/no-unsafe-call, ts/no-unsafe-member-access, ts/no-unsafe-return --
+ * Material graph nodes are typed when the graph is compiled, not before: see TslNode */
 import type { Texture } from 'three'
-import type { MeshStandardNodeMaterial } from 'three/webgpu'
+import type { MeshStandardNodeMaterial, Node } from 'three/webgpu'
+import type { Float, Vec3 } from '../../Shaders/Nodes/types'
 import type { GraphValue, PinType } from '../types'
 import {
   abs,
@@ -38,7 +41,12 @@ import {
 import { perlinNoise3D, valueNoise2D } from '../../Shaders/Nodes/noise'
 import { componentCount } from '../NodeRegistry'
 
-/** A TSL node. Untyped: the graph decides what flows where */
+/**
+ * A TSL node in a material graph. Untyped on purpose: what type it is (float, vec3, …) is only known when the graph
+ * is compiled, from its edges and values, so TypeScript can't check the maths on it. The only `any` the engine
+ * keeps: code outside the graphs uses the shader types of Shaders/Nodes/types
+ */
+// eslint-disable-next-line ts/no-explicit-any
 export type TslNode = any
 
 export interface TslNodeContext {
@@ -108,6 +116,16 @@ export function tslConvert(node: TslNode, type: PinType): TslNode {
     default:
       return node
   }
+}
+
+/** A node from a graph (or a material's node of no known type) as a float, converted in the shader */
+export function graphFloat(node: TslNode | Node): Float {
+  return float(node)
+}
+
+/** A node from a graph (or a material's node of no known type) as a vec3, converted in the shader */
+export function graphVec3(node: TslNode | Node): Vec3 {
+  return vec3(node)
 }
 
 function unary(fn: (x: TslNode) => TslNode): TslImplementation {

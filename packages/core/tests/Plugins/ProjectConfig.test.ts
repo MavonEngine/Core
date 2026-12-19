@@ -101,7 +101,7 @@ describe('addPluginToConfig', () => {
           prefabs: ['Tree'],
         },
       },
-    } as any)
+    } as never)
 
     expect(addPluginToConfig(root, 'trees')).toBe(true)
 
@@ -179,7 +179,7 @@ describe('readPluginManifest', () => {
   })
 
   it('rejects an invalid target', () => {
-    installPlugin(root, 'bad', { target: 'browser' } as any)
+    installPlugin(root, 'bad', { target: 'browser' } as never)
 
     expect(() => readPluginManifest(root, 'bad')).toThrow('mavonengine.target')
   })
@@ -225,7 +225,7 @@ describe('enabledPlugins', () => {
   })
 
   it('warns about plugins that are missing, invalid or unbuilt', () => {
-    installPlugin(root, 'bad', { target: 'nope' } as any)
+    installPlugin(root, 'bad', { target: 'nope' } as never)
     installPlugin(root, 'unbuilt', { target: 'client', client: './dist/client.js' })
     writeConfig(root, {
       plugins: { missing: {}, bad: {}, unbuilt: {} },
@@ -357,7 +357,7 @@ describe('plugin infos', () => {
     writeConfig(root, {
       plugins: {
         '@acme/chat': {
-          prefabs: ['Tree', 7 as any],
+          prefabs: ['Tree', 7 as never],
         },
       },
     })
@@ -383,7 +383,7 @@ describe('plugin infos', () => {
   it('lists plugins that are turned off, missing or invalid, and says what is wrong', () => {
     installPlugin(root, 'off', manifest)
     installPlugin(root, 'not-a-plugin', undefined)
-    installPlugin(root, 'broken', { target: 'sideways' } as any)
+    installPlugin(root, 'broken', { target: 'sideways' } as never)
     writeConfig(root, {
       plugins: {
         'off': { enabled: false },

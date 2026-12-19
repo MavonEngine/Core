@@ -1,6 +1,5 @@
 import type { ServerChannel } from '@geckos.io/server'
 import type { Express, RequestHandler } from 'express'
-import type { Kysely } from 'kysely'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type winston from 'winston'
 import type BaseGame from '../BaseGame'
@@ -22,12 +21,12 @@ import type { Asset } from '../Types/Asset'
 import type IEditor from '../Types/IEditor'
 import type Logger from '../Utils/Logger'
 import type GameObject from '../World/GameObject'
-import type { PluginMigration } from './Database/migrate'
+import type { PluginDatabase, PluginMigration } from './Database/migrate'
 
 export type { AuthorizeResult, Identity } from '../Networking/identity'
 export type { AdminApi, AdminIcon, AdminLogin, AdminNavLink, AdminPage, AdminPageContent, AdminRender } from '../Networking/Server/Admin/types'
 export type { Notifiable, NotificationLike } from '../Notifications/Notifiable'
-export type { MigrationTools, PluginMigration } from './Database/migrate'
+export type { MigrationTools, PluginDatabase, PluginMigration, PluginTable } from './Database/migrate'
 
 /** Where a plugin runs, declared as `mavonengine.target` in its package.json */
 export type PluginTarget = 'client' | 'server' | 'both'
@@ -126,9 +125,10 @@ export interface ClientPluginContext extends PluginContextBase<Game, ClientPlugi
   readonly editor?: IEditor
   /**
    * Dev only: call `handler` with the data of every `event` this plugin's dev entry sends with `ctx.notify()`, e.g. to
-   * load what a tool imported into the open game without a reload. Returns its removal. Never called in a release
+   * load what a tool imported into the open game without a reload. Returns its removal. Never called in a release.
+   * `T` is what the dev entry sends; nothing checks it
    */
-  onDevMessage(event: string, handler: (data: any) => void): () => void
+  onDevMessage<T = unknown>(event: string, handler: (data: T) => void): () => void
 }
 
 export interface EditorPluginContext extends ClientPluginContext {
@@ -171,7 +171,7 @@ export interface ServerPluginContext extends PluginContextBase<BaseGame, ServerP
    * plugin such as `@mavonengine/sqlite`. Ready in `setup()`, after the plugin's `migrations` ran.
    * Keep to the plugin's own tables, named with `table()`. Shared by all plugins: don't destroy it.
    */
-  readonly db: Kysely<any> | undefined
+  readonly db: PluginDatabase | undefined
   /** The plugin's name for one of its tables, e.g. `table('mutes')` → `chat_mutes`, so plugins' tables don't clash */
   table(name: string): string
   /**
@@ -289,7 +289,7 @@ export interface ServerPlugin extends PluginBase<ServerPluginContext> {
    * any plugin's migrations and `setup()`, and only for the plugin the project picked (see `database` in
    * mavonengine.json). The engine destroys the instance when the server stops, after every plugin's `destroy()`.
    */
-  database?(ctx: ServerPluginContext): Kysely<any> | undefined
+  database?(ctx: ServerPluginContext): PluginDatabase | undefined
   /**
    * Makes this an auth plugin: decide whether a client may connect, before it gets a player. `authorization` is the
    * `Authorization` header the client sent (see the client plugin's `authorization()`), undefined when it sent none.

@@ -8,7 +8,7 @@ const mockGeckosOnConnection = vi.fn()
 const mockGeckosServer = {
   onConnection: mockGeckosOnConnection,
   connectionsManager: {
-    connections: new Map() as Map<string, any>,
+    connections: new Map<string, unknown>(),
   },
   emit: vi.fn(),
 }
@@ -38,7 +38,7 @@ class BenchServer extends Server<BenchClient> {
     return this.syncDistance
   }
 
-  protected onCommand(_command: any, _delta: number): void {}
+  protected onCommand(_command: unknown, _delta: number): void {}
 
   protected onConnection(channel: ServerChannel): BenchClient {
     return new BenchClient(channel.id)
@@ -51,7 +51,7 @@ function buildScenario(syncDistance: number) {
   const logger = winston.createLogger({ transports: [], silent: true })
   const server = new BenchServer(logger, syncDistance)
 
-  const connections = new Map<string, any>()
+  const connections = new Map<string, unknown>()
 
   for (let i = 0; i < PLAYER_COUNT; i++) {
     const id = `player-${i}`
@@ -78,18 +78,18 @@ describe('stateSync - 20 connections', () => {
   // syncDistance large enough to reach all 20 players spread 5 units apart (max dist = 95)
   const allInRange = buildScenario(200)
   bench('all players within sync distance', () => {
-    ;(allInRange as any).stateSync()
+    ;allInRange.stateSync()
   })
 
   // syncDistance covers only first ~10 players (spread 5 units apart, so 50 units)
   const halfInRange = buildScenario(50)
   bench('half players within sync distance', () => {
-    ;(halfInRange as any).stateSync()
+    ;halfInRange.stateSync()
   })
 
   // syncDistance too small to reach any neighbour
   const noneInRange = buildScenario(1)
   bench('no players within sync distance', () => {
-    ;(noneInRange as any).stateSync()
+    ;noneInRange.stateSync()
   })
 })

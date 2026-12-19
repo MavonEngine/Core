@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import Sizes from '../../src/Utils/Sizes'
 
-const resizeListeners: ((e: any) => void)[] = [];
-(globalThis as any).window = {
+const resizeListeners: ((e: unknown) => void)[] = []
+globalThis.window = {
   innerWidth: 0,
   innerHeight: 0,
   devicePixelRatio: 1,
-  addEventListener: (_event: string, cb: (e: any) => void) => {
+  addEventListener: (_event: string, cb: (e: unknown) => void) => {
     resizeListeners.push(cb)
   },
   dispatchEvent: (event: { type: string }) => {
@@ -14,7 +14,7 @@ const resizeListeners: ((e: any) => void)[] = [];
       resizeListeners.forEach(cb => cb(event))
     }
   },
-}
+} as never
 
 describe('sizes', () => {
   it('updates on window resize and emits event', () => {
@@ -38,14 +38,14 @@ describe('following an element', () => {
   it('takes the element\'s size, ignores the window\'s, and goes back to it', () => {
     let observed: (() => void) | undefined
     const disconnect = vi.fn()
-    ;(globalThis as any).ResizeObserver = class {
+    globalThis.ResizeObserver = class {
       constructor(callback: () => void) {
         observed = callback
       }
 
       observe() {}
       disconnect = disconnect
-    }
+    } as never
     const element = { clientWidth: 800, clientHeight: 568 } as HTMLElement
     const sizes = new Sizes()
     const listener = vi.fn()

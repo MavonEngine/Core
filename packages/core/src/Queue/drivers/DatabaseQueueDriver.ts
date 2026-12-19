@@ -1,6 +1,6 @@
-import type { Kysely } from 'kysely'
-import type { PluginMigration } from '../../Plugins/Database/migrate'
+import type { PluginDatabase, PluginMigration, PluginTable } from '../../Plugins/Database/migrate'
 import type { FailedJob, QueuedJob, QueueDriver, ReserveOptions } from './QueueDriver'
+import { pluginTable } from '../../Plugins/Database/migrate'
 import { tableName } from '../../Plugins/Database/tables'
 
 /**
@@ -65,6 +65,16 @@ interface JobRow {
   created_at: number | string
 }
 
+interface FailedJobRow {
+  id: string
+  queue: string
+  name: string
+  payload: string
+  attempts: number | string
+  error: string
+  failed_at: number | string
+}
+
 /**
  * Keeps the jobs in the server's database, so they outlive a restart, and several servers on one database can
  * share them: a job is claimed with an update that only succeeds for one of them.
@@ -72,7 +82,13 @@ interface JobRow {
 export default class DatabaseQueueDriver implements QueueDriver {
   readonly name = 'database'
 
-  constructor(private db: Kysely<any>) {}
+  private db: PluginTable<JobRow>
+  private failedDb: PluginTable<FailedJobRow>
+
+  constructor(private base: PluginDatabase) {
+    this.db = pluginTable<JobRow>(base)
+    this.failedDb = pluginTable<FailedJobRow>(base)
+  }
 
   async push(job: QueuedJob): Promise<void> {
     await this.db.insertInto(JOBS_TABLE).values({
@@ -102,7 +118,7 @@ export default class DatabaseQueueDriver implements QueueDriver {
     if (queues)
       query = query.where('queue', 'in', queues)
 
-    const candidates = await query.orderBy('available_at').orderBy('created_at').limit(RESERVE_CANDIDATES).execute() as JobRow[]
+    const candidates = await query.orderBy('available_at').orderBy('created_at').limit(RESERVE_CANDIDATES).execute()
 
     for (const row of candidates) {
       // Only claims it when no other worker did since it was read: their reserved_at would differ
@@ -137,9 +153,9 @@ export default class DatabaseQueueDriver implements QueueDriver {
   }
 
   async fail(job: QueuedJob, error: string, failedAt: number): Promise<void> {
-    await this.db.transaction().execute(async (trx) => {
-      await trx.deleteFrom(JOBS_TABLE).where('id', '=', job.id).execute()
-      await trx.insertInto(FAILED_JOBS_TABLE).values({
+    await this.base.transaction().execute(async (trx) => {
+      await pluginTable<JobRow>(trx).deleteFrom(JOBS_TABLE).where('id', '=', job.id).execute()
+      await pluginTable<FailedJobRow>(trx).insertInto(FAILED_JOBS_TABLE).values({
         id: job.id,
         queue: job.queue,
         name: job.name,
@@ -160,7 +176,7 @@ export default class DatabaseQueueDriver implements QueueDriver {
   }
 
   async failed(limit: number): Promise<FailedJob[]> {
-    const rows = await this.db.selectFrom(FAILED_JOBS_TABLE).selectAll().orderBy('failed_at', 'desc').limit(limit).execute()
+    const rows = await this.failedDb.selectFrom(FAILED_JOBS_TABLE).selectAll().orderBy('failed_at', 'desc').limit(limit).execute()
     return rows.map(row => ({
       id: row.id,
       queue: row.queue,
@@ -173,13 +189,14 @@ export default class DatabaseQueueDriver implements QueueDriver {
   }
 
   async retry(id: string, now: number): Promise<boolean> {
-    return this.db.transaction().execute(async (trx) => {
-      const failed = await trx.selectFrom(FAILED_JOBS_TABLE).selectAll().where('id', '=', id).executeTakeFirst()
+    return this.base.transaction().execute(async (trx) => {
+      const failedTrx = pluginTable<FailedJobRow>(trx)
+      const failed = await failedTrx.selectFrom(FAILED_JOBS_TABLE).selectAll().where('id', '=', id).executeTakeFirst()
       if (!failed)
         return false
 
-      await trx.deleteFrom(FAILED_JOBS_TABLE).where('id', '=', id).execute()
-      await trx.insertInto(JOBS_TABLE).values({
+      await failedTrx.deleteFrom(FAILED_JOBS_TABLE).where('id', '=', id).execute()
+      await pluginTable<JobRow>(trx).insertInto(JOBS_TABLE).values({
         id,
         queue: failed.queue,
         name: failed.name,
@@ -194,7 +211,7 @@ export default class DatabaseQueueDriver implements QueueDriver {
   }
 
   async forget(id: string): Promise<boolean> {
-    const result = await this.db.deleteFrom(FAILED_JOBS_TABLE).where('id', '=', id).executeTakeFirst()
+    const result = await this.failedDb.deleteFrom(FAILED_JOBS_TABLE).where('id', '=', id).executeTakeFirst()
     return Number(result.numDeletedRows) > 0
   }
 }

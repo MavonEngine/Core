@@ -14,7 +14,7 @@ function host(plugins: TestPlugin[], logger = {
 }) {
   const loaded = plugins.map((plugin, i) => ({ package: `p${i}`, options: {}, plugin }))
   return {
-    host: new PluginHost<TestPlugin, { pkg: string }>(loaded, p => ({ pkg: p.package }), logger as any, 'server'),
+    host: new PluginHost<TestPlugin, { pkg: string }>(loaded, p => ({ pkg: p.package }), logger as never, 'server'),
     logger,
   }
 }
@@ -27,7 +27,7 @@ describe('pluginHost apis', () => {
     }
     const loaded = plugins.map((plugin, i) => ({ package: `p${i}`, options: {}, plugin }))
     return {
-      host: new PluginHost<typeof plugins[number], { pkg: string }>(loaded, p => ({ pkg: p.package }), logger as any, 'server'),
+      host: new PluginHost<typeof plugins[number], { pkg: string }>(loaded, p => ({ pkg: p.package }), logger as never, 'server'),
       logger,
     }
   }

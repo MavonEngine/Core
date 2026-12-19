@@ -287,7 +287,8 @@ export default class Foliage extends WithEditorHelper(GameObject) implements Veg
       piece.traverse((o) => {
         if (!(o instanceof Mesh) || o instanceof InstancedMesh)
           return
-        const matrix = o.matrixWorld.clone().premultiply(root).premultiply(toOrigin)
+        const mesh = o as Mesh
+        const matrix = mesh.matrixWorld.clone().premultiply(root).premultiply(toOrigin)
         const sway = (m: Material) => {
           if (!entry.wind || box.isEmpty())
             return m
@@ -303,10 +304,10 @@ export default class Foliage extends WithEditorHelper(GameObject) implements Veg
           return copy
         }
         parts.push({
-          geometry: o.geometry,
-          material: Array.isArray(o.material)
-            ? o.material.map(sway)
-            : sway(o.material),
+          geometry: mesh.geometry,
+          material: Array.isArray(mesh.material)
+            ? mesh.material.map(sway)
+            : sway(mesh.material),
           matrix,
           scale: matrix.getMaxScaleOnAxis(),
         })

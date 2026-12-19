@@ -28,7 +28,7 @@ beforeEach(() => {
       remove: vi.fn(),
     },
     physicsWorld: world,
-  } as any)
+  } as never)
 })
 
 /** The height of the first surface below (x, 50, z), or null */
@@ -94,7 +94,7 @@ describe('primitive collision on the client', () => {
         add: vi.fn(),
         remove: vi.fn(),
       },
-    } as any)
+    } as never)
     const box = new BoxPrimitive(new Vector3())
     box.update(0)
     expect(box.collider).toBeUndefined()
@@ -103,7 +103,7 @@ describe('primitive collision on the client', () => {
 
 describe('primitive collision on the server', () => {
   beforeEach(() => {
-    vi.spyOn(BaseGame, 'instance').mockReturnValue({ physicsWorld: world } as any)
+    vi.spyOn(BaseGame, 'instance').mockReturnValue({ physicsWorld: world } as never)
     registerPrimitiveServerObjects()
   })
 
@@ -122,7 +122,7 @@ describe('primitive collision on the server', () => {
 
   it('builds the same collider as the client from the saved props', () => {
     const server = getSceneObject('Primitive:Box')!.server!
-    const body = server(data('Primitive:Box', { height: 2, pivot: 'base' }), {} as any)
+    const body = server(data('Primitive:Box', { height: 2, pivot: 'base' }), {} as never)
 
     expect(body).toBeInstanceOf(PrimitiveBody)
     expect(surfaceAt(2, 0)).toBeCloseTo(4)
@@ -133,8 +133,8 @@ describe('primitive collision on the server', () => {
 
   it('skips primitives without collision', () => {
     const server = (type: string) => getSceneObject(type)!.server!
-    expect(server('Primitive:Box')(data('Primitive:Box', { collision: false }), {} as any)).toBeUndefined()
-    expect(server('Primitive:Wireframe')(data('Primitive:Wireframe'), {} as any)).toBeUndefined()
+    expect(server('Primitive:Box')(data('Primitive:Box', { collision: false }), {} as never)).toBeUndefined()
+    expect(server('Primitive:Wireframe')(data('Primitive:Wireframe'), {} as never)).toBeUndefined()
     expect(world.colliders.len()).toBe(0)
   })
 })

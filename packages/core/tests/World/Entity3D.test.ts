@@ -2,13 +2,13 @@ import { AnimationClip, Group, NumberKeyframeTrack, Scene } from 'three'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Entity3D from '../../src/World/Entity3D'
 
-const callbacks: Record<string, ((event?: any) => void)[]> = {}
+const callbacks: Record<string, ((event?: unknown) => void)[]> = {}
 const mockGame = {
   scene: new Scene(),
-  on: vi.fn((name: string, callback: (event?: any) => void) => {
+  on: vi.fn((name: string, callback: (event?: unknown) => void) => {
     (callbacks[name] ??= []).push(callback)
   }),
-  off: vi.fn((name: string, callback: (event?: any) => void) => {
+  off: vi.fn((name: string, callback: (event?: unknown) => void) => {
     callbacks[name] = (callbacks[name] ?? []).filter(cb => cb !== callback)
   }),
 }
@@ -28,7 +28,7 @@ class Model extends Entity3D {
     this.initModel({
       scene,
       animations: [clip],
-    } as any)
+    } as never)
   }
 }
 

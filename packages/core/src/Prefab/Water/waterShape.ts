@@ -25,8 +25,9 @@ export function squareShape(size = 40): ShapePoint[] {
 export function shapeFrom(value: unknown): ShapePoint[] | undefined {
   if (!Array.isArray(value) || value.length < MIN_SHAPE_POINTS)
     return undefined
-  const points = value.slice(0, MAX_SHAPE_POINTS)
-  if (!points.every(p => Array.isArray(p) && p.length === 2 && p.every(v => typeof v === 'number' && Number.isFinite(v))))
+  const points: unknown[] = value.slice(0, MAX_SHAPE_POINTS)
+  const isPoint = (p: unknown): p is ShapePoint => Array.isArray(p) && p.length === 2 && (p as unknown[]).every(v => typeof v === 'number' && Number.isFinite(v))
+  if (!points.every(isPoint))
     return undefined
   return points.map(p => [p[0], p[1]] as ShapePoint)
 }

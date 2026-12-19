@@ -1,4 +1,4 @@
-import type { Kysely } from 'kysely'
+import type { PluginDatabase } from '../../src/Plugins/Database/migrate'
 import type { QueueDriver } from '../../src/Queue/drivers/QueueDriver'
 import type { JobContext } from '../../src/Queue/Job'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -42,7 +42,7 @@ const logger = {
   error: vi.fn(),
 }
 const queues: Queue[] = []
-const dbs: Kysely<any>[] = []
+const dbs: PluginDatabase[] = []
 
 afterEach(async () => {
   await Promise.all(queues.splice(0).map(queue => queue.stop()))
@@ -329,7 +329,7 @@ describe('queue', () => {
     await q.use(driver)
 
     expect(await driver.size()).toBe(1)
-    const rows = await (driver as unknown as { db: Kysely<any> }).db.selectFrom(JOBS_TABLE).selectAll().execute()
+    const rows = await (driver as unknown as { db: PluginDatabase }).db.selectFrom(JOBS_TABLE).selectAll().execute()
     expect(rows).toEqual([
       expect.objectContaining({
         name: 'record',
@@ -385,7 +385,7 @@ describe('queue', () => {
 
   it('refuses data that isn\'t JSON', async () => {
     const q = new Queue(logger)
-    await expect(q.dispatch(new Record(() => {}) as unknown as Job)).rejects.toThrow('can\'t be stored as JSON')
+    await expect(q.dispatch(new Record((() => {}) as never))).rejects.toThrow('can\'t be stored as JSON')
   })
 
   it('puts the migrated tables under the core prefix', async () => {

@@ -1,3 +1,4 @@
+import type { ClientPlugin } from '../../src/Plugins/types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import BaseGame from '../../src/BaseGame'
 import NetworkManager from '../../src/Networking/Client/NetworkManager'
@@ -31,7 +32,7 @@ vi.mock('@dimforge/rapier3d-compat', () => ({
 
 function useClientPlugins(plugins: { authorization?(): string | undefined, onConnectError?(error: unknown): void }[]) {
   const game = BaseGame.instance() as unknown as { plugins?: unknown }
-  game.plugins = new PluginHost(plugins.map((plugin, i) => ({ package: `p${i}`, options: {}, plugin })), () => ({}), null, 'client')
+  game.plugins = new PluginHost(plugins.map((plugin, i) => ({ package: `p${i}`, options: {}, plugin: plugin as ClientPlugin })), () => ({}) as never, null, 'client')
 }
 
 describe('network manager auth', () => {

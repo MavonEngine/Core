@@ -1,10 +1,11 @@
 import type { ServerChannel } from '@geckos.io/server'
-import type { Kysely } from 'kysely'
+import type { PluginDatabase } from '../../src/Plugins/Database/migrate'
 import type { ServerPlugin, ServerPluginContext } from '../../src/Plugins/types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import winston from 'winston'
 import Player from '../../src/Networking/Entities/Player'
 import Server from '../../src/Networking/Server/Server'
+import { pluginTable } from '../../src/Plugins/Database/migrate'
 import { JOBS_TABLE } from '../../src/Queue/drivers/DatabaseQueueDriver'
 import Job from '../../src/Queue/Job'
 import { memoryDb } from '../Plugins/Database/memoryDb'
@@ -21,6 +22,10 @@ vi.mock('@geckos.io/server', () => ({
 }))
 
 class TestClient extends Player {
+  health = 100
+  maxHealth = 100
+  takeDamage(_amount: number): void { }
+  heal(_amount: number): void { }
   update(_delta: number): void { }
   updateFromNetwork(_data: object): void { }
 }
@@ -30,7 +35,7 @@ class TestServer extends Server<TestClient> {
     return 0
   }
 
-  protected onCommand(_command: any, _delta: number): void { }
+  protected onCommand(_command: unknown, _delta: number): void { }
 
   protected onConnection(channel: ServerChannel): TestClient {
     return new TestClient(channel.id)
@@ -46,7 +51,7 @@ class Greet extends Job<{ name: string }> {
   }
 }
 
-function sqlite(db: Kysely<any>): ServerPlugin {
+function sqlite(db: PluginDatabase): ServerPlugin {
   return {
     name: 'sqlite',
     database: () => db,
@@ -95,8 +100,8 @@ describe('server queue', () => {
     await server.queue.dispatch(new Greet({ name: 'later' }))
 
     expect(server.queue.driverName).toBe('database')
-    const rows = await db.selectFrom(JOBS_TABLE).select('payload').orderBy('created_at').execute()
-    expect(rows.map(row => JSON.parse(row.payload))).toEqual([
+    const rows = await pluginTable<{ payload: string, created_at: number }>(db).selectFrom(JOBS_TABLE).select('payload').orderBy('created_at').execute()
+    expect(rows.map(row => JSON.parse(row.payload) as unknown)).toEqual([
       { name: 'early' },
       { name: 'later' },
     ])

@@ -15,9 +15,9 @@ class FakeGL {
   bindVertexArray() {}
   uniform1f() {}
   uniformMatrix4fv() {}
-  bufferData() {}
+  bufferData(..._args: unknown[]) {}
   bufferSubData() {}
-  texImage2D() {}
+  texImage2D(..._args: unknown[]) {}
   compileShader() {}
   linkProgram() {}
   getProgramParameter() {}
@@ -79,8 +79,8 @@ function fakeGame(gl: FakeGL) {
     isWebGPU: false,
     pipeline: pass,
     maxFps: 0,
-    update(this: any, _delta: number) {
-      this.pipeline.render()
+    update(_delta: number) {
+      pass.render()
     },
   }
   const world = {
@@ -132,7 +132,7 @@ describe('recordTrace', () => {
       gl.readPixels()
     }, 40)
 
-    const done = recordTrace(game as any, {
+    const done = recordTrace(game as never, {
       durationMs: 200,
       gpu: true,
       jsProfile: true,
@@ -193,13 +193,13 @@ describe('recordTrace', () => {
     const gl = new FakeGL()
     const { game } = fakeGame(gl)
 
-    const first = recordTrace(game as any, {
+    const first = recordTrace(game as never, {
       durationMs: 50,
       gpu: false,
       jsProfile: false,
       sampleIntervalMs: 10,
     })
-    await expect(recordTrace(game as any, {
+    await expect(recordTrace(game as never, {
       durationMs: 50,
       gpu: false,
       jsProfile: false,

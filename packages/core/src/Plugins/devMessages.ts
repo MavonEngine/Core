@@ -13,20 +13,22 @@ export interface PluginMessage {
   data?: unknown
 }
 
-type Handler = (data: any) => void
+type Handler = (data: unknown) => void
 
 const handlers = new Map<string, Set<Handler>>()
 
 const key = (pkg: string, event: string) => `${pkg}\0${event}`
 
 /** Call `handler` with the data of every `event` the dev entry of `pkg` sends. Returns its removal */
-export function onPluginMessage(pkg: string, event: string, handler: Handler): () => void {
+export function onPluginMessage<T = unknown>(pkg: string, event: string, handler: (data: T) => void): () => void {
   const k = key(pkg, event)
+  // `T` is what the plugin says its own dev entry sends: the message itself isn't checked
+  const h = handler as Handler
   if (!handlers.has(k))
     handlers.set(k, new Set())
-  handlers.get(k)!.add(handler)
+  handlers.get(k)!.add(h)
   return () => {
-    handlers.get(k)?.delete(handler)
+    handlers.get(k)?.delete(h)
   }
 }
 

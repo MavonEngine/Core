@@ -18,7 +18,7 @@ function mockGame(rect: { left: number, top: number, width: number, height: numb
   vi.mocked(Game.instance).mockReturnValue({
     canvas,
     sizes: { width: 1000, height: 500 },
-  } as any)
+  } as never)
 }
 
 describe('input cursor', () => {

@@ -17,6 +17,6 @@ export function stubCanvas() {
     fillText: vi.fn((text: string) => drawn.push(text)),
     drawImage: vi.fn(),
   }
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ctx as any)
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ctx as never)
   return { ctx, drawn }
 }

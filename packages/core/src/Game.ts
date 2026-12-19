@@ -307,7 +307,7 @@ export default class Game extends BaseGame {
         return type
       },
       triggerGraphEvent: (event, payload) => triggerGraphEvent(pluginGraphEvent(loaded.package, event), payload),
-      plugin: (pkg: string) => host.api(pkg) as any,
+      plugin: <T>(pkg: string) => host.api(pkg) as T | undefined,
       registerSceneObject: (definition) => {
         registerSceneObject({ ...definition, plugin: loaded.package })
         return sceneObjectKey({ ...definition, plugin: loaded.package })

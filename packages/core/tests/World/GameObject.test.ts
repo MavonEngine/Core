@@ -10,7 +10,7 @@ class DummyGameObject extends GameObject {
 describe('gameObject', () => {
   it('serializes id, position and rotation', () => {
     const obj = new DummyGameObject('id1')
-    const data = (obj as any).serialize()
+    const data = obj.serialize()
     expect(data.id).toBe('id1')
     expect(data.position).toBe(obj.position)
     expect(data.rotation).toBe(obj.rotation)

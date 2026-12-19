@@ -94,7 +94,7 @@ export default class Renderer {
       renderDebug.addBinding(this.options, 'wireframe').on('change', () => {
         Game.instance().scene.traverse((object) => {
           if (object instanceof Mesh && object.material) {
-            object.material.wireframe = this.options.wireframe
+            (object.material as { wireframe?: boolean }).wireframe = this.options.wireframe
           }
         })
       })

@@ -1,3 +1,4 @@
+import type { Mock } from 'vitest'
 import { Raycaster, Scene } from 'three'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import BaseGame from './../src/BaseGame'
@@ -19,8 +20,8 @@ vi.mock('three', async () => {
 })
 
 describe('baseGame', () => {
-  let mockLogger: any
-  let mockPhysicsWorld: any
+  let mockLogger: Record<string, Mock>
+  let mockPhysicsWorld: Record<string, unknown>
 
   beforeEach(() => {
     mockLogger = {
@@ -43,7 +44,7 @@ describe('baseGame', () => {
   })
 
   it('should instantiate with a logger and physicsWorld', () => {
-    const game = new BaseGame(mockLogger, mockPhysicsWorld)
+    const game = new BaseGame(mockLogger as never, mockPhysicsWorld as never)
 
     expect(game.logger).toBe(mockLogger)
     expect(game.physicsWorld).toBe(mockPhysicsWorld)
@@ -53,13 +54,13 @@ describe('baseGame', () => {
   })
 
   it('should call physics step and update callbacks on update()', () => {
-    const game = new BaseGame(mockLogger, mockPhysicsWorld)
+    const game = new BaseGame(mockLogger as never, mockPhysicsWorld as never)
     game.update(0)
-    expect(mockPhysicsWorld.step).toHaveBeenCalled()
+    expect(mockPhysicsWorld.step as Mock).toHaveBeenCalled()
   })
 
   it('should add update callbacks via onUpdate()', () => {
-    const game = new BaseGame(mockLogger)
+    const game = new BaseGame(mockLogger as never)
     const callback = vi.fn()
 
     game.onUpdate(callback)
@@ -74,7 +75,7 @@ describe('baseGame', () => {
   })
 
   it('should log emergency on destroy', () => {
-    const game = new BaseGame(mockLogger)
+    const game = new BaseGame(mockLogger as never)
     game.destroy()
 
     expect(mockLogger.emerg).toHaveBeenCalledWith('Destroy called on server game instance')

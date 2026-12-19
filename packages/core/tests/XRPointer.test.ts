@@ -1,3 +1,4 @@
+import type { XRPanelPointerEvent } from '../src/ui/XRPanel'
 // @vitest-environment jsdom
 import { Group } from 'three'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,8 +11,8 @@ import { stubCanvas } from './ui/canvasStub'
 /** controllers at the origin pointing down -Z, and a 1 x 1 m panel 1 m in front, 1000 px a side */
 function setup() {
   const input = Object.assign(new EventEmitter(), {
-    left: new XRController('left', new Group() as any, new Group() as any),
-    right: new XRController('right', new Group() as any, new Group() as any),
+    left: new XRController('left', new Group() as never, new Group() as never),
+    right: new XRController('right', new Group() as never, new Group() as never),
     get controllers() {
       return [this.left, this.right]
     },
@@ -21,8 +22,8 @@ function setup() {
   panel.mesh.position.set(0, 0, -1)
   panel.mesh.visible = true
   panel.mesh.updateMatrixWorld()
-  const pointer = new XRPointer(input as any, () => [panel])
-  const events: [string, any][] = []
+  const pointer = new XRPointer(input as never, () => [panel])
+  const events: [string, XRPanelPointerEvent][] = []
   for (const type of [
     'pointermove',
     'pointerleave',
@@ -30,7 +31,7 @@ function setup() {
     'pointerup',
     'click',
   ])
-    panel.on(type, (e: any) => events.push([type, e]))
+    panel.on(type, (e: XRPanelPointerEvent) => events.push([type, e]))
   return { input, panel, pointer, events }
 }
 

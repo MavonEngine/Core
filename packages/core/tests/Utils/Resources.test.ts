@@ -14,10 +14,10 @@ function resources() {
   res.loaders.gltfLoader.loadAsync = vi.fn(async (path: string) => {
     if (path.includes('missing'))
       throw new Error('404')
-    return { ...loaded, path } as any
+    return { ...loaded, path } as never
   })
-  res.loaders.textureLoader.loadAsync = vi.fn(async (path: string) => ({ texture: path }) as any)
-  res.loaders.cubeTextureLoader.loadAsync = vi.fn(async (paths: unknown) => ({ cube: paths }) as any)
+  res.loaders.textureLoader.loadAsync = vi.fn(async (path: string) => ({ texture: path }) as never)
+  res.loaders.cubeTextureLoader.loadAsync = vi.fn(async (paths: unknown) => ({ cube: paths }) as never)
   return res
 }
 
@@ -96,8 +96,8 @@ describe('resources.add', () => {
 describe('hdrTexture', () => {
   it('loads .hdr and .exr with their loaders, ready to wrap around the scene', async () => {
     const res = resources()
-    res.loaders.hdrLoader.loadAsync = vi.fn(async () => new Texture()) as any
-    res.loaders.exrLoader.loadAsync = vi.fn(async () => new Texture()) as any
+    res.loaders.hdrLoader.loadAsync = vi.fn(async () => new Texture()) as never
+    res.loaders.exrLoader.loadAsync = vi.fn(async () => new Texture()) as never
 
     await res.add([
       { name: 'sky', type: 'hdrTexture', path: '/polyhaven/sky/sky_1k.hdr' },

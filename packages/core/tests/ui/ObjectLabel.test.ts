@@ -1,3 +1,4 @@
+import type TextLabel from '../../src/ui/TextLabel'
 // @vitest-environment jsdom
 import { Object3D, PerspectiveCamera, Scene, Vector3 } from 'three'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -42,7 +43,7 @@ describe('objectLabel in VR', () => {
     mockGame.renderer.xrPresenting = true
     label.update(0.016)
     expect(document.body.contains(label.domElement)).toBe(false)
-    const text = mockGame.scene.getObjectByName('TextLabel') as any
+    const text = mockGame.scene.getObjectByName('TextLabel') as TextLabel
     expect(text.text).toBe('Player\nAlice')
     expect(text.position.z).toBeCloseTo(-10)
     // drawn among the scene, kept readable at any distance

@@ -125,7 +125,7 @@ export default class Queue {
   /**
    * Put a job on the queue and return its id. The promise settles once it is stored, not once it ran.
    */
-  async dispatch(job: Job<any>, options: DispatchOptions = {}): Promise<string> {
+  async dispatch(job: Job, options: DispatchOptions = {}): Promise<string> {
     const name = this.registerOwnClass(job)
     const now = Date.now()
     const delay = Math.max(0, options.delayMs ?? 0)
@@ -153,7 +153,7 @@ export default class Queue {
   /**
    * Run a job now, in this call, without the queue: no retries, and a throw is passed on rather than kept as failed.
    */
-  async dispatchSync(job: Job<any>): Promise<void> {
+  async dispatchSync(job: Job): Promise<void> {
     await job.handle({
       id: randomUUID(),
       queue: job.queue ?? 'default',
@@ -232,7 +232,7 @@ export default class Queue {
     return Promise.allSettled([this.ready, ...this.running]).then(() => {})
   }
 
-  private registerOwnClass(job: Job<any>): string {
+  private registerOwnClass(job: Job): string {
     const jobClass = job.constructor as JobClass
     const name = jobNameOf(jobClass)
     const known = this.classes.get(name)
@@ -324,14 +324,16 @@ export default class Queue {
 
   private async run(queued: QueuedJob, driver: QueueDriver) {
     const ctx: JobContext = { id: queued.id, queue: queued.queue, attempt: queued.attempts }
-    let job: Job<any> | undefined
+    let job: Job | undefined
 
     try {
       const Constructor = this.classes.get(queued.name)
       if (!Constructor)
         throw new Error(`No job class is registered as ${JSON.stringify(queued.name)}`)
 
-      job = new Constructor(JSON.parse(queued.payload))
+      // The payload is the data `dispatch()` stored for a job of this class
+      const JobOfData = Constructor as unknown as new (data: unknown) => Job
+      job = new JobOfData(JSON.parse(queued.payload))
       await job.handle(ctx)
     }
     catch (err) {
@@ -348,7 +350,7 @@ export default class Queue {
     }
   }
 
-  private async failedTry(queued: QueuedJob, driver: QueueDriver, job: Job<any> | undefined, error: Error, ctx: JobContext) {
+  private async failedTry(queued: QueuedJob, driver: QueueDriver, job: Job | undefined, error: Error, ctx: JobContext) {
     const tries = Math.max(1, Math.floor(job?.tries ?? 1))
     const label = `Job ${queued.name} (${queued.id})`
 

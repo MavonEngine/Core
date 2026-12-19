@@ -1,14 +1,14 @@
-import type { Kysely } from 'kysely'
 import type { Server as NodeServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { DatabaseSource } from '../../../../src/Networking/Server/Stats/DatabaseInspector'
+import type { PluginDatabase } from '../../../../src/Plugins/Database/migrate'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import HttpServer from '../../../../src/Networking/Server/Http/HttpServer'
 import DatabaseInspector, { jsonValue, MAX_PAGE_SIZE, MAX_VALUE_CHARS } from '../../../../src/Networking/Server/Stats/DatabaseInspector'
 import { runPluginMigrations } from '../../../../src/Plugins/Database/migrate'
 import { memoryDb } from '../../../Plugins/Database/memoryDb'
 
-let db: Kysely<any>
+let db: PluginDatabase
 
 function source(overrides: Partial<DatabaseSource> = {}): DatabaseSource {
   return {
@@ -164,8 +164,8 @@ describe('database endpoints', () => {
     const logger = {
       info: vi.fn(),
       error: vi.fn(),
-    } as any
-    const http = new HttpServer(logger, {} as any, { adminToken, database: inspector })
+    }
+    const http = new HttpServer(logger as never, {} as never, { adminToken, database: inspector })
     listener = await new Promise<NodeServer>((resolve) => {
       const server = http.app.listen(0, '127.0.0.1', () => resolve(server))
     })
@@ -184,17 +184,17 @@ describe('database endpoints', () => {
   it('serves the overview and pages of rows', async () => {
     const { request } = await serve()
 
-    const overview = await (await request('/api/game/database')).json()
-    expect(overview.tables.map((t: any) => t.name)).toContain('chat_mutes')
+    const overview = await (await request('/api/game/database')).json() as { tables: { name: string }[] }
+    expect(overview.tables.map(t => t.name)).toContain('chat_mutes')
 
-    const page = await (await request('/api/game/database/tables/game_scores?offset=110&limit=5')).json()
+    const page = await (await request('/api/game/database/tables/game_scores?offset=110&limit=5')).json() as { rows: { player: string }[] }
     expect(page).toMatchObject({
       table: 'game_scores',
       total: 120,
       offset: 110,
       limit: 5,
     })
-    expect(page.rows.map((row: any) => row.player)).toEqual(['p110', 'p111', 'p112', 'p113', 'p114'])
+    expect(page.rows.map(row => row.player)).toEqual(['p110', 'p111', 'p112', 'p113', 'p114'])
 
     const missing = await request('/api/game/database/tables/nope')
     expect(missing.status).toBe(404)

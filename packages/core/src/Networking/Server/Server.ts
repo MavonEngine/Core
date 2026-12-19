@@ -1,11 +1,11 @@
 import type RAPIER from '@dimforge/rapier3d-compat'
 import type { Data, GeckosServer, ServerChannel } from '@geckos.io/server'
 import type { Express } from 'express'
-import type { Kysely } from 'kysely'
 import type { FSWatcher } from 'node:fs'
 import type { IncomingMessage } from 'node:http'
 import type winston from 'winston'
 import type { Notifiable, NotificationLike, Notifier } from '../../Notifications/Notifiable'
+import type { PluginDatabase } from '../../Plugins/Database/migrate'
 import type { LoadedPlugin, ServerPlugin, ServerPluginContext, ServerPluginInfo } from '../../Plugins/types'
 import type { QueueOptions } from '../../Queue/Queue'
 import type GameScene from '../../Scene/GameScene'
@@ -298,7 +298,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
   /** The running plugins, once `start()` has loaded them */
   plugins?: PluginHost<ServerPlugin, ServerPluginContext>
 
-  private database?: { db: Kysely<any>, provider: string }
+  private database?: { db: PluginDatabase, provider: string }
 
   /**
    * Jobs to run in the background: `server.queue.dispatch(new MyJob(data))`. Jobs can be dispatched before `start()`;
@@ -316,7 +316,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
   private notifications?: { provider?: string, notifier: Notifier, warned?: boolean }
 
   protected abstract onConnection(channel: ServerChannel): TClient
-  protected abstract onCommand(command: any, delta: number): void
+  protected abstract onCommand(command: IncomingClientCommandPacket<ClientCommand>, delta: number): void
 
   constructor(logger: winston.Logger, phyicsWorld?: RAPIER.World, options?: ServerOptions) {
     instance = this as unknown as Server<GameObject>
@@ -992,7 +992,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
    * Undefined without one, and until `start()` picked it. The game's own tables should not start with a plugin's prefix
    * (`chat_`, …): name them e.g. `game_scores`.
    */
-  get db(): Kysely<any> | undefined {
+  get db(): PluginDatabase | undefined {
     return this.database?.db
   }
 
@@ -1110,7 +1110,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
           this.game.translations.add(locale, tree, 'defaults', pluginMessageKey(loaded.package, ''))
       },
       t: (key, params, locale) => this.game.translations.t(pluginMessageKey(loaded.package, key), params, locale),
-      plugin: (pkg: string) => host.api(pkg) as any,
+      plugin: <T>(pkg: string) => host.api(pkg) as T | undefined,
       registerSceneObject: (definition) => {
         registerSceneObject({ ...definition, plugin: loaded.package })
         return sceneObjectKey({ ...definition, plugin: loaded.package })
@@ -1397,7 +1397,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
    * Run the plugins' migrations one plugin after the other. A plugin whose migration fails is turned off, so its
    * `setup()` doesn't run against tables that aren't what it expects.
    */
-  private async migrate(host: PluginHost<ServerPlugin, ServerPluginContext>, plugins: LoadedPlugin<ServerPlugin>[], db: Kysely<any>) {
+  private async migrate(host: PluginHost<ServerPlugin, ServerPluginContext>, plugins: LoadedPlugin<ServerPlugin>[], db: PluginDatabase) {
     for (const plugin of plugins) {
       try {
         const applied = await runPluginMigrations(db, plugin.package, plugin.plugin.migrations!)

@@ -23,7 +23,7 @@ beforeEach(() => {
       add: vi.fn(),
       remove: vi.fn(),
     },
-  } as any)
+  } as never)
 })
 
 describe('primitive definitions', () => {

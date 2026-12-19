@@ -56,8 +56,8 @@ describe('syncState test', () => {
     const stateOne = new StateOne(testActor)
     testActor.state.push(stateOne)
 
-    const leave = vi.spyOn(stateOne as any, 'leave')
-    const destroy = vi.spyOn(stateOne as any, 'destroy')
+    const leave = vi.spyOn(stateOne as never, 'leave')
+    const destroy = vi.spyOn(stateOne as never, 'destroy')
 
     const factories = {}
 
@@ -78,8 +78,8 @@ describe('syncState test', () => {
       stateTwo: (_entity: TestActor) => stateTwo,
     }
 
-    const stateOneSuspend = vi.spyOn(stateOne as any, 'suspend')
-    const stateOneEnter = vi.spyOn(stateOne as any, 'enter')
+    const stateOneSuspend = vi.spyOn(stateOne as never, 'suspend')
+    const stateOneEnter = vi.spyOn(stateOne as never, 'enter')
 
     syncStateStack(testActor, [
       { stateName: 'stateOne' },

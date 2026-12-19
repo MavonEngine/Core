@@ -58,7 +58,7 @@ describe('networkedEntityFactory', () => {
       return a
     })
 
-    const actor = factory.create('testActor', 'id-1', {}) as TestActor
+    const actor = factory.create('testActor', { id: 'id-1' }) as TestActor
     expect(actor.$typeName).toBe('second')
   })
 
@@ -72,7 +72,7 @@ describe('networkedEntityFactory', () => {
     factory.register('testActor', () => new TestActor())
     factory.register('otherActor', () => new OtherActor())
 
-    expect(factory.create('testActor', 'id-1', {})).toBeInstanceOf(TestActor)
-    expect(factory.create('otherActor', 'id-2', {})).toBeInstanceOf(OtherActor)
+    expect(factory.create('testActor', { id: 'id-1' })).toBeInstanceOf(TestActor)
+    expect(factory.create('otherActor', { id: 'id-2' })).toBeInstanceOf(OtherActor)
   })
 })

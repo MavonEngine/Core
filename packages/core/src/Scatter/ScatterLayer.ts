@@ -377,9 +377,10 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
     const parts: Part[] = []
     model.scene.traverse((o) => {
       if (o instanceof Mesh && !(o instanceof InstancedMesh)) {
+        const mesh = o as Mesh
         parts.push({
-          geometry: o.geometry,
-          material: o.material,
+          geometry: mesh.geometry,
+          material: mesh.material,
           matrix: o.matrixWorld.clone().premultiply(root),
           castShadow: o.castShadow,
         })
@@ -506,7 +507,7 @@ export default class ScatterLayer extends WithEditorHelper(GameObject) {
         levels: render.meshes.map((full, p) => (parts[p]?.levels.slice(1) ?? []).map((level) => {
           const mesh = new InstancedMesh(level.geometry, full.material, render.capacity)
           mesh.userData[SCATTER_MESH_FLAG] = true
-          mesh.userData.partMatrix = full.userData.partMatrix
+          mesh.userData.partMatrix = full.userData.partMatrix as unknown
           mesh.frustumCulled = false
           mesh.count = 0
           this.instance.add(mesh)

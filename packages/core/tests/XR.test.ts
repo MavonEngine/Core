@@ -49,18 +49,18 @@ function setup(options?: ConstructorParameters<typeof XR>[2], { supportsLayers =
   ]
   // three's own, which the XR wraps
   const setSession = vi.fn().mockResolvedValue(undefined)
-  const xr = Object.assign(new EventDispatcher<any>(), {
+  const xr = Object.assign(new EventDispatcher<{ sessionstart: object, sessionend: object }>(), {
     enabled: false,
     isPresenting: false,
     _supportsLayers: supportsLayers,
     setReferenceSpaceType: vi.fn(),
     setSession,
-    getSession: vi.fn((): any => null),
+    getSession: vi.fn((): unknown => null),
     updateCamera: vi.fn(),
     getCamera: () => ({ cameras: eyes }),
-    getFrame: vi.fn((): any => ({})),
+    getFrame: vi.fn((): unknown => ({})),
   })
-  const draw = vi.fn()
+  const draw = vi.fn<(scene: Scene, camera: PerspectiveCamera) => void>()
   const renderTarget = { current: null as RenderTarget | null }
   // While presenting, three's output render target is the headset's and its canvas target has the headset's size
   const viewport = new Vector4()
@@ -117,8 +117,8 @@ function setup(options?: ConstructorParameters<typeof XR>[2], { supportsLayers =
     scene: new Scene(),
     canvas,
     uiRoot,
-    callbacks: {} as Record<string, ((event?: any) => void)[]>,
-    on(name: string, callback: (event?: any) => void) {
+    callbacks: {} as Record<string, ((event?: unknown) => void)[]>,
+    on(name: string, callback: (event?: unknown) => void) {
       (this.callbacks[name] ??= []).push(callback)
     },
     input: {} as Record<string, unknown>,
@@ -128,7 +128,7 @@ function setup(options?: ConstructorParameters<typeof XR>[2], { supportsLayers =
       setSize: vi.fn(),
     },
   }
-  const instance = new XR(renderer as any, game as any, options)
+  const instance = new XR(renderer as never, game as never, options)
   return {
     instance,
     xr,
@@ -255,7 +255,7 @@ describe('xr', () => {
       mesh: new Group(),
       update: vi.fn(),
     }
-    expect(instance.addPanel(panel as any)).toBe(panel)
+    expect(instance.addPanel(panel as never)).toBe(panel)
     expect(panel.mesh.parent).toBe(game.camera.rig)
     const frame = game.callbacks.beforeRender[0]
 
@@ -268,7 +268,7 @@ describe('xr', () => {
     expect(panel.update).toHaveBeenLastCalledWith(game.camera.instance, true, 0.02)
     expect(instance.pointer!.update).toHaveBeenCalledTimes(1)
 
-    instance.removePanel(panel as any)
+    instance.removePanel(panel as never)
     expect(panel.mesh.parent).toBeNull()
     expect(instance.panels.size).toBe(0)
   })

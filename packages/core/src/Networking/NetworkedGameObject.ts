@@ -2,6 +2,8 @@ import type { Vector3Like } from 'three'
 import type NetworkedEntity from './NetworkedEntity'
 import GameObject from '../World/GameObject'
 
+// A mixin's base class must take `...args: any[]` (TS2545), so the classes it mixes into keep their constructors
+// eslint-disable-next-line ts/no-explicit-any
 type AbstractCtor<T = object> = abstract new (...args: any[]) => T
 
 export function NetworkedGameObjectMixin<TBase extends AbstractCtor<GameObject>>(Base: TBase) {

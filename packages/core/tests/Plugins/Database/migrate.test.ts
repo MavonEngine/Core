@@ -1,4 +1,4 @@
-import type { Kysely } from 'kysely'
+import type { PluginDatabase } from '../../../src/Plugins/Database/migrate'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { hasMigrations, runPluginMigrations } from '../../../src/Plugins/Database/migrate'
 import { migrationsTableName, tableName, tablePrefix } from '../../../src/Plugins/Database/tables'
@@ -25,7 +25,7 @@ describe('table names', () => {
 })
 
 describe('runPluginMigrations', () => {
-  let db: Kysely<any>
+  let db: PluginDatabase
 
   beforeEach(() => {
     db = memoryDb()
@@ -37,12 +37,12 @@ describe('runPluginMigrations', () => {
 
   const migrations = {
     '002_add_reason': {
-      up: async (db: Kysely<any>, { table }: { table(name: string): string }) => {
+      up: async (db: PluginDatabase, { table }: { table(name: string): string }) => {
         await db.schema.alterTable(table('mutes')).addColumn('reason', 'text').execute()
       },
     },
     '001_init': {
-      up: async (db: Kysely<any>, { table }: { table(name: string): string }) => {
+      up: async (db: PluginDatabase, { table }: { table(name: string): string }) => {
         await db.schema.createTable(table('mutes')).addColumn('player', 'text', c => c.primaryKey()).execute()
       },
     },
@@ -75,7 +75,7 @@ describe('runPluginMigrations', () => {
     const failing = {
       ...migrations,
       '003_broken': {
-        up: async (db: Kysely<any>) => {
+        up: async (db: PluginDatabase) => {
           await db.schema.createTable('chat_half').addColumn('id', 'integer').execute()
           throw new Error('boom')
         },

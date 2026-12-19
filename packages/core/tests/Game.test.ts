@@ -28,7 +28,7 @@ const mockCamera = {
 }
 const mockRenderer = {
   instance: {
-    setAnimationLoop: vi.fn(),
+    setAnimationLoop: vi.fn<(render: (time: number) => void) => void>(),
   },
   resize: vi.fn(),
   update: vi.fn(),
@@ -38,7 +38,7 @@ const mockResources = {
   on: vi.fn(),
 }
 const mockSizes = {
-  on: vi.fn(),
+  on: vi.fn<(event: string, handler: () => void) => void>(),
 }
 const mockDebug = {}
 const mockLoadingScreen = {
@@ -348,7 +348,7 @@ describe('game', () => {
       const game = new Game([])
       const editor = {
         update: vi.fn(),
-      } as any
+      } as never
 
       game.editor = editor
       game.trigger('editorBoot', editor)
@@ -480,14 +480,14 @@ describe('game', () => {
     const mockEditor = {
       update: vi.fn(),
     }
-    ;(game as any).editor = mockEditor
+    game.editor = mockEditor as never
     game.update(0.016)
     expect(mockEditor.update).toHaveBeenCalledWith(0.016)
   })
 
   it('resize() propagates to camera and renderer', () => {
     const game = new Game([])
-    ;(game as any).resize()
+    game['resize']()
     expect(mockCamera.resize).toHaveBeenCalled()
     expect(mockRenderer.resize).toHaveBeenCalled()
   })

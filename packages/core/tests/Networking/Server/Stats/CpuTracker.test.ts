@@ -5,8 +5,8 @@ describe('cpuTracker', () => {
   it('logs cpu stats using provided logger', () => {
     const logger = {
       info: vi.fn(),
-    } as any
-    const tracker = new CpuTracker(logger)
+    }
+    const tracker = new CpuTracker(logger as never)
 
     vi.spyOn(tracker, 'sample').mockReturnValue({
       timestamp: 0,
@@ -28,8 +28,8 @@ describe('cpuTracker', () => {
   it('logs the latest sample instead of taking a new one', () => {
     const logger = {
       info: vi.fn(),
-    } as any
-    const tracker = new CpuTracker(logger)
+    }
+    const tracker = new CpuTracker(logger as never)
 
     const latest = tracker.sample()
     const sample = vi.spyOn(tracker, 'sample')
@@ -43,7 +43,7 @@ describe('cpuTracker', () => {
   it('records each sample in the history', () => {
     const tracker = new CpuTracker({
       info: vi.fn(),
-    } as any)
+    } as never)
 
     tracker.sample()
     tracker.sample()

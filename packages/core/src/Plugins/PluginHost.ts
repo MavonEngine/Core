@@ -2,17 +2,18 @@ import type winston from 'winston'
 import type Logger from '../Utils/Logger'
 import type { LoadedPlugin } from './types'
 
-type AnyFn = (...args: any[]) => any
+/** Any function: `never[]` takes every parameter list, as a function's parameters are checked the other way round */
+type AnyFn = (...args: never[]) => unknown
 
 /** Names of the plugin's optional methods */
 type HookName<P> = { [K in keyof P]-?: NonNullable<P[K]> extends AnyFn ? K : never }[keyof P]
 
 /** A hook's arguments without the trailing context, which the host passes itself */
-type HookArgs<P, K extends keyof P> = NonNullable<P[K]> extends (...args: infer A) => any
-  ? A extends [...infer Head, any] ? Head : []
+type HookArgs<P, K extends keyof P> = NonNullable<P[K]> extends (...args: infer A) => unknown
+  ? A extends [...infer Head, unknown] ? Head : []
   : never
 
-type HookResult<P, K extends keyof P> = NonNullable<P[K]> extends (...args: any[]) => infer R ? R : never
+type HookResult<P, K extends keyof P> = NonNullable<P[K]> extends (...args: never[]) => infer R ? R : never
 
 interface Entry<P, C> {
   loaded: LoadedPlugin<P>
@@ -81,9 +82,9 @@ export default class PluginHost<P extends { name?: string }, C> {
    * Call `hook` on every plugin and collect what each returns, leaving out plugins that returned nothing.
    */
   collect<K extends HookName<P>>(hook: K, ...args: HookArgs<P, K>): { plugin: LoadedPlugin<P>, result: Exclude<HookResult<P, K>, undefined> }[] {
-    const results = []
+    const results: { plugin: LoadedPlugin<P>, result: Exclude<HookResult<P, K>, undefined> }[] = []
     for (const entry of this.entries) {
-      const result = this.call(entry, hook, args)
+      const result = this.call(entry, hook, args) as Exclude<HookResult<P, K>, undefined> | undefined
       if (result !== undefined)
         results.push({ plugin: entry.loaded, result })
     }
@@ -95,7 +96,7 @@ export default class PluginHost<P extends { name?: string }, C> {
    */
   callOn<K extends HookName<P>>(pkg: string, hook: K, ...args: HookArgs<P, K>): HookResult<P, K> | undefined {
     const entry = this.entries.find(e => e.loaded.package === pkg)
-    return entry && this.call(entry, hook, args)
+    return entry && this.call(entry, hook, args) as HookResult<P, K> | undefined
   }
 
   /**
@@ -131,13 +132,14 @@ export default class PluginHost<P extends { name?: string }, C> {
     return this.apis.get(pkg)
   }
 
-  private call(entry: Entry<P, C>, hook: PropertyKey, args: unknown[]): any {
+  /** What the hook returned: the callers know its type from the hook's name */
+  private call(entry: Entry<P, C>, hook: PropertyKey, args: unknown[]): unknown {
     const fn = (entry.loaded.plugin as Record<PropertyKey, unknown>)[hook]
     if (typeof fn !== 'function' || entry.failed.has(hook))
       return undefined
 
     try {
-      return fn.call(entry.loaded.plugin, ...args, entry.ctx)
+      return (fn as (...args: unknown[]) => unknown).call(entry.loaded.plugin, ...args, entry.ctx)
     }
     catch (err) {
       entry.failed.add(hook)

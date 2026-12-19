@@ -6,6 +6,26 @@ import { migrationsTableName, tableName } from './tables'
  * so a game without one doesn't need kysely installed.
  */
 
+/**
+ * The server's database as plugins see it. Plugin tables get their names at runtime (`table('mutes')`), so
+ * the engine has no schema for them: any table and column name type checks, and rows come back as
+ * `Record<string, unknown>`. Describe a row with its own type where it is read.
+ */
+export type PluginDatabase = Kysely<Record<string, Record<string, unknown>>>
+
+/** The database with every table's rows typed as `Row`: see `pluginTable()` */
+export type PluginTable<Row> = Kysely<Record<string, Row>>
+
+/**
+ * The database seen by code that reads and writes one kind of table, so its queries and the rows they return
+ * are checked against `Row`: `pluginTable<MuteRow>(ctx.db).selectFrom(table('mutes')).selectAll()`.
+ * A view, not a check: describe the columns as the plugin's migrations made them.
+ */
+export function pluginTable<Row>(db: PluginDatabase): PluginTable<Row> {
+  // Kysely's type parameter is only what queries are checked against; the instance is the same
+  return db as unknown as PluginTable<Row>
+}
+
 export interface MigrationTools {
   /** The plugin's name for one of its tables, e.g. `table('mutes')` → `chat_mutes` */
   table(name: string): string
@@ -13,7 +33,7 @@ export interface MigrationTools {
 
 export interface PluginMigration {
   /** Change the schema. Runs in a transaction where the database allows it (not on MySQL) */
-  up(db: Kysely<any>, tools: MigrationTools): Promise<void>
+  up(db: PluginDatabase, tools: MigrationTools): Promise<void>
 }
 
 /**
@@ -21,7 +41,7 @@ export interface PluginMigration {
  * Each one runs in a transaction together with recording it, so a migration that fails is neither half done
  * nor recorded, and is tried again next time. The migrations before it stay applied.
  */
-export async function runPluginMigrations(db: Kysely<any>, pkg: string, migrations: Record<string, PluginMigration>): Promise<string[]> {
+export async function runPluginMigrations(db: PluginDatabase, pkg: string, migrations: Record<string, PluginMigration>): Promise<string[]> {
   const table = migrationsTableName(pkg)
   const tools: MigrationTools = {
     table: name => tableName(pkg, name),

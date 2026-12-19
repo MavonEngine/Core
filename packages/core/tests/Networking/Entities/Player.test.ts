@@ -23,7 +23,7 @@ function withPeer(overrides: Record<string, unknown> = {}) {
         ...overrides,
       },
     },
-  } as any
+  } as never
   return player
 }
 

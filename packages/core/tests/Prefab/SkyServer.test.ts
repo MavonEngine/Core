@@ -1,4 +1,5 @@
 import type Server from '../../src/Networking/Server/Server'
+import type { SkySnapshot } from '../../src/Prefab/Sky/skyState'
 import type GameObject from '../../src/World/GameObject'
 import { afterEach, describe, expect, it } from 'vitest'
 import { SKY_STATE_REQUEST } from '../../src/Prefab/Sky/skyProtocol'
@@ -26,7 +27,7 @@ function fakeServer() {
 
 function fakeChannel() {
   const handlers = new Map<string, () => void>()
-  const sent: { event: string, data: any }[] = []
+  const sent: { event: string, data: unknown }[] = []
   return {
     on: (event: string, handler: () => void) => handlers.set(event, handler),
     emit: (event: string, data: unknown) => sent.push({
@@ -100,7 +101,7 @@ describe('the sky on the server', () => {
 
     const client = new SkyState()
     client.useClock({ ...CLOCK_DEFAULTS, time: 9, dayLength: 2 })
-    client.applySnapshot(channel.sent[0]!.data)
+    client.applySnapshot(channel.sent[0]!.data as SkySnapshot)
     expect(client.time).toBeCloseTo(skyState.time, 8)
     game.tick(1)
     client.advance(1)

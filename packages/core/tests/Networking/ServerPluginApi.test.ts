@@ -1,5 +1,5 @@
 import type { ServerChannel } from '@geckos.io/server'
-import type { Kysely } from 'kysely'
+import type { PluginDatabase } from '../../src/Plugins/Database/migrate'
 import type { ServerPlugin } from '../../src/Plugins/types'
 import { describe, expect, it, vi } from 'vitest'
 import winston from 'winston'
@@ -19,6 +19,10 @@ vi.mock('@geckos.io/server', () => ({
 }))
 
 class TestClient extends Player {
+  health = 100
+  maxHealth = 100
+  takeDamage(_amount: number): void { }
+  heal(_amount: number): void { }
   update(_delta: number): void { }
   updateFromNetwork(_data: object): void { }
 }
@@ -28,14 +32,14 @@ class TestServer extends Server<TestClient> {
     return 0
   }
 
-  protected onCommand(_command: any, _delta: number): void { }
+  protected onCommand(_command: unknown, _delta: number): void { }
 
   protected onConnection(channel: ServerChannel): TestClient {
     return new TestClient(channel.id)
   }
 }
 
-function sqlite(db: Kysely<any>): ServerPlugin {
+function sqlite(db: PluginDatabase): ServerPlugin {
   return {
     name: 'sqlite',
     database: () => db,

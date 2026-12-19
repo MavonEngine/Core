@@ -2,6 +2,7 @@ import type { Collider, World } from '@dimforge/rapier3d-compat'
 import RAPIER from '@dimforge/rapier3d-compat'
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { decodeFloat32, encodeFloat32 } from '../Terrain/codec'
+import { isRecord } from '../Utils/json'
 import { autoLodSettingsOf } from './scatterBrush'
 
 /*
@@ -59,8 +60,11 @@ export interface ScatterInstance {
 }
 
 function vec3(v: unknown, fallback: [number, number, number]): [number, number, number] {
-  return Array.isArray(v) && v.length === 3 && v.every(n => typeof n === 'number' && Number.isFinite(n))
-    ? [v[0], v[1], v[2]]
+  const items: unknown[] = Array.isArray(v)
+    ? v
+    : []
+  return items.length === 3 && items.every((n): n is number => typeof n === 'number' && Number.isFinite(n))
+    ? [items[0], items[1], items[2]]
     : fallback
 }
 
@@ -82,8 +86,8 @@ function colliderFrom(v: unknown): ScatterCollider | undefined {
 /** A scatter layer's props from its saved ones; broken groups are left out */
 export function scatterPropsFrom(props: Record<string, unknown> = {}): ScatterLayerProps {
   const groups = Array.isArray(props.groups)
-    ? props.groups.flatMap((g): ScatterGroup[] => {
-        if (!g || typeof g !== 'object' || typeof g.asset !== 'string' || !g.asset)
+    ? (props.groups as unknown[]).flatMap((g): ScatterGroup[] => {
+        if (!isRecord(g) || typeof g.asset !== 'string' || !g.asset)
           return []
         let instances: number[] = []
         try {

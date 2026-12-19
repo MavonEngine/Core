@@ -1,6 +1,8 @@
 import type { Server as NodeServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { HttpServerOptions } from '../../../../src/Networking/Server/Http/HttpServer'
+import type { HttpRouteInfo } from '../../../../src/Networking/Server/Http/RouteInfo'
+import type { RequestLogResponse } from '../../../../src/Networking/Server/Stats/RequestLog'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import NetRecorder from '../../../../src/Networking/Debug/NetRecorder'
 import HttpServer, { METRICS_CLIENT_TIMEOUT_MS, parseEntityQuery } from '../../../../src/Networking/Server/Http/HttpServer'
@@ -20,14 +22,19 @@ let listener: NodeServer | undefined
 
 let http: HttpServer
 
+/** A response's JSON, as the test expects it */
+const json = async <T = Record<string, unknown>>(res: Response) => await res.json() as T
+interface Routes { routes: HttpRouteInfo[] }
+interface Logs { latestId: number, entries: { message: string }[] }
+
 async function serve(options: HttpServerOptions = {}) {
   const logger = {
     info: vi.fn(),
-  } as any
+  } as never
   const metrics = {
     health: () => health,
     snapshot: () => snapshot,
-  } as any
+  } as never
 
   http = new HttpServer(logger, metrics, options)
 
@@ -61,7 +68,7 @@ describe('httpServer', () => {
       const request = await serve()
 
       const res = await request('/api/game/routes')
-      const { routes } = await res.json() as { routes: any[] }
+      const { routes } = await res.json() as Routes
 
       expect(res.status).toBe(200)
       expect(routes.map(route => `${route.method} ${route.path}`)).toEqual([
@@ -82,7 +89,7 @@ describe('httpServer', () => {
       const request = await serve()
       http.app.post('/api/scores/:id', (_req, res) => void res.end())
 
-      const { routes } = await (await request('/api/game/routes')).json() as { routes: any[] }
+      const { routes } = await (await request('/api/game/routes')).json() as Routes
 
       expect(routes.at(-1)).toEqual({
         method: 'POST',
@@ -98,10 +105,10 @@ describe('httpServer', () => {
         scene: () => null,
         entities: () => ({}),
         entity: () => null,
-      } as any
+      } as never
       const request = await serve({ inspector })
 
-      const { routes } = await (await request('/api/game/routes')).json() as { routes: any[] }
+      const { routes } = await (await request('/api/game/routes')).json() as Routes
       const dev = routes.filter(route => route.path.startsWith('/api/game/dev/'))
 
       expect(dev.map(route => route.path)).toEqual(['/api/game/dev/scene', '/api/game/dev/entities', '/api/game/dev/entities/:id'])
@@ -179,7 +186,7 @@ describe('httpServer', () => {
       http.requireAdmin({
         headers: {},
         socket: { remoteAddress: '203.0.113.9' },
-      } as any, res as any, next)
+      } as never, res as never, next)
       expect(res.status).toHaveBeenCalledWith(403)
       expect(res.json).toHaveBeenCalledWith({
         error: expect.stringContaining('MAVONENGINE_ADMIN_TOKEN'),
@@ -256,18 +263,18 @@ describe('httpServer', () => {
 
       const { routes } = await (await request('/api/game/routes', {
         headers: { Authorization: 'Bearer secret' },
-      })).json() as { routes: any[] }
+      })).json() as Routes
       const reset = routes.find(route => route.path === '/api/admin/reset')
 
       expect(reset).toMatchObject({ method: 'POST', source: 'game', auth: 'The server\'s admin token as `Authorization: Bearer <token>`' })
-      expect(routes.find(route => route.path === '/api/game/health').auth).toBe('None')
+      expect(routes.find(route => route.path === '/api/game/health')!.auth).toBe('None')
 
       // Without a token the same route says it is localhost only
       listener?.close()
       const local = await serve()
       adminRoute()
-      const listed = await (await local('/api/game/routes')).json() as { routes: any[] }
-      expect(listed.routes.find(route => route.path === '/api/admin/reset').auth).toContain('Requests from localhost only')
+      const listed = await (await local('/api/game/routes')).json() as Routes
+      expect(listed.routes.find(route => route.path === '/api/admin/reset')!.auth).toContain('Requests from localhost only')
     })
   })
 
@@ -325,14 +332,14 @@ describe('httpServer', () => {
 
     const request = await serve({ logs })
 
-    const all = await (await request('/api/game/logs')).json()
+    const all = await json<Logs>(await request('/api/game/logs'))
     expect(all.latestId).toBe(2)
-    expect(all.entries.map((e: any) => e.message)).toEqual(['one', 'two'])
+    expect(all.entries.map(e => e.message)).toEqual(['one', 'two'])
 
-    const newer = await (await request('/api/game/logs?after=1')).json()
-    expect(newer.entries.map((e: any) => e.message)).toEqual(['two'])
+    const newer = await json<Logs>(await request('/api/game/logs?after=1'))
+    expect(newer.entries.map(e => e.message)).toEqual(['two'])
 
-    expect((await (await request('/api/game/logs?after=nope')).json()).entries).toHaveLength(2)
+    expect((await json<Logs>(await request('/api/game/logs?after=nope'))).entries).toHaveLength(2)
   })
 
   it('protects logs like metrics', async () => {
@@ -379,9 +386,9 @@ describe('httpServer', () => {
 
     expect((await request('/api/game/requests')).status).toBe(401)
 
-    const newer = await (await request('/api/game/requests?after=1&token=secret')).json()
+    const newer = await json<RequestLogResponse>(await request('/api/game/requests?after=1&token=secret'))
     expect(newer.latestId).toBe(2)
-    expect(newer.entries.map((e: any) => e.path)).toEqual(['/two'])
+    expect(newer.entries.map(e => e.path)).toEqual(['/two'])
   })
 
   it('404s requests without a request log', async () => {
@@ -419,12 +426,12 @@ describe('httpServer', () => {
         entity: vi.fn((id: string) => id === 'rock'
           ? { id: 'rock' }
           : null),
-      } as any
+      }
     }
 
     it('serves the scene and entities', async () => {
       const inspector = fakeInspector()
-      const request = await serve({ inspector })
+      const request = await serve({ inspector: inspector as never })
 
       expect(http.devEndpointsEnabled).toBe(true)
       expect(await (await request('/api/game/dev/scene')).json()).toEqual({
@@ -455,7 +462,7 @@ describe('httpServer', () => {
       const request = await serve({
         net: {
           net,
-          syncSnapshot: () => ({ tick: 9 }) as any,
+          syncSnapshot: () => ({ tick: 9 }) as never,
         },
       })
 
@@ -470,7 +477,7 @@ describe('httpServer', () => {
         ],
       })
 
-      const filtered = await (await request('/api/game/dev/net/packets?after=1&direction=in&peer=p1&limit=5')).json()
+      const filtered = await json(await request('/api/game/dev/net/packets?after=1&direction=in&peer=p1&limit=5'))
       expect(filtered.records).toMatchObject([
         { id: 2, type: 'command', sequenceId: 2 },
       ])
@@ -491,7 +498,7 @@ describe('httpServer', () => {
 
     it('does not serve the network debug endpoints in production or without a source', async () => {
       expect((await (await serve({
-        inspector: fakeInspector(),
+        inspector: fakeInspector() as never,
       }))('/api/game/dev/net/sync')).status).toBe(404)
       listener?.close()
 
@@ -499,7 +506,7 @@ describe('httpServer', () => {
       const request = await serve({
         net: {
           net: new NetRecorder({ enabled: true }),
-          syncSnapshot: () => ({}) as any,
+          syncSnapshot: () => ({}) as never,
         },
         metrics: { token: 'secret' },
       })
@@ -516,7 +523,7 @@ describe('httpServer', () => {
 
     it('are protected like metrics', async () => {
       const request = await serve({
-        inspector: fakeInspector(),
+        inspector: fakeInspector() as never,
         metrics: { token: 'secret' },
       })
 
@@ -527,7 +534,7 @@ describe('httpServer', () => {
 
     it('follow metrics being turned off', async () => {
       const request = await serve({
-        inspector: fakeInspector(),
+        inspector: fakeInspector() as never,
         metrics: { enabled: false },
       })
 
@@ -539,7 +546,7 @@ describe('httpServer', () => {
       const inspector = fakeInspector()
 
       const request = await serve({
-        inspector,
+        inspector: inspector as never,
         metrics: { token: 'secret' },
       })
 

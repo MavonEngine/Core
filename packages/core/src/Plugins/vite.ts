@@ -830,7 +830,7 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       let name: unknown
       let graph: unknown
       try {
-        ({ name, graph } = JSON.parse(body))
+        ({ name, graph } = JSON.parse(body) as Record<string, unknown>)
       }
       catch {
         reply(400, { error: 'Expected a JSON body' })
@@ -879,7 +879,7 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
     readBody(req, MAX_SCENE_BYTES).then((body) => {
       let request: { name?: unknown, brush?: unknown, delete?: unknown }
       try {
-        request = JSON.parse(body)
+        request = JSON.parse(body) as typeof request
       }
       catch {
         reply(400, { error: 'Expected a JSON body' })
@@ -933,7 +933,7 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
     readBody(req, MAX_SCENE_BYTES).then((body) => {
       let request: { name?: unknown, group?: unknown, delete?: unknown }
       try {
-        request = JSON.parse(body)
+        request = JSON.parse(body) as typeof request
       }
       catch {
         reply(400, { error: 'Expected a JSON body' })
@@ -1013,7 +1013,7 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       readBody(req, MAX_BODY_BYTES).then((body) => {
         let maxTriangles: unknown
         try {
-          ({ maxTriangles } = JSON.parse(body))
+          ({ maxTriangles } = JSON.parse(body) as Record<string, unknown>)
         }
         catch {
           reply(400, { error: 'Expected a JSON body' })
@@ -1071,7 +1071,7 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       let name: unknown
       let scene: unknown
       try {
-        ({ name, scene } = JSON.parse(body))
+        ({ name, scene } = JSON.parse(body) as Record<string, unknown>)
       }
       catch {
         reply(400, { error: 'Expected a JSON body' })
@@ -1153,7 +1153,7 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
 
     let packages: unknown
     try {
-      ({ packages } = JSON.parse(await readBody(req, MAX_BODY_BYTES)))
+      ({ packages } = JSON.parse(await readBody(req, MAX_BODY_BYTES)) as Record<string, unknown>)
     }
     catch {
       reply(400, { error: 'Expected a JSON body' })
@@ -1255,7 +1255,7 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       let plugin: unknown
       let prefab: unknown
       try {
-        ({ plugin, prefab } = JSON.parse(body))
+        ({ plugin, prefab } = JSON.parse(body) as Record<string, unknown>)
       }
       catch {
         reply(400, { error: 'Expected a JSON body' })

@@ -15,7 +15,7 @@ export default class SkeletonAxesHelper extends Object3D {
 
     object.traverse((object) => {
       if (object instanceof Bone) {
-        this.bones.push(object)
+        this.bones.push(object as Bone)
       }
     })
 

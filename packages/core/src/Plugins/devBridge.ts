@@ -7,7 +7,7 @@ import { AUTO_CLIENT_ID, BRIDGE_ANNOUNCE, BRIDGE_CLIENTS_PATH, BRIDGE_HELLO, BRI
 
 /** The parts of Vite's WebSocket server the hub uses */
 export interface BridgeSocketServer {
-  on(event: string, listener: (data: any, client: BridgeSocketClient) => void): void
+  on(event: string, listener: (data: unknown, client: BridgeSocketClient) => void): void
   send(event: string, payload?: unknown): void
 }
 
@@ -49,8 +49,9 @@ export class DevBridgeHub {
   private pending = new Map<string, { resolve(data: unknown): void, reject(err: Error): void, timer: ReturnType<typeof setTimeout> }>()
 
   constructor(private ws: BridgeSocketServer, private timeoutMs = 5000) {
-    ws.on(BRIDGE_HELLO, (info: BridgeClientInfo, client) => this.hello(info, client))
-    ws.on(BRIDGE_RESPONSE, (response: BridgeResponse) => this.settle(response))
+    // From the engine's own bridge in the game pages (Dev/DevBridge), which sends these shapes
+    ws.on(BRIDGE_HELLO, (info, client) => this.hello(info as BridgeClientInfo, client))
+    ws.on(BRIDGE_RESPONSE, response => this.settle(response as BridgeResponse))
     ws.on('vite:client:disconnect', (_data, client) => this.disconnect(client))
   }
 

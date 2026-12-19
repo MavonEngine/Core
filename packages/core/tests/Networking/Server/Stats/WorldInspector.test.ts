@@ -17,7 +17,7 @@ class Circular extends GameObject {
   serialize() {
     const self: Record<string, unknown> = {}
     self.self = self
-    return self as any
+    return self as never
   }
 }
 
