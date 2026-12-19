@@ -13,7 +13,7 @@ import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
 import { swayingMaterial } from '../../Scatter/scatterWind'
 import { seededRandom } from '../../Terrain/codec'
-import { GroundSampler, groundSignature } from '../../Terrain/ground'
+import { GroundSampler, groundSignature, terrainsUnder } from '../../Terrain/ground'
 import GameObject from '../../World/GameObject'
 import { DensityMap, densityResolution } from '../Grass/grassData'
 import { slider } from '../Sky/props'
@@ -330,10 +330,12 @@ export default class Foliage extends WithEditorHelper(GameObject) implements Veg
     if (this.groundCheck <= 0) {
       this.groundCheck = GROUND_CHECK
       this.waters = worldWaters()
-      const key = groundSignature() + this.waters.map(w => w.signature).join('|')
+      // Only the terrains under its own square: one coming or going elsewhere leaves it as it is
+      const terrains = terrainsUnder(this.position.x, this.position.z, this.props.size)
+      const key = groundSignature(terrains) + this.waters.map(w => w.signature).join('|')
       if (key !== this.groundKey) {
         this.groundKey = key
-        this.ground = new GroundSampler()
+        this.ground = new GroundSampler(terrains)
         this.markAllDirty()
       }
     }

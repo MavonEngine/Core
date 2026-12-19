@@ -10,7 +10,7 @@ import { Box3, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, S
 import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
 import { collectPushPoints, PushPoints } from '../../Shaders/Nodes/pushPoints'
-import { GroundSampler, groundSignature } from '../../Terrain/ground'
+import { GroundSampler, groundSignature, terrainsUnder } from '../../Terrain/ground'
 import GameObject from '../../World/GameObject'
 import { skyState } from '../Sky/skyState'
 import { retainWindField } from '../Sky/windFieldNode'
@@ -220,10 +220,12 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
     if (this.groundCheck <= 0) {
       this.groundCheck = GROUND_CHECK
       this.waters = worldWaters()
-      const key = groundSignature() + this.waters.map(w => w.signature).join('|')
+      // Only the terrains under its own square: one coming or going elsewhere leaves it as it is
+      const terrains = terrainsUnder(this.position.x, this.position.z, this.props.size)
+      const key = groundSignature(terrains) + this.waters.map(w => w.signature).join('|')
       if (key !== this.groundKey) {
         this.groundKey = key
-        this.ground = new GroundSampler()
+        this.ground = new GroundSampler(terrains)
         this.markAllDirty()
       }
     }

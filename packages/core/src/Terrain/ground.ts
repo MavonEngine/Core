@@ -19,6 +19,41 @@ export function worldTerrains(): Terrain[] {
   return out
 }
 
+/** How far (m) a terrain must reach into a square to count as under it: not one that only touches its edge */
+const EDGE = 1e-3
+const CORNERS = [
+  [-1, -1],
+  [1, -1],
+  [1, 1],
+  [-1, 1],
+] as const
+const _corner = new Vector3()
+
+/**
+ * The terrains reaching into the square of side `size` centred on world (`x`, `z`): the ground of what's laid out on
+ * that square (a grass layer). A terrain coming or going elsewhere, next door too, then doesn't change it, and what's
+ * on the square isn't built again for it: with a grass layer per chunk, every chunk loaded rebuilt the grass of all
+ */
+export function terrainsUnder(x: number, z: number, size: number, terrains = worldTerrains()): Terrain[] {
+  const half = size / 2
+  return terrains.filter((terrain) => {
+    terrain.instance.updateMatrixWorld()
+    const reach = terrain.heightmap.size / 2
+    let minX = Infinity
+    let maxX = -Infinity
+    let minZ = Infinity
+    let maxZ = -Infinity
+    for (const [cx, cz] of CORNERS) {
+      _corner.set(cx * reach, 0, cz * reach).applyMatrix4(terrain.instance.matrixWorld)
+      minX = Math.min(minX, _corner.x)
+      maxX = Math.max(maxX, _corner.x)
+      minZ = Math.min(minZ, _corner.z)
+      maxZ = Math.max(maxZ, _corner.z)
+    }
+    return minX < x + half - EDGE && maxX > x - half + EDGE && minZ < z + half - EDGE && maxZ > z - half + EDGE
+  })
+}
+
 /** Changes when a terrain comes, goes, is moved or reshaped: compare to see whether the ground moved */
 export function groundSignature(terrains = worldTerrains()): string {
   return terrains.map((t) => {
