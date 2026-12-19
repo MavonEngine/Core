@@ -62,7 +62,7 @@ let tellGraphs: ((event: string, values: Record<string, string | number>) => voi
 
 function keepOrders(orders: unknown): OrderInfo[] {
   boughtOrders = Array.isArray(orders)
-    ? orders.filter(entry => !!entry && typeof entry === 'object' && typeof (entry as OrderInfo).id === 'string')
+    ? (orders as unknown[]).filter((entry): entry is OrderInfo => !!entry && typeof entry === 'object' && typeof (entry as OrderInfo).id === 'string')
     : []
   for (const listener of orderListeners) {
     try {
@@ -78,7 +78,7 @@ function keepOrders(orders: unknown): OrderInfo[] {
 
 function keep(subscriptions: unknown): SubscriptionInfo[] {
   known = Array.isArray(subscriptions)
-    ? subscriptions.filter(entry => !!entry && typeof entry === 'object' && typeof (entry as SubscriptionInfo).id === 'string')
+    ? (subscriptions as unknown[]).filter((entry): entry is SubscriptionInfo => !!entry && typeof entry === 'object' && typeof (entry as SubscriptionInfo).id === 'string')
     : []
   loaded = true
   for (const listener of listeners) {

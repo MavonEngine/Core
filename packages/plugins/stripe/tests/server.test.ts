@@ -37,18 +37,64 @@ async function listen(app: express.Express): Promise<string> {
   return `http://127.0.0.1:${(listening.address() as AddressInfo).port}`
 }
 
-type Sub = Record<string, any>
+/** A form body as the fake Stripe reads it: what the plugin sends, nested by `a[b]` */
+interface StripeForm {
+  [key: string]: unknown
+  currency?: string
+  unit_amount?: string
+  active?: string
+  customer?: string
+  return_url?: string
+  cancel_at_period_end?: string
+  recurring?: { interval: string, interval_count: string }
+  metadata?: Record<string, string>
+  product_data?: { name: string, metadata?: Record<string, string> }
+  line_items?: { price: string, quantity: string }[]
+  subscription_data?: { trial_period_days?: string, metadata?: Record<string, string> }
+}
+
+/** What the fake Stripe keeps: an object with its id */
+interface StripeObject { id: string, [key: string]: unknown }
+
+interface FakePrice extends StripeObject { active: boolean, metadata: Record<string, string> }
+
+interface FakeSession extends StripeForm {
+  id: string
+  status: string
+  subscription: string | null
+  payment_status?: string
+  amount_total?: number
+  payment_intent?: string
+}
+
+interface Sub {
+  [key: string]: unknown
+  id: string
+  customer?: string
+  status: string
+  cancel_at_period_end?: boolean
+  items: { data: { price: { id?: string }, current_period_end: number }[] }
+  metadata?: Record<string, string>
+}
+
+/** What the plugin's routes answer: the fields these tests read */
+interface Answer {
+  [key: string]: unknown
+  url: string
+  plans: unknown[]
+  subscriptions: unknown[]
+}
 
 /** A stand-in for Stripe's API: customers, Checkouts and subscriptions the test puts there */
 async function fakeStripe() {
   const app = express()
-  const requests: { method: string, path: string, body: Record<string, any>, auth?: string }[] = []
-  const customers = new Map<string, Record<string, any>>()
-  const sessions = new Map<string, Record<string, any>>()
+  const requests: { method: string, path: string, body: StripeForm, auth?: string }[] = []
+  const customers = new Map<string, StripeObject>()
+  const sessions = new Map<string, FakeSession>()
   const subscriptions = new Map<string, Sub>()
   /** Prices made through the API, with their product. Those of the options exist without being listed */
-  const prices = new Map<string, Record<string, any>>()
-  const invoices: Record<string, any>[] = []
+  const prices = new Map<string, FakePrice>()
+  const invoices: StripeObject[] = []
   let broken = false
 
   app.use(express.urlencoded({ extended: true }))
@@ -56,7 +102,7 @@ async function fakeStripe() {
     requests.push({
       method: req.method,
       path: req.path,
-      body: req.body ?? {},
+      body: (req.body ?? {}) as StripeForm,
       auth: req.headers.authorization,
     })
     if (broken || req.headers.authorization !== `Bearer ${SECRET_KEY}`) {
@@ -81,39 +127,41 @@ async function fakeStripe() {
     })
   })
   app.post('/v1/prices', (req, res) => {
+    const body = req.body as StripeForm
     const id = `price_made_${prices.size + 1}`
     const price = {
       id,
       active: true,
-      currency: req.body.currency,
-      unit_amount: Number(req.body.unit_amount),
-      type: req.body.recurring
+      currency: body.currency,
+      unit_amount: Number(body.unit_amount),
+      type: body.recurring
         ? 'recurring'
         : 'one_time',
-      recurring: req.body.recurring
+      recurring: body.recurring
         ? {
-            interval: req.body.recurring.interval,
-            interval_count: Number(req.body.recurring.interval_count),
+            interval: body.recurring.interval,
+            interval_count: Number(body.recurring.interval_count),
           }
         : null,
-      metadata: req.body.metadata ?? {},
+      metadata: body.metadata ?? {},
       product: {
         id: `prod_${prices.size + 1}`,
         active: true,
-        name: req.body.product_data.name,
-        metadata: req.body.product_data.metadata,
+        name: body.product_data!.name,
+        metadata: body.product_data!.metadata,
       },
     }
     prices.set(id, price)
     res.json(price)
   })
   app.post('/v1/prices/:id', (req, res) => {
+    const body = req.body as StripeForm
     const price = prices.get(req.params.id)
     if (!price) {
       missing(res, 'price')
       return
     }
-    price.active = req.body.active !== 'false'
+    price.active = body.active !== 'false'
     res.json(price)
   })
   app.get('/v1/prices/:id', (req, res) => {
@@ -136,19 +184,21 @@ async function fakeStripe() {
     })
   })
   app.post('/v1/customers', (req, res) => {
-    const customer = { id: `cus_${customers.size + 1}`, ...req.body }
+    const body = req.body as StripeForm
+    const customer = { id: `cus_${customers.size + 1}`, ...body }
     customers.set(customer.id, customer)
     res.json(customer)
   })
   app.post('/v1/checkout/sessions', (req, res) => {
-    if (!customers.has(req.body.customer)) {
+    const body = req.body as StripeForm
+    if (!customers.has(body.customer!)) {
       missing(res, 'customer')
       return
     }
     const session = {
       id: `cs_test_${sessions.size + 1}`,
       status: 'open',
-      ...req.body,
+      ...body,
       subscription: null as string | null,
     }
     sessions.set(session.id, session)
@@ -162,7 +212,8 @@ async function fakeStripe() {
       missing(res, 'session')
   })
   app.post('/v1/billing_portal/sessions', (req, res) => {
-    res.json({ id: 'bps_1', url: `https://billing.stripe.test/${req.body.customer}?return=${encodeURIComponent(req.body.return_url)}` })
+    const body = req.body as StripeForm
+    res.json({ id: 'bps_1', url: `https://billing.stripe.test/${body.customer}?return=${encodeURIComponent(body.return_url!)}` })
   })
   app.get('/v1/subscriptions', (req, res) => {
     res.json({
@@ -179,12 +230,13 @@ async function fakeStripe() {
       missing(res, 'subscription')
   })
   app.post('/v1/subscriptions/:id', (req, res) => {
+    const body = req.body as StripeForm
     const sub = subscriptions.get(req.params.id)
     if (!sub) {
       missing(res, 'subscription')
       return
     }
-    sub.cancel_at_period_end = req.body.cancel_at_period_end === 'true'
+    sub.cancel_at_period_end = body.cancel_at_period_end === 'true'
     res.json(sub)
   })
   app.delete('/v1/subscriptions/:id', (req, res) => {
@@ -209,13 +261,13 @@ async function fakeStripe() {
       broken = now
     },
     /** The player paid at a Checkout that buys something once. Resolves with the Checkout as Stripe has it then */
-    payOnce(sessionId: string, { paid = true }: { paid?: boolean } = {}): Record<string, any> {
+    payOnce(sessionId: string, { paid = true }: { paid?: boolean } = {}): FakeSession {
       const session = sessions.get(sessionId)!
       session.status = 'complete'
       session.payment_status = paid
         ? 'paid'
         : 'unpaid'
-      session.amount_total = 499 * Number(session.line_items[0].quantity)
+      session.amount_total = 499 * Number(session.line_items![0]!.quantity)
       session.currency = 'usd'
       session.payment_intent = `pi_${sessionId}`
       return session
@@ -233,7 +285,7 @@ async function fakeStripe() {
         items: {
           data: [
             {
-              price: { id: session.line_items[0].price },
+              price: { id: session.line_items![0]!.price },
               current_period_end: FEB,
             },
           ],
@@ -353,7 +405,7 @@ async function started({ options = {}, appUrl = 'https://game.test', secretKey =
         ? JSON.stringify(body)
         : undefined,
     })
-    return { status: res.status, json: await res.json() as Record<string, any> }
+    return { status: res.status, json: await res.json() as Answer }
   }
 
   /** A page of the admin panel, as its HTML */
@@ -427,7 +479,7 @@ async function started({ options = {}, appUrl = 'https://game.test', secretKey =
       userData: { id: account },
       emit: vi.fn(),
     }
-    plugin.onConnection(channel as any, undefined, ctx)
+    plugin.onConnection(channel as never, undefined, ctx)
     return channel
   }
 
@@ -667,12 +719,12 @@ describe('checkout', () => {
     const ada = await player('ada')
 
     await subscribed(ada, 'plus')
-    expect(stripe.sessions.get('cs_test_1')!.subscription_data.trial_period_days).toBe('7')
+    expect(stripe.sessions.get('cs_test_1')!.subscription_data!.trial_period_days).toBe('7')
     expect((await api.subscription(ada.id))?.status).toBe('trialing')
 
     await api.cancel(ada.id, { now: true })
     await call('POST', '/checkout', ada.token, { plan: 'plus' })
-    expect(stripe.sessions.get('cs_test_2')!.subscription_data.trial_period_days).toBeUndefined()
+    expect(stripe.sessions.get('cs_test_2')!.subscription_data!.trial_period_days).toBeUndefined()
   })
 
   it('doesn\'t start a second subscription for an account that has one', async () => {
@@ -1081,7 +1133,7 @@ describe('the game', () => {
     const channel = connect(ada.id)
     await vi.waitFor(() => expect(channel.emit).toHaveBeenCalled())
 
-    plugin.onDisconnect(channel as any, ctx)
+    plugin.onDisconnect(channel as never, ctx)
     await subscribed(ada)
 
     // What it has and what it bought, as it connected
@@ -1191,7 +1243,7 @@ describe('plans made in Stripe', () => {
 
     const ada = await player('ada')
     await subscribed(ada, 'gold')
-    expect(stripe.sessions.get('cs_test_1')!.line_items[0].price).toBe('price_made_1')
+    expect(stripe.sessions.get('cs_test_1')!.line_items![0]!.price).toBe('price_made_1')
     expect(await api.isSubscribed(ada.id, 'gold')).toBe(true)
   })
 
@@ -1701,7 +1753,7 @@ describe('buying once', () => {
     await bought(ada, 'skin', 5)
 
     // One, whatever was asked for
-    expect(requestsTo(stripe, 'POST', '/v1/checkout/sessions')[0].body.line_items[0].quantity).toBe('1')
+    expect(requestsTo(stripe, 'POST', '/v1/checkout/sessions')[0]!.body.line_items![0]!.quantity).toBe('1')
     expect(await api.boughtCount(ada.id, 'skin')).toBe(1)
     expect(await call('POST', '/buy', ada.token, { product: 'skin' })).toMatchObject({
       status: 409,
@@ -1798,7 +1850,7 @@ describe('buying once', () => {
 
     const ada = await player('ada')
     await bought(ada, 'sword')
-    expect(stripe.sessions.get('cs_test_1')!.line_items[0].price).toBe('price_made_1')
+    expect(stripe.sessions.get('cs_test_1')!.line_items![0]!.price).toBe('price_made_1')
 
     await expect(api.createProduct({
       id: 'gems',
