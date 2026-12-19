@@ -70,7 +70,8 @@ describe('a project\'s locale files', () => {
     loadProjectLocales(root, translations)
     const before = localesSignature(root)
 
-    locale('en.json', { a: 'A changed' })
+    // Not the same length as before: written in the same millisecond, only its size tells the file changed
+    locale('en.json', { a: 'A changed', c: 'C' })
     loadProjectLocales(root, translations)
 
     expect(translations.t('a')).toBe('A changed')
