@@ -1380,6 +1380,21 @@ describe('server', () => {
         expect(rock.needsSync).toBe(false)
       })
 
+      it('sends an entity that something else moved, though nothing set needsSync on it', () => {
+        const server = deltaServer()
+        const { sent } = connect('p1')
+        const rock = addRock(server, 'rock')
+
+        server.game.update(0.1)
+        server.game.update(0.1)
+        // As a logic graph or a command would: no update() of its own notices
+        rock.position.set(6, 0, 0)
+        server.game.update(0.1)
+        server.game.update(0.1)
+
+        expect(sentIds(sent).map(ids => ids.includes('rock'))).toEqual([true, false, true, false])
+      })
+
       it('sends an unchanged entity to a player it is new to', () => {
         const server = deltaServer()
         const first = connect('p1')

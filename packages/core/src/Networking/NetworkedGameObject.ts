@@ -45,6 +45,19 @@ export function NetworkedGameObjectMixin<TBase extends AbstractCtor<GameObject>>
     markSyncd() {
       this.needsSync = false
     }
+
+    /**
+     * Set `needsSync` when what `serialize()` returns differs from the last time this looked. The server calls it for
+     * every networked entity each tick before it sends the states, so an entity is sent when it changed whoever
+     * changed it (its own update, a logic graph, a command) and whether or not its `update()` calls super
+     */
+    trackChanges() {
+      const stateHash = JSON.stringify(this.serialize())
+      if (stateHash !== this.previousStateHash) {
+        this.previousStateHash = stateHash
+        this.needsSync = true
+      }
+    }
   }
 
   return NetworkedGameObjectBase
@@ -66,6 +79,7 @@ export default abstract class NetworkedGameObject extends NetworkedGameObjectMix
       && typeof candidate.$typeName === 'string'
       && typeof candidate.updateFromNetwork === 'function'
       && typeof candidate.markSyncd === 'function'
+      && typeof candidate.trackChanges === 'function'
       && typeof candidate.needsSync === 'boolean'
       && typeof candidate.previousStateHash === 'string'
   }

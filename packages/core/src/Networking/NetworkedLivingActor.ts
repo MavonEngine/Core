@@ -19,14 +19,7 @@ export default abstract class NetworkedLivingActor extends NetworkedGameObjectMi
   update(delta: number): void {
     super.update(delta)
 
-    /**
-     * Update the state hash if it is changed
-     */
-    const stateHash = this.stateHash
-    if (stateHash !== this.previousStateHash) {
-      this.previousStateHash = stateHash
-      this.needsSync = true
-    }
+    this.trackChanges()
   }
 
   override networkedFieldCallbacks(): Record<string, (value: unknown) => void> {
