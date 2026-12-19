@@ -147,6 +147,7 @@ First-party plugins live in [`packages/plugins`](https://github.com/MavonEngine/
 | [`@mavonengine/chat`](https://github.com/MavonEngine/Core/tree/main/packages/plugins/chat) | In-game text chat with rate limiting, mutes, proximity chat and an admin API |
 | [`@mavonengine/mail`](https://github.com/MavonEngine/Core/tree/main/packages/plugins/mail) | Mail from the game server, queued and retried, over SMTP or any nodemailer transport, with a dev inbox in the admin panel |
 | [`@mavonengine/notifications`](https://github.com/MavonEngine/Core/tree/main/packages/plugins/notifications) | Notifications for players and anything notifiable, in the game and by mail |
+| [`@mavonengine/friends`](https://github.com/MavonEngine/Core/tree/main/packages/plugins/friends) | Friends with requests, blocks and who is online, a friends list on screen and logic graph nodes |
 | [`@mavonengine/sqlite`](https://github.com/MavonEngine/Core/tree/main/packages/plugins/sqlite) | A SQLite database for the game server and its plugins, on Node's built-in `node:sqlite` |
 | [`@mavonengine/http-monitoring`](https://github.com/MavonEngine/Core/tree/main/packages/plugins/http-monitoring) | The game server dashboard in the browser, as a page of the admin panel |
 
