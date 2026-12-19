@@ -196,9 +196,11 @@ export async function runDashboard(options: DashboardOptions, signal?: AbortSign
         return
 
       off()
-      void servesPage(clientUrl).then((serves) => {
+      servesPage(clientUrl).then((serves) => {
         if (serves)
           openBrowser(clientUrl)
+      }).catch(() => {
+        // Opening the browser is a convenience: the dashboard says where the game is either way
       })
     })
   }

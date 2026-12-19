@@ -323,7 +323,15 @@ export abstract class Primitive extends WithEditorHelper(GameObject) {
             },
           }))
         }
+        // No field to set them with
+        case 'texture':
+        case 'string':
+        case 'entity':
+        case 'exec':
+          return []
         default:
+          // A type a broken file names. A new pin type has to be handled above
+          parameter.type satisfies never
           return []
       }
     })

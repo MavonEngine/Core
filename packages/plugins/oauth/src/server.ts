@@ -6,6 +6,7 @@ import type { Profile, Provider } from './providers'
 import { Buffer } from 'node:buffer'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import process from 'node:process'
+import { describeError } from '@mavonengine/core/Utils/describeError'
 import { registerOAuthNodes } from './nodes'
 import { DEFAULT_PATH, DONE_PARAM, ERROR_PARAM, safeReturnTo } from './protocol'
 import { parseProviders, profileFrom } from './providers'
@@ -209,7 +210,7 @@ function route(state: OAuthState, handle: (req: Request, res: Response) => Promi
         res.status(err.status).json({ error: err.message })
         return
       }
-      state.ctx?.logger?.error(`OAuth: ${req.method} ${req.path} failed: ${String((err as Error)?.stack ?? err)}`)
+      state.ctx?.logger?.error(`OAuth: ${req.method} ${req.path} failed: ${describeError(err)}`)
       res.status(500).json({ error: 'Something went wrong' })
     })
   }
@@ -492,7 +493,7 @@ export function mountOAuthApi(app: Express, state: OAuthState) {
         fail(flow.returnTo, 'unavailable')
       }
       else {
-        log()?.error(`OAuth: logging in with ${provider.name} failed: ${String((err as Error)?.stack ?? err)}`)
+        log()?.error(`OAuth: logging in with ${provider.name} failed: ${describeError(err)}`)
         fail(flow.returnTo, 'failed')
       }
     })

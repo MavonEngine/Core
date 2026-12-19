@@ -3,6 +3,7 @@ import type { FriendsPosition } from './FriendsPanel'
 import type { ActionRequest, ActionResult, FriendAction, FriendEntry, FriendNotice, FriendTarget, ListMessage, UpdateMessage } from './protocol'
 import { triggerGraphEvent } from '@mavonengine/core/Graph/Logic/logicGraphObject'
 import { identityOf } from '@mavonengine/core/Networking/identity'
+import { describeError } from '@mavonengine/core/Utils/describeError'
 import FriendsPanel from './FriendsPanel'
 import { registerFriendsNodes } from './nodes'
 import { ACTION_MESSAGE, FRIEND_EVENT, FRIEND_EVENTS, FRIENDS_CHANGE_EVENT, graphEvent, LIST_MESSAGE, RESULT_MESSAGE, UPDATE_MESSAGE } from './protocol'
@@ -118,7 +119,7 @@ function tell<T>(state: ClientState, listeners: Set<(value: T) => void>, value: 
       listener(value)
     }
     catch (err) {
-      state.logger?.error(`Friends: a listener failed: ${String((err as Error)?.stack ?? err)}`)
+      state.logger?.error(`Friends: a listener failed: ${describeError(err)}`)
     }
   }
 }

@@ -7,6 +7,7 @@ import type { EventStore } from './store'
 import type { AnalyticsApi, AnalyticsEvent, AnalyticsProvider, StatsRange } from './types'
 import { randomUUID } from 'node:crypto'
 import Job from '@mavonengine/core/Queue/Job'
+import { describeError } from '@mavonengine/core/Utils/describeError'
 import { mountAdminPage } from './admin'
 import MemoryStore, { MEMORY_EVENTS } from './memoryStore'
 import { registerAnalyticsNodes } from './nodes'
@@ -559,7 +560,7 @@ export default {
       response: '204, whatever was kept',
     }), (req, res) => {
       collect(state, req, res).catch((err: unknown) => {
-        ctx.logger?.error(`Analytics: could not take events: ${String((err as Error)?.stack ?? err)}`)
+        ctx.logger?.error(`Analytics: could not take events: ${describeError(err)}`)
         if (!res.headersSent)
           res.status(204).end()
       })

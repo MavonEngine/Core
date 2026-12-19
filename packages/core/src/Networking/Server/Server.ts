@@ -48,6 +48,7 @@ import { readSceneFile, sceneFilePath, sceneNameOf } from '../../Scene/loadScene
 import { registerPrimitiveServerObjects } from '../../Scene/primitiveSceneObjects'
 import { registerSceneObject, sceneObjectKey } from '../../Scene/SceneObjectRegistry'
 import { registerTerrainServerObjects } from '../../Terrain/terrainSceneObjects'
+import { describeError } from '../../Utils/describeError'
 import NetRecorder from '../Debug/NetRecorder'
 import { rememberJson, tapMessages } from '../Debug/tap'
 import Player from '../Entities/Player'
@@ -201,10 +202,6 @@ export const UNCAUGHT_EXIT_TIMEOUT_MS = 1000
 
 /** Errors `start()` already wrote to the logger, so one that nothing catches is not written twice */
 const loggedErrors = new WeakSet<object>()
-
-function errorText(err: unknown): string {
-  return String((err as Error | undefined)?.stack ?? err)
-}
 
 /** How many entity ids a sync_enter / sync_leave event lists before it only counts them */
 const MAX_SYNC_EVENT_IDS = 20
@@ -1028,7 +1025,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
     }
 
     return starting.catch((err: unknown) => {
-      this.logger.error(`The server could not start: ${errorText(err)}`)
+      this.logger.error(`The server could not start: ${describeError(err)}`)
       if (typeof err === 'object' && err !== null)
         loggedErrors.add(err)
       throw err
@@ -1247,7 +1244,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
       result = await provider.plugin.authorize!(authorization, request, ctx)
     }
     catch (err) {
-      this.logger.error(`Auth plugin ${PluginHost.label(provider)} failed in authorize(), turning the client away: ${String((err as Error)?.stack ?? err)}`)
+      this.logger.error(`Auth plugin ${PluginHost.label(provider)} failed in authorize(), turning the client away: ${describeError(err)}`)
       return 500
     }
 
@@ -1529,7 +1526,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
         const logged = typeof err === 'object' && err !== null && loggedErrors.has(err)
         void Promise.all(loggers.map(logger => new Promise<void>((resolve) => {
           if (!logged)
-            logger.error(`${what}, the server exits: ${errorText(err)}`)
+            logger.error(`${what}, the server exits: ${describeError(err)}`)
           // The transports write asynchronously: exiting right away could lose the line
           logger.once('finish', () => resolve())
           logger.end()

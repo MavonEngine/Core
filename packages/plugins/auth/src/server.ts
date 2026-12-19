@@ -8,6 +8,7 @@ import type { Account } from './store'
 import { randomInt } from 'node:crypto'
 import process from 'node:process'
 import { APP_URL_ENV } from '@mavonengine/core/Plugins/ProjectConfig'
+import { describeError } from '@mavonengine/core/Utils/describeError'
 import { mountAdminPages } from './admin'
 import { resetPasswordMail, verifyEmailMail } from './mails'
 import { english, MESSAGES } from './messages'
@@ -485,7 +486,7 @@ function route(state: AuthState, handle: (req: Request, res: Response) => Promis
           : { error: err.message })
         return
       }
-      state.ctx?.logger?.error(`Auth: ${req.method} ${req.path} failed: ${String((err as Error)?.stack ?? err)}`)
+      state.ctx?.logger?.error(`Auth: ${req.method} ${req.path} failed: ${describeError(err)}`)
       res.status(500).json({
         error: say('error.failed'),
         code: 'failed',

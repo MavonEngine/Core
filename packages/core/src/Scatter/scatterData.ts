@@ -167,6 +167,14 @@ export function pushInstance(group: Pick<ScatterGroup, 'instances'>, instance: S
   group.instances.push(p.x, p.y, p.z, q.x, q.y, q.z, q.w, s.x, s.y, s.z)
 }
 
+function box(shape: ScatterColliderShape, center: [number, number, number], half: [number, number, number], fit: number): ScatterCollider {
+  return {
+    shape,
+    center,
+    halfSize: [half[0] * fit, half[1] * fit, half[2] * fit],
+  }
+}
+
 /**
  * The collider of an asset from its bounds: `fit` of the box (1 is the whole box). A cylinder stands on the bottom of
  * the bounds, so a fit of 0.2 is a tree's trunk
@@ -192,12 +200,13 @@ export function colliderFromBounds(shape: ScatterColliderShape, fit: number, min
         halfSize: [radius, radius, radius],
       }
     }
+    case 'box':
+    case 'none':
+      return box(shape, center, half, f)
     default:
-      return {
-        shape,
-        center,
-        halfSize: [half[0] * f, half[1] * f, half[2] * f],
-      }
+      // A shape saved data names that isn't one: a box. A new shape has to be handled above
+      shape satisfies never
+      return box(shape, center, half, f)
   }
 }
 
@@ -213,7 +222,11 @@ function colliderDesc(collider: ScatterCollider, scale: Vector3): RAPIER.Collide
       return RAPIER.ColliderDesc.cylinder(hy * sy, hx * Math.max(sx, sz))
     case 'sphere':
       return RAPIER.ColliderDesc.ball(hx * Math.max(sx, sy, sz))
+    case 'none':
+      return undefined
     default:
+      // A shape saved data names that isn't one: no collider. A new shape has to be handled above
+      collider.shape satisfies never
       return undefined
   }
 }

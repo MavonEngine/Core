@@ -2,6 +2,7 @@ import type { FailedJob, QueuedJob, QueueDriver } from './drivers/QueueDriver'
 import type Job from './Job'
 import type { JobClass, JobContext } from './Job'
 import { randomUUID } from 'node:crypto'
+import { describeError } from '../Utils/describeError'
 import MemoryQueueDriver from './drivers/MemoryQueueDriver'
 import { backoffAfter, jobNameOf } from './Job'
 
@@ -292,7 +293,7 @@ export default class Queue {
       }
     }
     catch (err) {
-      this.logger?.error(`Queue: could not take a job off the ${this.driver.name} queue: ${String((err as Error)?.stack ?? err)}`)
+      this.logger?.error(`Queue: could not take a job off the ${this.driver.name} queue: ${describeError(err)}`)
     }
   }
 
@@ -346,7 +347,7 @@ export default class Queue {
       await driver.delete(queued.id)
     }
     catch (err) {
-      this.logger?.error(`Queue: job ${queued.name} (${queued.id}) ran, but could not be taken off the queue, so it may run again: ${String((err as Error)?.stack ?? err)}`)
+      this.logger?.error(`Queue: job ${queued.name} (${queued.id}) ran, but could not be taken off the queue, so it may run again: ${describeError(err)}`)
     }
   }
 
@@ -374,7 +375,7 @@ export default class Queue {
         : ''}: ${error.stack ?? error.message}`)
     }
     catch (err) {
-      this.logger?.error(`Queue: could not record that ${label} failed: ${String((err as Error)?.stack ?? err)}`)
+      this.logger?.error(`Queue: could not record that ${label} failed: ${describeError(err)}`)
       return
     }
 
@@ -382,7 +383,7 @@ export default class Queue {
       await job?.failed?.(error, ctx)
     }
     catch (err) {
-      this.logger?.error(`${label} threw in failed(): ${String((err as Error)?.stack ?? err)}`)
+      this.logger?.error(`${label} threw in failed(): ${describeError(err)}`)
     }
   }
 }

@@ -2,6 +2,7 @@ import type { PluginMigration, ServerPlugin, ServerPluginContext } from '@mavone
 import type { Express, Request, RequestHandler, Response } from 'express'
 import type { ChatOptions, Mute } from './ChatRoom.js'
 import type { ChatHistory, ChatMessage, ChatNotice, ChatSend, ChatSender } from './protocol.js'
+import { describeError } from '@mavonengine/core/Utils/describeError'
 import ChatRoom, { resolveChatOptions } from './ChatRoom.js'
 import { CHAT_HISTORY, CHAT_MESSAGE, CHAT_NOTICE, CHAT_SEND } from './protocol.js'
 
@@ -356,7 +357,7 @@ function deliver(ctx: Context, message: ChatMessage, { around, to }: { around?: 
       listener(message, { recipients })
     }
     catch (err) {
-      ctx.logger?.error(`Chat: a message listener threw: ${String((err as Error)?.stack ?? err)}`)
+      ctx.logger?.error(`Chat: a message listener threw: ${describeError(err)}`)
     }
   }
 }
@@ -412,7 +413,7 @@ function receive(ctx: Context, connection: Channel, id: string, data: unknown) {
     }
     catch (err) {
       // A broken interceptor must not take the chat down, nor let through what it may have meant to stop
-      ctx.logger?.error(`Chat: an interceptor threw, the message was dropped: ${String((err as Error)?.stack ?? err)}`)
+      ctx.logger?.error(`Chat: an interceptor threw, the message was dropped: ${describeError(err)}`)
       return
     }
 

@@ -1,5 +1,6 @@
 import type { ClientPlugin, ClientPluginContext } from '@mavonengine/core/Plugins/types'
 import type { GameNotification, ListRequest, NotificationsResult, ReadRequest, StoredNotification } from './protocol'
+import { describeError } from '@mavonengine/core/Utils/describeError'
 import { LIST_MESSAGE, NOTIFICATION_EVENT, NOTIFICATION_MESSAGE, READ_MESSAGE, RESULT_MESSAGE, UNREAD_MESSAGE } from './protocol'
 
 export type { GameNotification, StoredNotification } from './protocol'
@@ -80,7 +81,7 @@ function setUnread(state: ClientState, unread: unknown) {
       listener(unread)
     }
     catch (err) {
-      state.logger?.error(`Notifications: an unread listener failed: ${String((err as Error)?.stack ?? err)}`)
+      state.logger?.error(`Notifications: an unread listener failed: ${describeError(err)}`)
     }
   }
 }
@@ -193,7 +194,7 @@ const plugin: ClientPlugin = {
           listener(data)
         }
         catch (err) {
-          ctx.logger?.error(`Notifications: a listener failed on ${data.type}: ${String((err as Error)?.stack ?? err)}`)
+          ctx.logger?.error(`Notifications: a listener failed on ${data.type}: ${describeError(err)}`)
         }
       }
     })

@@ -4,6 +4,7 @@ import type { DevMiddleware, DevPlugin, DevPluginContext, PluginOptions, PluginT
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { describeError } from '../Utils/describeError.js'
 import { PLUGIN_MESSAGE } from './devMessages.js'
 import { fromLocalhost, fromThisPage, readBody } from './devRequest.js'
 import { enabledPlugins, readConfig, updateConfig } from './ProjectConfig.js'
@@ -399,7 +400,7 @@ export class DevPluginHost {
       })
     }
     catch (err) {
-      match.ctx.logger.error(`request ${req.method} ${req.url} failed: ${String((err as Error)?.stack ?? err)}`)
+      match.ctx.logger.error(`request ${req.method} ${req.url} failed: ${describeError(err)}`)
       reply(500, (err as Error).message)
     }
   }

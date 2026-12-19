@@ -13,11 +13,15 @@ Game.usePlugins(plugins)
 
 if (import.meta.env.DEV) {
   Game.devModeHook = () => {
-    void import('@mavonengine/editor').then(({ default: Editor }) => Editor.registerListener())
+    import('@mavonengine/editor')
+      .then(({ default: Editor }) => Editor.registerListener())
+      .catch((err: unknown) => Game.instance().logger?.error(`Could not load the editor: ${err instanceof Error
+        ? err.message
+        : String(err)}`))
   }
 }
 
-void RAPIER.init().then(() => {
+RAPIER.init().then(() => {
   const physicsWorld = new RAPIER.World({ x: 0, y: -9.83, z: 0 })
 
   const groundBody = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed())
@@ -36,13 +40,15 @@ void RAPIER.init().then(() => {
 
   // Play in a VR headset: an "Enter VR" button shows on devices that can (e.g. a Quest's browser), the left
   // stick walks and the right stick turns the view. The headset sets the frame rate there, not maxFps
-  void XR.isSupported().then((supported) => {
+  XR.isSupported().then((supported) => {
     if (supported) {
       // No mirror in the browser window: it costs the headset half its frames. The window shows its last frame,
       // blurred, saying the game plays in VR
       game.enableXR()
     }
-  })
+  }).catch((err: unknown) => game.logger?.error(`Could not check for VR: ${err instanceof Error
+    ? err.message
+    : String(err)}`))
 
   // The map: sky, lights and ground, shared with the server which builds the trees from it. Edit it in the editor (press .)
   game.openScene('main').catch(err => game.logger?.error(`Could not load the scene: ${(err as Error).message}`))
@@ -72,4 +78,8 @@ void RAPIER.init().then(() => {
   game.on('uiDestroy', () => {
     app?.unmount()
   })
+}).catch((err: unknown) => {
+  // No game without physics: say so on the page, and in the browser's console as an uncaught error
+  document.body.textContent = 'The game could not start: its physics engine did not load.'
+  reportError(err)
 })
