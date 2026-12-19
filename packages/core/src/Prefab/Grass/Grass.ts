@@ -1,5 +1,5 @@
 import type { BufferGeometry } from 'three'
-import type { MeshLambertNodeMaterial } from 'three/webgpu'
+import type { MeshStandardNodeMaterial } from 'three/webgpu'
 import type { PropertyField } from '../../Editor/EditorHelper'
 import type { SceneObjectData } from '../../Scene/types'
 import type { VegetationLayer } from '../vegetation'
@@ -61,8 +61,8 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
   readonly group = new Group()
   readonly uniforms = createGrassUniforms()
   readonly pushPoints = new PushPoints(MAX_PUSH_POINTS)
-  private nearMaterial: MeshLambertNodeMaterial
-  private farMaterial: MeshLambertNodeMaterial
+  private nearMaterial: MeshStandardNodeMaterial
+  private farMaterial: MeshStandardNodeMaterial
   private chunks = new Map<string, Chunk>()
   private extraPushPoints: { position: Vector3, radius: number }[] = []
   private ground?: GroundSampler

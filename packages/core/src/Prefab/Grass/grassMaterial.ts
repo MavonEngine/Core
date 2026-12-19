@@ -1,6 +1,6 @@
 import type { PushPoints } from '../../Shaders/Nodes/pushPoints'
 import * as tsl from 'three/tsl'
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, MeshLambertNodeMaterial } from 'three/webgpu'
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, MeshStandardNodeMaterial } from 'three/webgpu'
 import { windFieldTexture } from '../Sky/windFieldNode'
 
 // TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
@@ -81,10 +81,12 @@ export function bladeGeometry(segments: number): BufferGeometry {
  * The blades' material: each blade placed by its `bladeOffset` and `bladeParams` (turn, height, width, random),
  * bent by the wind (its direction and gusts rolling across the field), a little sway of its own, and pushed aside by the
  * push points. Lit like the ground under it (its normal points up), so the sun, the sky's light, shadows and haze reach
- * it as they reach everything else. `widthScale` widens the far chunks' fewer blades
+ * it as they reach everything else. Rough and not metal: a matte surface that takes the scene's environment light like
+ * the ground does, so grass in shade is lit by the sky rather than black (a Lambert material takes none of
+ * `scene.environment`'s diffuse light, only light objects'). `widthScale` widens the far chunks' fewer blades
  */
-export function createGrassMaterial(u: GrassUniforms, push: PushPoints, widthScale: number): MeshLambertNodeMaterial {
-  const material = new MeshLambertNodeMaterial({ side: DoubleSide })
+export function createGrassMaterial(u: GrassUniforms, push: PushPoints, widthScale: number): MeshStandardNodeMaterial {
+  const material = new MeshStandardNodeMaterial({ side: DoubleSide, roughness: 1, metalness: 0 })
   const t = uv().y
 
   material.positionNode = Fn(() => {
