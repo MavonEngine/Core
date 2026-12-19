@@ -488,7 +488,7 @@ export function polyHavenMiddleware(ctx: PolyHavenContext, polyHaven = new PolyH
       if (req.method === 'POST' && route === 'import' && !arg) {
         let body: { id?: unknown, kind?: unknown, resolution?: unknown }
         try {
-          body = JSON.parse(await readBody(req, 4096))
+          body = JSON.parse(await readBody(req, 4096)) as typeof body
         }
         catch {
           throw new HttpError(400, 'Send { id, kind, resolution } as JSON')

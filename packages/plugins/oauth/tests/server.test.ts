@@ -10,6 +10,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import plugin, { COOKIE } from '../src/server'
 import { memoryDb } from './memoryDb'
 
+/** The session /complete answers with */
+interface Session { token: string, account: { id: string, name: string, guest?: boolean } }
+
 const AUTH = '@mavonengine/auth'
 const SECRET = 'fake-client-secret'
 
@@ -34,9 +37,10 @@ async function fakeProvider(users: Record<string, Record<string, unknown>>) {
   const tokenRequests: Record<string, string>[] = []
   let broken = false
   app.post('/token', express.urlencoded({ extended: false }), (req, res) => {
-    tokenRequests.push(req.body)
-    const user = String(req.body.code).replace('code-', '')
-    if (broken || req.body.client_secret !== SECRET || !users[user]) {
+    const body = req.body as Record<string, string>
+    tokenRequests.push(body)
+    const user = String(body.code).replace('code-', '')
+    if (broken || body.client_secret !== SECRET || !users[user]) {
       res.status(400).json({ error: 'invalid_grant', error_description: 'Bad code' })
       return
     }
@@ -181,7 +185,7 @@ async function started({ options = {}, appUrl, users = USERS }: { options?: Reco
     })
     return {
       status: res.status,
-      body: await res.json() as any,
+      body: await res.json() as Session,
       setCookie: res.headers.get('set-cookie'),
     }
   }

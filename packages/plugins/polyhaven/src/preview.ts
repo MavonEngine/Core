@@ -269,7 +269,7 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
           const meshes: { mesh: Mesh, geometry: BufferGeometry }[] = []
           copy.traverse((o) => {
             if (o instanceof Mesh)
-              meshes.push({ mesh: o, geometry: o.geometry })
+              meshes.push({ mesh: o as Mesh, geometry: (o as Mesh).geometry })
           })
           const full = levels.triangles
           lodSlider.max = String(full)
@@ -384,7 +384,7 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
     void renderer.setAnimationLoop(null)
     // A model's materials and an HDRI's map are the game's; a texture's geometry and material are the preview's own
     if (shown instanceof Mesh)
-      shown.geometry.dispose()
+      (shown as Mesh).geometry.dispose()
     compiled?.material.dispose()
     for (const item of owned)
       item.dispose()

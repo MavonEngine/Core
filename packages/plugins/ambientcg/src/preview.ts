@@ -268,7 +268,7 @@ export function openPreview(entry: ImportedAsset, sources: PreviewSources): () =
     void renderer.setAnimationLoop(null)
     // An HDRI's map is the game's; a material's geometry and compiled material are the preview's own
     if (shown instanceof Mesh)
-      shown.geometry.dispose()
+      (shown as Mesh).geometry.dispose()
     compiled?.material.dispose()
     for (const item of owned)
       item.dispose()

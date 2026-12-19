@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { Mock } from 'vitest'
 import { currentAccount, STORAGE_KEY } from '@mavonengine/auth/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import plugin, { completeLogin, loginUrl, OAuthError, providers } from '../src/client'
@@ -7,7 +8,7 @@ import plugin, { completeLogin, loginUrl, OAuthError, providers } from '../src/c
 const ada = { id: 'acc-1', name: 'Ada' }
 const session = { token: 'tok-1', account: ada, expiresAt: '2027-01-15T00:00:00.000Z' }
 
-let fetchMock: ReturnType<typeof vi.fn>
+let fetchMock: Mock<(url: string, init: { headers: Record<string, string>, body: string }) => Promise<Response>>
 
 function answer(status: number, body: unknown) {
   fetchMock.mockResolvedValueOnce(Response.json(body, { status }))
@@ -18,7 +19,7 @@ beforeEach(() => {
   history.replaceState(null, '', '/')
   fetchMock = vi.fn()
   vi.stubGlobal('fetch', fetchMock)
-  plugin.setup({ options: {} } as any)
+  plugin.setup({ options: {} } as never)
 })
 
 afterEach(() => {
@@ -59,7 +60,7 @@ describe('oauth client', () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(session))
     plugin.setup({
       options: { path: '/auth/social/' },
-    } as any)
+    } as never)
     answer(200, { url: 'https://accounts.example/login' })
 
     await loginUrl('facebook', { link: true, returnTo: '/account' })
@@ -104,7 +105,7 @@ describe('oauth client', () => {
   it('rejects with why a login didn\'t work, once', async () => {
     history.replaceState(null, '', '/?oauth_error=cancelled')
 
-    const error = await completeLogin().catch(err => err)
+    const error = await completeLogin().catch((err: unknown) => err)
 
     expect(error).toBeInstanceOf(OAuthError)
     expect(error).toMatchObject({ code: 'cancelled', message: 'The login was cancelled' })
