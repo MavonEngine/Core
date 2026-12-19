@@ -56,6 +56,15 @@
       "readme": "https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/notifications/README.md"
     },
     {
+      "package": "@mavonengine/friends",
+      "name": "Friends",
+      "description": "Friends for a multiplayer game: requests, blocks, who is online, a friends list on screen and logic graph nodes",
+      "target": "both",
+      "engine": ">=0.0.28",
+      "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/friends",
+      "readme": "https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/friends/README.md"
+    },
+    {
       "package": "@mavonengine/polyhaven",
       "name": "Poly Haven",
       "description": "Browse Poly Haven's CC0 textures, models and HDRIs in the editor and import them, textures as ready material graphs",
