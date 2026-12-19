@@ -38,6 +38,15 @@
       "readme": "https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/auth/README.md"
     },
     {
+      "package": "@mavonengine/oauth",
+      "name": "OAuth",
+      "description": "Log in with Google, Facebook or any OAuth 2 provider, into the accounts of @mavonengine/auth. Needs @mavonengine/auth",
+      "target": "both",
+      "engine": ">=0.0.25",
+      "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/oauth",
+      "readme": "https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/oauth/README.md"
+    },
+    {
       "package": "@mavonengine/mail",
       "name": "Mail",
       "description": "Send mail from the game server, queued and retried, over SMTP or any nodemailer transport",

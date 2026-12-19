@@ -1,10 +1,13 @@
 import type { ServerChannel } from '@geckos.io/server'
 import type ServerWorld from '../../src/Networking/Server/World'
+import type { ServerPluginContext } from '../../src/Plugins/types'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import winston from 'winston'
-import { _resetLogicGraphs } from '../../src/Graph/Logic/logicGraphObject'
+import { _resetLogicGraphs, LogicGraphObject, setGraphSource } from '../../src/Graph/Logic/logicGraphObject'
+import { pluginGraphEvent } from '../../src/Graph/NodeRegistry'
+import { parseGraphData } from '../../src/Graph/types'
 import Player from '../../src/Networking/Entities/Player'
 import { ClientCommand, ServerCommand } from '../../src/Networking/Server/Commands'
 import Server from '../../src/Networking/Server/Server'
@@ -650,6 +653,71 @@ describe('server', () => {
       rmSync(root, { recursive: true, force: true })
 
       expect((globalThis as any).probeRoot).toBe(root)
+    })
+
+    it('lets a plugin fire its own event in the logic graphs, which only its event nodes get', async () => {
+      const got: unknown[] = []
+      const contexts: Record<string, ServerPluginContext> = {}
+      const listening = (name: string) => ({
+        package: name,
+        options: {},
+        plugin: {
+          setup: (ctx: ServerPluginContext) => {
+            contexts[name] = ctx
+            ctx.registerNode({
+              type: 'onPing',
+              label: 'On Ping',
+              category: 'Events',
+              kinds: ['logic'],
+              trigger: pluginGraphEvent(ctx.package, 'ping'),
+              inputs: {},
+              outputs: {
+                then: { type: 'exec', label: '' },
+              },
+              run: (_, { event }) => void got.push([name, event.from]),
+            })
+          },
+        },
+      })
+      const server = startable(new TestServer(logger, undefined, {
+        plugins: [
+          listening('quests'),
+          listening('pets'),
+        ],
+      }))
+      await server.start()
+      setGraphSource(async name => parseGraphData({
+        kind: 'logic',
+        name,
+        nodes: [
+          { id: 'quests', type: 'quests:onPing' },
+          { id: 'pets', type: 'pets:onPing' },
+        ],
+        edges: [],
+      }))
+      const object = new LogicGraphObject({
+        id: 'logic_1',
+        type: 'LogicGraph',
+        transform: {
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          scale: [1, 1, 1],
+        },
+        props: { graph: 'pings' },
+      }, undefined, 'server')
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(object.runtime).toBeDefined()
+
+      contexts.quests.triggerGraphEvent('ping', { from: 'a quest' })
+      contexts.pets.triggerGraphEvent('ping')
+      contexts.pets.triggerGraphEvent('pong')
+
+      expect(got).toEqual([
+        ['quests', 'a quest'],
+        ['pets', undefined],
+      ])
+      _resetLogicGraphs()
+      server.stop()
     })
 
     it('destroys plugins when it stops', () => {

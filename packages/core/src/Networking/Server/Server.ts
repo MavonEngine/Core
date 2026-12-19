@@ -28,8 +28,8 @@ import process from 'node:process'
 import geckos from '@geckos.io/server'
 import BaseGame from '../../BaseGame'
 import { readGraph } from '../../Graph/loadGraphFile'
-import { logicGraphUsers, registerLogicGraphServerObject, reloadLogicGraph, setGraphSource } from '../../Graph/Logic/logicGraphObject'
-import { pluginNodeType, registerNode } from '../../Graph/NodeRegistry'
+import { logicGraphUsers, registerLogicGraphServerObject, reloadLogicGraph, setGraphSource, triggerGraphEvent } from '../../Graph/Logic/logicGraphObject'
+import { pluginGraphEvent, pluginNodeType, registerNode } from '../../Graph/NodeRegistry'
 import { GRAPHS_DIR } from '../../Graph/types'
 import { currentNotifier, setNotifier } from '../../Notifications/Notifiable'
 import { hasMigrations, runPluginMigrations } from '../../Plugins/Database/migrate'
@@ -1029,6 +1029,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
         registerNode({ ...definition, type, plugin: loaded.package })
         return type
       },
+      triggerGraphEvent: (event, payload) => triggerGraphEvent(pluginGraphEvent(loaded.package, event), payload),
     }), this.logger, 'server')
     return host
   }

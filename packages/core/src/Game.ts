@@ -12,8 +12,9 @@ import * as THREE from 'three'
 import BaseGame from './BaseGame'
 import { registerBrush } from './Brushes/BrushRegistry'
 import Camera from './Camera'
+import { triggerGraphEvent } from './Graph/Logic/logicGraphObject'
 import { registerTslNode } from './Graph/Material/tslNodes'
-import { pluginNodeType, registerNode } from './Graph/NodeRegistry'
+import { pluginGraphEvent, pluginNodeType, registerNode } from './Graph/NodeRegistry'
 import InputManager from './InputManager'
 import { pluginParticleName, registerParticle } from './Particles/System/ParticlePreviewRegistry'
 import ParticleSystem from './Particles/System/ParticleSystem'
@@ -232,6 +233,7 @@ export default class Game extends BaseGame {
           registerTslNode(type, tsl)
         return type
       },
+      triggerGraphEvent: (event, payload) => triggerGraphEvent(pluginGraphEvent(loaded.package, event), payload),
       plugin: (pkg: string) => host.api(pkg) as any,
       registerSceneObject: (definition) => {
         registerSceneObject({ ...definition, plugin: loaded.package })
