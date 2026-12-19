@@ -1,3 +1,4 @@
+import type { EditorToggle } from '@mavonengine/core/Types/IEditor'
 import type { TransformControlsMode } from 'three/examples/jsm/controls/TransformControls.js'
 import type { ShadeMode } from '../../Editor'
 import type { IconName } from './Icon'
@@ -67,6 +68,25 @@ function useDismiss(open: boolean, close: () => void) {
   return ref
 }
 
+/** The game's overlay toggles (editor.addToggle), kept up as they're added and taken away, by section */
+function useGameToggles(): [string, readonly EditorToggle[]][] {
+  const [toggles, setToggles] = useState<readonly EditorToggle[]>(() => window.Game.editor?.toggles ?? [])
+  useEffect(() => {
+    const editor = window.Game.editor
+    const refresh = () => setToggles(editor?.toggles ?? [])
+    editor?.on('togglesChanged', refresh)
+    return () => editor?.off('togglesChanged', refresh)
+  }, [])
+  const sections = new Map<string, EditorToggle[]>()
+  for (const toggle of toggles) {
+    sections.set(toggle.section ?? 'Game', [
+      ...(sections.get(toggle.section ?? 'Game') ?? []),
+      toggle,
+    ])
+  }
+  return [...sections]
+}
+
 /** The viewport's floating controls: the transform tools and overlays top left, shading top right */
 export default function CanvasToolbar() {
   const [activeMode, setActiveMode] = useState<TransformControlsMode>('translate')
@@ -76,6 +96,9 @@ export default function CanvasToolbar() {
   const [showHelpers, setShowHelpers] = useState(true)
   const physicsAvailable = window.Game.editor?.physicsAvailable ?? false
   const [showPhysics, setShowPhysics] = useState(() => window.Game.editor?.showPhysics ?? false)
+  const gameToggles = useGameToggles()
+  // A game toggle's state is its own (get): redrawn after it's set
+  const [, redraw] = useState(0)
   const overlaysRef = useDismiss(overlaysOpen, useCallback(() => setOverlaysOpen(false), []))
   const shadingRef = useDismiss(shadingOpen, useCallback(() => setShadingOpen(false), []))
 
@@ -160,6 +183,24 @@ export default function CanvasToolbar() {
                 />
                 Show Physics
               </label>
+              {gameToggles.map(([section, toggles]) => (
+                <div key={section}>
+                  <div className={styles.popupSection}>{section}</div>
+                  {toggles.map(toggle => (
+                    <label key={toggle.id} className={styles.popupRow} title={toggle.title}>
+                      <input
+                        type="checkbox"
+                        checked={toggle.get()}
+                        onChange={(e) => {
+                          toggle.set(e.target.checked)
+                          redraw(n => n + 1)
+                        }}
+                      />
+                      {toggle.label}
+                    </label>
+                  ))}
+                </div>
+              ))}
             </div>
           )}
         </div>

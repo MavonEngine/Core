@@ -1,6 +1,6 @@
 import type GameScene from '@mavonengine/core/Scene/GameScene'
 import type { SceneData } from '@mavonengine/core/Scene/types'
-import type { EditorPanel } from '@mavonengine/core/Types/IEditor'
+import type { EditorPanel, EditorToggle } from '@mavonengine/core/Types/IEditor'
 import type IEditor from '@mavonengine/core/Types/IEditor'
 import type GameObjectInterface from '@mavonengine/core/World/GameObjectInterface'
 import type { Root } from 'react-dom/client'
@@ -341,6 +341,27 @@ export default class Editor extends EventEmitter implements IEditor, GameObjectI
 
     this.transformControls.setMode(this.activeToolMode)
     this.transformControls.attach(this.activeItem!)
+  }
+
+  private overlayToggles: EditorToggle[] = []
+
+  get toggles(): readonly EditorToggle[] {
+    return this.overlayToggles
+  }
+
+  /** Lists a game's overlay toggle in the toolbar (triggers `togglesChanged`). Returns a function that removes it */
+  addToggle(toggle: EditorToggle): () => void {
+    this.overlayToggles = [
+      ...this.overlayToggles.filter(t => t.id !== toggle.id),
+      toggle,
+    ]
+    this.trigger('togglesChanged')
+    return () => {
+      if (!this.overlayToggles.includes(toggle))
+        return
+      this.overlayToggles = this.overlayToggles.filter(t => t !== toggle)
+      this.trigger('togglesChanged')
+    }
   }
 
   addPanel(panel: EditorPanelDefinition | EditorPanel): () => void {
