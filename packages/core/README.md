@@ -144,6 +144,7 @@ First-party plugins live in [`packages/plugins`](https://github.com/MavonEngine/
 | --- | --- |
 | [`@mavonengine/auth`](https://github.com/MavonEngine/Core/tree/main/packages/plugins/auth) | Player accounts, logins and sessions, guests, email confirmation and password resets |
 | [`@mavonengine/oauth`](https://github.com/MavonEngine/Core/tree/main/packages/plugins/oauth) | Log in with Google, Facebook or any OAuth 2 provider, into the accounts of the auth plugin |
+| [`@mavonengine/stripe`](https://github.com/MavonEngine/Core/tree/main/packages/plugins/stripe) | Subscriptions and one-off purchases by Stripe for the accounts of the auth plugin, with Checkout, the customer portal, webhooks and an admin panel page |
 | [`@mavonengine/chat`](https://github.com/MavonEngine/Core/tree/main/packages/plugins/chat) | In-game text chat with rate limiting, mutes, proximity chat and an admin API |
 | [`@mavonengine/mail`](https://github.com/MavonEngine/Core/tree/main/packages/plugins/mail) | Mail from the game server, queued and retried, over SMTP or any nodemailer transport, with a dev inbox in the admin panel |
 | [`@mavonengine/notifications`](https://github.com/MavonEngine/Core/tree/main/packages/plugins/notifications) | Notifications for players and anything notifiable, in the game and by mail |

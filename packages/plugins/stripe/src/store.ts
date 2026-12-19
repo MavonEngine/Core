@@ -25,6 +25,7 @@ export interface OrderRecord {
   customer: string | null
   /** The product of the game it is of, null for one the game doesn't know */
   product: string | null
+  /** Stripe's id of the price, `price_…`. What was paid is `amount` */
   price: string | null
   quantity: number
   /** What was paid in all, in the currency's smallest unit */
@@ -41,7 +42,7 @@ interface OrderRow {
   account: string
   customer: string | null
   product: string | null
-  price: string | null
+  price_id: string | null
   quantity: number
   amount: number
   currency: string
@@ -56,7 +57,7 @@ function order(row: OrderRow): OrderRecord {
     account: row.account,
     customer: row.customer,
     product: row.product,
-    price: row.price,
+    price: row.price_id,
     quantity: Number(row.quantity),
     amount: Number(row.amount),
     currency: row.currency,
@@ -89,7 +90,7 @@ export const migrations: Record<string, PluginMigration> = {
         .addColumn('account', 'varchar(255)', c => c.notNull())
         .addColumn('customer', 'varchar(255)', c => c.notNull())
         .addColumn('plan', 'varchar(64)')
-        .addColumn('price', 'varchar(255)')
+        .addColumn('price_id', 'varchar(255)')
         .addColumn('status', 'varchar(32)', c => c.notNull())
         .addColumn('cancel_at_period_end', 'integer', c => c.notNull().defaultTo(0))
         .addColumn('current_period_end', 'varchar(32)')
@@ -120,7 +121,7 @@ migrations['002_create_stripe_orders'] = {
       .addColumn('account', 'varchar(255)', c => c.notNull())
       .addColumn('customer', 'varchar(255)')
       .addColumn('product', 'varchar(64)')
-      .addColumn('price', 'varchar(255)')
+      .addColumn('price_id', 'varchar(255)')
       .addColumn('quantity', 'integer', c => c.notNull().defaultTo(1))
       .addColumn('amount', 'integer', c => c.notNull().defaultTo(0))
       .addColumn('currency', 'varchar(8)', c => c.notNull())
@@ -149,7 +150,7 @@ interface SubscriptionRow {
   account: string
   customer: string
   plan: string | null
-  price: string | null
+  price_id: string | null
   status: string
   cancel_at_period_end: number
   current_period_end: string | null
@@ -180,7 +181,7 @@ function record(row: SubscriptionRow): SubscriptionRecord {
     account: row.account,
     customer: row.customer,
     plan: row.plan,
-    price: row.price,
+    price: row.price_id,
     status: row.status as SubscriptionStatus,
     cancelAtPeriodEnd: !!row.cancel_at_period_end,
     currentPeriodEnd: row.current_period_end,
@@ -292,7 +293,7 @@ export default class StripeStore {
       account: subscription.account,
       customer: subscription.customer,
       plan: subscription.plan,
-      price: subscription.price,
+      price_id: subscription.price,
       status: subscription.status,
       cancel_at_period_end: Number(subscription.cancelAtPeriodEnd),
       current_period_end: subscription.currentPeriodEnd,
@@ -321,7 +322,7 @@ export default class StripeStore {
       account: record.account,
       customer: record.customer,
       product: record.product,
-      price: record.price,
+      price_id: record.price,
       quantity: record.quantity,
       amount: record.amount,
       currency: record.currency,
