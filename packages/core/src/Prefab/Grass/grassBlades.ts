@@ -22,29 +22,93 @@ function cellRandom(ix: number, iz: number, seed: number, k: number): number {
   return latticeHash(ix + LATTICE_SHIFT, iz + LATTICE_SHIFT, seed * 8 + k) / 0x100000000
 }
 
+/** A clump: its centre (world x, z), its cell, and its own way, tallness and shade, 0 – 1 */
+export interface Clump {
+  x: number
+  z: number
+  ix: number
+  iz: number
+  turn: number
+  tall: number
+  shade: number
+}
+
+/** Clump cell (`ix`, `iz`) of `size` m cells, for `seed` */
+function clumpCell(ix: number, iz: number, size: number, seed: number): Clump {
+  return {
+    x: (ix + cellRandom(ix, iz, seed, 0)) * size,
+    z: (iz + cellRandom(ix, iz, seed, 1)) * size,
+    ix,
+    iz,
+    turn: cellRandom(ix, iz, seed, 2),
+    tall: cellRandom(ix, iz, seed, 3),
+    shade: cellRandom(ix, iz, seed, 4),
+  }
+}
+
 /**
  * The clump a world point is in: the nearest of the centres scattered one in each `size` m square (a Voronoi cell),
  * the same for every layer and chunk with the same seed, so clumps carry on over their edges
  */
-export function nearestClump(x: number, z: number, size: number, seed: number): { x: number, z: number, ix: number, iz: number } {
+export function nearestClump(x: number, z: number, size: number, seed: number): Clump {
   const cx = Math.floor(x / size)
   const cz = Math.floor(z / size)
-  let best = { x: 0, z: 0, ix: 0, iz: 0 }
+  let best: Clump | undefined
   let bestDistance = Infinity
   for (let dz = -1; dz <= 1; dz++) {
     for (let dx = -1; dx <= 1; dx++) {
-      const ix = cx + dx
-      const iz = cz + dz
-      const px = (ix + cellRandom(ix, iz, seed, 0)) * size
-      const pz = (iz + cellRandom(ix, iz, seed, 1)) * size
-      const distance = (px - x) ** 2 + (pz - z) ** 2
+      const clump = clumpCell(cx + dx, cz + dz, size, seed)
+      const distance = (clump.x - x) ** 2 + (clump.z - z) ** 2
       if (distance < bestDistance) {
         bestDistance = distance
-        best = { x: px, z: pz, ix, iz }
+        best = clump
       }
     }
   }
-  return best
+  return best!
+}
+
+/**
+ * The clumps over a world rectangle, worked out once: as nearestClump, for a chunk's thousands of blades, each of
+ * which would otherwise work out the nine cells around it again
+ */
+export class ClumpGrid {
+  private readonly ix0: number
+  private readonly iz0: number
+  private readonly columns: number
+  private readonly clumps: Clump[] = []
+
+  constructor(minX: number, minZ: number, maxX: number, maxZ: number, private readonly size: number, seed: number) {
+    this.ix0 = Math.floor(minX / size) - 1
+    this.iz0 = Math.floor(minZ / size) - 1
+    const ix1 = Math.floor(maxX / size) + 1
+    const iz1 = Math.floor(maxZ / size) + 1
+    this.columns = ix1 - this.ix0 + 1
+    for (let iz = this.iz0; iz <= iz1; iz++) {
+      for (let ix = this.ix0; ix <= ix1; ix++)
+        this.clumps.push(clumpCell(ix, iz, size, seed))
+    }
+  }
+
+  /** The clump world (x, z) is in: a point within the rectangle it was made over */
+  nearest(x: number, z: number): Clump {
+    const cx = Math.floor(x / this.size) - this.ix0
+    const cz = Math.floor(z / this.size) - this.iz0
+    let best = this.clumps[cz * this.columns + cx]!
+    let bestDistance = Infinity
+    for (let dz = -1; dz <= 1; dz++) {
+      const row = (cz + dz) * this.columns
+      for (let dx = -1; dx <= 1; dx++) {
+        const clump = this.clumps[row + cx + dx]!
+        const distance = (clump.x - x) ** 2 + (clump.z - z) ** 2
+        if (distance < bestDistance) {
+          bestDistance = distance
+          best = clump
+        }
+      }
+    }
+    return best
+  }
 }
 
 export interface BladeChunk {
@@ -99,6 +163,8 @@ export function buildBladeChunk(
     -Infinity,
     -Infinity,
   ]
+  // Each type's clumps over the chunk, worked out the first time a blade of it asks
+  const clumpGrids: (ClumpGrid | undefined)[] = []
   const blend = typeMap
     ? typeMap.size / typeMap.resolution * TYPE_BLEND
     : 0
@@ -141,15 +207,16 @@ export function buildBladeChunk(
       // In a clump: drawn in towards its centre, mostly as tall, as dark and turned as its clump, leaning out from
       // the centre the further out it stands, as a tuft does. Free to cross the chunk's edge: held at it, blades
       // would line up along it
-      const clump = nearestClump(x, z, type.clumpSize, seed)
+      clumpGrids[index] ??= new ClumpGrid(origin.x + x0, origin.z + z0, origin.x + x0 + width, origin.z + z0 + depth, type.clumpSize, seed)
+      const clump = clumpGrids[index].nearest(x, z)
       const dx = x - clump.x
       const dz = z - clump.z
       x -= dx * CLUMP_PULL * clumping
       z -= dz * CLUMP_PULL * clumping
-      const clumpTurn = cellRandom(clump.ix, clump.iz, seed, 2) * Math.PI * 2
+      const clumpTurn = clump.turn * Math.PI * 2
       angle = clumpTurn + (turn - 0.5) * Math.PI * 2 * (1 - 0.8 * clumping)
-      tallness = tall + (cellRandom(clump.ix, clump.iz, seed, 3) - tall) * clumping * 0.8
-      shade = own + (cellRandom(clump.ix, clump.iz, seed, 4) - own) * clumping * 0.8
+      tallness = tall + (clump.tall - tall) * clumping * 0.8
+      shade = own + (clump.shade - own) * clumping * 0.8
       const distance = Math.hypot(dx, dz)
       if (distance > 1e-4) {
         const out = CLUMP_LEAN * clumping * (0.5 + type.lean) * Math.min(1, distance / type.clumpSize)

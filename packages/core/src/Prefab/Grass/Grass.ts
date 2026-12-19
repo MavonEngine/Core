@@ -24,8 +24,13 @@ const MAX_PUSH_POINTS = 32
 /** Seconds the grass takes to feel (about two thirds of the way) a Wind coming or going */
 const WIND_EASE = 1.5
 
-/** Chunks built per frame at most, so walking into a field doesn't stall a frame */
-const BUILDS_PER_FRAME = 4
+/**
+ * Time (ms) a frame spends building grass chunks, every layer's together: once it's spent, the rest wait for the next
+ * frame, so walking into a field (or a game's many layers coming in at once) doesn't stall one. At least one is built a
+ * frame, the nearest first
+ */
+const BUILD_BUDGET_MS = 2
+const buildBudget = { frame: -1, spent: 0, built: 0 }
 /** Share of the blades the far chunks draw */
 const FAR_SHARE = 0.35
 /** Seconds between checks whether a terrain under the grass changed */
@@ -372,7 +377,7 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
     const r0 = Math.max(0, Math.floor((lz - reach) / CHUNK_SIZE))
     const r1 = Math.min(n - 1, Math.floor((lz + reach) / CHUNK_SIZE))
     const wanted = new Set<string>()
-    let builds = 0
+    const toBuild: { chunk: Chunk, distance: number }[] = []
     const centre = new Vector3()
 
     for (let cz = r0; cz <= r1; cz++) {
@@ -388,13 +393,29 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
           chunk = { cx, cz, heads: [], dirty: true }
           this.chunks.set(key, chunk)
         }
-        if (chunk.dirty && builds < BUILDS_PER_FRAME) {
-          this.buildChunk(chunk)
-          builds++
-        }
-        if (chunk.mesh && chunk.blades)
+        if (chunk.dirty)
+          toBuild.push({ chunk, distance })
+        else if (chunk.mesh && chunk.blades)
           this.setLod(chunk, distance > p.lodDistance)
       }
+    }
+    // The nearest first, while the frame's budget lasts
+    const frame = Game.instance().renderer.frames
+    if (buildBudget.frame !== frame) {
+      buildBudget.frame = frame
+      buildBudget.spent = 0
+      buildBudget.built = 0
+    }
+    toBuild.sort((a, b) => a.distance - b.distance)
+    for (const { chunk, distance } of toBuild) {
+      if (buildBudget.built > 0 && buildBudget.spent >= BUILD_BUDGET_MS)
+        break
+      const started = performance.now()
+      this.buildChunk(chunk)
+      if (chunk.mesh && chunk.blades)
+        this.setLod(chunk, distance > p.lodDistance)
+      buildBudget.spent += performance.now() - started
+      buildBudget.built++
     }
     // Out of reach: dropped, built again if the camera comes back
     for (const [key, chunk] of this.chunks) {
