@@ -26,6 +26,23 @@ export interface EditorPanel {
 }
 
 /**
+ * An overlay a game can turn on and off from the editor's toolbar, with the editor's own (helpers, physics): e.g. a
+ * debug view of its own. Shown in the overlays popup under its section
+ */
+export interface EditorToggle {
+  /** Unique; adding a toggle with the same id replaces it */
+  id: string
+  label: string
+  /** The heading it's listed under. Toggles without one go under "Game" */
+  section?: string
+  /** A tooltip */
+  title?: string
+  /** Whether it's on now: read each time the popup is drawn */
+  get(): boolean
+  set(on: boolean): void
+}
+
+/**
  * Minimal interface that core code requires from an editor implementation.
  * The full Editor class (in @mavonengine/editor) must satisfy this interface.
  */
@@ -45,6 +62,10 @@ export default interface IEditor {
   readonly physicsAvailable: boolean
   readonly showPhysics: boolean
   setShowPhysics(visible: boolean): void
+  /** The game's own overlay toggles, in the order they were added */
+  readonly toggles: readonly EditorToggle[]
+  /** Add an overlay toggle to the toolbar. Returns a function that removes it */
+  addToggle(toggle: EditorToggle): () => void
   on(event: string, callback: (event?: any) => void): void
   off(event: string, callback: (event?: any) => void): void
   trigger(name: string, event?: any): void
