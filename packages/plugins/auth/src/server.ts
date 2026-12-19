@@ -9,6 +9,7 @@ import process from 'node:process'
 import { APP_URL_ENV } from '@mavonengine/core/Plugins/ProjectConfig'
 import { mountAdminPages } from './admin'
 import { resetPasswordMail, verifyEmailMail } from './mails'
+import { accountValues, CONNECTED_EVENT, DISCONNECTED_EVENT, registerAuthNodes } from './nodes'
 import { resetPasswordPage, sendPage, text, verifyEmailPage } from './pages'
 import { decoyHash, hashPassword, verifyPassword } from './password'
 import { DEFAULT_PATH, emailProblem, MIN_PASSWORD_LENGTH, PASSWORD_PROVIDER, passwordProblem, RESET_PASSWORD_MINUTES, usernameProblem, VERIFY_EMAIL_HOURS } from './protocol'
@@ -343,7 +344,8 @@ export function auth(server: object): AuthHooks {
             : await freeEmail(account.id)
           if (linkedEmail) {
             await tx.setEmail(account.id, linkedEmail, { verified: profile.emailVerified === true })
-            account = { ...account, email: linkedEmail }
+            // Read again for when it was confirmed: the answer says whether it is
+            account = await tx.account(account.id) ?? { ...account, email: linkedEmail }
           }
         }
         else {
@@ -1089,6 +1091,8 @@ export default {
     state.ctx = ctx
     state.options = parseOptions(ctx.options)
     Object.assign(state, limits(state.options))
+    // Nobody is logged in on the server: its graphs get the events below
+    registerAuthNodes(ctx, {})
     if (!ctx.db) {
       ctx.logger?.error('Auth: no database, so nobody can log in and every client is turned away. Install a database plugin such as @mavonengine/sqlite')
       state.warnedNoDatabase = true
@@ -1140,10 +1144,14 @@ export default {
     if (!channels)
       state.channels.set(identity.id, channels = new Set())
     channels.add(channel)
+    // Missing on cores before 0.0.32
+    ctx.triggerGraphEvent?.(CONNECTED_EVENT, accountValues(identity))
   },
   onDisconnect(channel: ServerChannel, ctx: ServerPluginContext) {
     const identity = ctx.identity(channel)
     const state = stateOf(ctx.server)
+    if (identity)
+      ctx.triggerGraphEvent?.(DISCONNECTED_EVENT, accountValues(identity))
     const channels = identity && state.channels.get(identity.id)
     if (!channels)
       return

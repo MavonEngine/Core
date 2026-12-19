@@ -1,5 +1,6 @@
 import type { ClientPlugin, ClientPluginContext } from '@mavonengine/core/Plugins/types'
 import type { AccountInfo, AuthErrorResponse, SessionResponse, TokenResponse } from './protocol'
+import { accountValues, LOGIN_EVENT, LOGOUT_EVENT, registerAuthNodes } from './nodes'
 import { DEFAULT_PATH } from './protocol'
 
 export type { AccountInfo, SessionResponse } from './protocol'
@@ -172,6 +173,24 @@ export async function resetPassword(token: string, password: string): Promise<Ac
   return keep((await call<SessionResponse>('POST', '/reset-password', { token, password }, ''))!)
 }
 
+/**
+ * Log this browser in with a session it got some other way than from this file, for login plugins: e.g.
+ * `@mavonengine/oauth` once Google said who the player is. Resolves like `login()` does, with the account
+ */
+export function adoptSession(session: SessionResponse): AccountInfo {
+  if (!session || typeof session.token !== 'string' || !session.token || typeof session.account?.id !== 'string')
+    throw new TypeError('adoptSession() needs the { token, account, expiresAt } a login answered with')
+  return keep(session)
+}
+
+/**
+ * The session's token, for a login plugin's own requests to the server (`Authorization: Bearer <token>`).
+ * Undefined when logged out. It logs in as the player: never show, log or send it anywhere but the game server
+ */
+export function sessionToken(): string | undefined {
+  return read()?.token
+}
+
 /** The account this browser is logged in as, as it was when it logged in. Undefined when it isn't */
 export function currentAccount(): AccountInfo | undefined {
   return read()?.account
@@ -195,6 +214,34 @@ export async function checkSession(): Promise<AccountInfo | undefined> {
   }
 }
 
+let stopTellingGraphs: (() => void) | undefined
+
+/**
+ * Fire On Login and On Logout in the logic graphs as the account changes. `AUTH_EVENT` also comes when only what is
+ * known of the account changed, like its email: that is neither
+ */
+function tellGraphs(ctx: ClientPluginContext) {
+  stopTellingGraphs?.()
+  stopTellingGraphs = undefined
+  // Cores before 0.0.32 have no events for plugins
+  if (typeof window === 'undefined' || typeof ctx.triggerGraphEvent !== 'function')
+    return
+
+  let last = currentAccount()
+  const listener = (event: Event) => {
+    // From the event, not the storage, which a private window may not keep
+    const account = ((event as CustomEvent<AccountInfo | null>).detail ?? undefined) as AccountInfo | undefined
+    const before = last
+    last = account
+    if (!account && before)
+      ctx.triggerGraphEvent(LOGOUT_EVENT, accountValues(before))
+    else if (account && (account.id !== before?.id || !!account.guest !== !!before.guest))
+      ctx.triggerGraphEvent(LOGIN_EVENT, accountValues(account))
+  }
+  window.addEventListener(AUTH_EVENT, listener)
+  stopTellingGraphs = () => window.removeEventListener(AUTH_EVENT, listener)
+}
+
 export default {
   name: 'Auth',
   setup(ctx: ClientPluginContext) {
@@ -202,6 +249,8 @@ export default {
     basePath = typeof path === 'string' && path.startsWith('/')
       ? path.replace(TRAILING_SLASHES_RE, '')
       : DEFAULT_PATH
+    registerAuthNodes(ctx, { account: currentAccount, logout, playAsGuest })
+    tellGraphs(ctx)
   },
   // Read each time a NetworkManager is made, so connecting again after logging in sends the new session
   authorization() {

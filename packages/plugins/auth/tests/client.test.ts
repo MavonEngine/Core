@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import plugin, { AUTH_EVENT, AuthRequestError, changeEmail, checkSession, currentAccount, login, logout, playAsGuest, register, requestPasswordReset, resendVerification, resetPassword, STORAGE_KEY, verifyEmail } from '../src/client'
+import plugin, { adoptSession, AUTH_EVENT, AuthRequestError, changeEmail, checkSession, currentAccount, login, logout, playAsGuest, register, requestPasswordReset, resendVerification, resetPassword, sessionToken, STORAGE_KEY, verifyEmail } from '../src/client'
 
 const ada = { id: 'acc-1', name: 'Ada' }
 const session = { token: 'tok-1', account: ada, expiresAt: '2026-12-15T00:00:00.000Z' }
@@ -162,6 +162,24 @@ describe('auth client email', () => {
     // The token is the proof, not the session
     expect(init.headers.Authorization).toBeUndefined()
     expect(currentAccount()?.emailVerified).toBe(true)
+  })
+
+  it('logs in with the session a login plugin got', () => {
+    const heard = vi.fn()
+    window.addEventListener(AUTH_EVENT, heard)
+    expect(sessionToken()).toBeUndefined()
+
+    expect(adoptSession(session)).toEqual(ada)
+
+    expect(plugin.authorization()).toBe('Bearer tok-1')
+    expect(sessionToken()).toBe('tok-1')
+    expect(currentAccount()).toEqual(ada)
+    expect(heard).toHaveBeenCalledWith(expect.objectContaining({ detail: ada }))
+    window.removeEventListener(AUTH_EVENT, heard)
+
+    // Not something else that happens to be an object: it would log the player out
+    expect(() => adoptSession({ error: 'nope' } as any)).toThrow(TypeError)
+    expect(currentAccount()).toEqual(ada)
   })
 
   it('asks for a reset link, and resetting logs this browser in', async () => {
