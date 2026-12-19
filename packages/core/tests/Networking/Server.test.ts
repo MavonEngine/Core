@@ -1152,7 +1152,7 @@ describe('server', () => {
           peer: 'p1',
           tick: 1,
           sequenceId: undefined,
-          info: { entities: 1, ack: 3 },
+          info: { entities: 1, tracked: 1, ack: 3 },
         },
         {
           kind: 'event',
@@ -1222,6 +1222,193 @@ describe('server', () => {
           },
         },
       ])
+    })
+
+    describe('only what changed', () => {
+      /** The states a client was sent, one per tick */
+      function states(sent: ReturnType<typeof connect>['sent']) {
+        return sent.mock.calls
+          .filter(([event]) => event === ServerCommand.SV_STATE)
+          .map(([, state]) => state)
+      }
+
+      /** The ids of the entities in each SV_STATE a client was sent, one list per tick */
+      function sentIds(sent: ReturnType<typeof connect>['sent']): string[][] {
+        return states(sent).map(state => state.entities.map((entity: GameObject) => entity.id))
+      }
+
+      /** A server that resends unchanged entities every `refreshSeconds`: by default too seldom to happen in a test */
+      function deltaServer(refreshSeconds = 1000) {
+        const server = syncedServer()
+        ;(server as unknown as { stateRefreshSeconds: number }).stateRefreshSeconds = refreshSeconds
+        return server
+      }
+
+      function addRock(server: TestServer, id: string, x = 5) {
+        const rock = new TestClient(id)
+        rock.position.set(x, 0, 0)
+        server.game.world.entities.items.set(id, rock)
+        return rock
+      }
+
+      it('does not send an entity again that has not changed since the player was last sent it', () => {
+        const server = deltaServer()
+        const { sent } = connect('p1')
+        const rock = addRock(server, 'rock')
+
+        server.game.update(0.1)
+        expect(rock.needsSync).toBe(false)
+        server.game.update(0.1)
+        server.game.update(0.1)
+
+        const [first, ...later] = sentIds(sent)
+        expect(first).toContain('rock')
+        for (const ids of later)
+          expect(ids).not.toContain('rock')
+      })
+
+      it('sends an entity again once it changed', () => {
+        const server = deltaServer()
+        const { sent } = connect('p1')
+        const rock = addRock(server, 'rock')
+
+        server.game.update(0.1)
+        server.game.update(0.1)
+        rock.position.set(6, 0, 0)
+        rock.needsSync = true
+        server.game.update(0.1)
+
+        expect(sentIds(sent).map(ids => ids.includes('rock'))).toEqual([true, false, true])
+        expect(rock.needsSync).toBe(false)
+      })
+
+      it('sends an unchanged entity to a player it is new to', () => {
+        const server = deltaServer()
+        const first = connect('p1')
+        addRock(server, 'rock')
+        server.game.update(0.1)
+
+        const second = connect('p2')
+        server.game.update(0.1)
+
+        expect(sentIds(first.sent)[1]).not.toContain('rock')
+        expect(sentIds(second.sent)[0]).toContain('rock')
+      })
+
+      it('sends an unchanged entity again when it comes back into range', () => {
+        const server = deltaServer()
+        const { sent } = connect('p1')
+        const rock = addRock(server, 'rock')
+
+        server.game.update(0.1)
+        rock.position.set(50, 0, 0)
+        server.game.update(0.1)
+        rock.position.set(5, 0, 0)
+        server.game.update(0.1)
+
+        expect(sentIds(sent).map(ids => ids.includes('rock'))).toEqual([true, false, true])
+      })
+
+      it('always sends a player itself', () => {
+        const server = deltaServer()
+        const { sent } = connect('p1')
+
+        server.game.update(0.1)
+        server.game.update(0.1)
+        server.game.update(0.1)
+
+        expect(sentIds(sent)).toEqual([
+          ['p1'],
+          ['p1'],
+          ['p1'],
+        ])
+      })
+
+      it('lists every entity the player is synced, those left out included, and none out of range', () => {
+        const server = deltaServer()
+        const { sent } = connect('p1')
+        addRock(server, 'near')
+        addRock(server, 'far', 50)
+
+        server.game.update(0.1)
+        server.game.update(0.1)
+
+        const [, second] = states(sent)
+        expect(second.entities.map((entity: GameObject) => entity.id)).toEqual(['p1'])
+        expect(second.tracked).toEqual(['p1', 'near'])
+      })
+
+      it('resends an unchanged entity once every refresh interval, so a lost state is made up for', () => {
+        // 4 ticks at 30 ticks a second
+        const server = deltaServer(4 / 30)
+        const { sent } = connect('p1')
+        addRock(server, 'rock')
+
+        for (let i = 0; i < 13; i++)
+          server.game.update(0.1)
+
+        const ticks = states(sent).filter(state => state.entities.some((entity: GameObject) => entity.id === 'rock')).map(state => state.tick)
+        expect(ticks[0]).toBe(1)
+        const refreshes = ticks.slice(1)
+        expect(refreshes.length).toBeGreaterThanOrEqual(2)
+        expect(refreshes.slice(1).map((tick, i) => tick - refreshes[i])).toEqual(refreshes.slice(1).map(() => 4))
+      })
+
+      it('spreads the refreshes over the interval rather than sending everything in one tick', () => {
+        const server = deltaServer(4 / 30)
+        const { sent } = connect('p1')
+        for (let i = 0; i < 8; i++)
+          addRock(server, `rock${i}`)
+
+        for (let i = 0; i < 5; i++)
+          server.game.update(0.1)
+
+        // Ticks 2-5 are one interval: each rock is refreshed once in it, two at a time
+        const refreshed = sentIds(sent).slice(1).map(ids => ids.filter(id => id.startsWith('rock')))
+        expect(refreshed.flat().sort()).toEqual(Array.from({ length: 8 }, (_, i) => `rock${i}`))
+        expect(Math.max(...refreshed.map(ids => ids.length))).toBeLessThan(8)
+      })
+
+      it('keeps sending every tick an entity that tracks no changes of its own', () => {
+        class Marker extends GameObject {
+          update(): void {}
+        }
+        const server = deltaServer()
+        const { sent } = connect('p1')
+        const marker = new Marker()
+        marker.position.set(5, 0, 0)
+        server.game.world.entities.items.set(marker.id, marker)
+
+        server.game.update(0.1)
+        server.game.update(0.1)
+
+        expect(sentIds(sent).map(ids => ids.includes(marker.id))).toEqual([true, true])
+      })
+
+      it('sends an editor every entity, every tick', () => {
+        const server = deltaServer()
+        const editor = connect('editor')
+        editor.handlers[ClientCommand.CL_EDITOR]()
+        addRock(server, 'rock', 500)
+
+        server.game.update(0.1)
+        server.game.update(0.1)
+
+        expect(states(editor.sent).map(state => [
+          state.entities.map((entity: GameObject) => entity.id),
+          state.tracked,
+        ]))
+          .toEqual([
+            [
+              ['rock'],
+              ['rock'],
+            ],
+            [
+              ['rock'],
+              ['rock'],
+            ],
+          ])
+      })
     })
 
     it('describes the state sync', () => {
