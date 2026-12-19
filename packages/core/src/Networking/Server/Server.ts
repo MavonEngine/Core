@@ -122,6 +122,14 @@ export interface ServerOptions {
   stopOnSignals?: boolean
 
   /**
+   * Write an exception nothing caught, or a promise rejection nothing handled, to the logger and then exit with
+   * code 1, from `start()` on until `stop()`. Without it Node prints them to stderr only and exits, so they are
+   * missing from the admin's logs and from the logger's files. Default true. Turn it off when the game listens to
+   * the process's `uncaughtException` and `unhandledRejection` itself.
+   */
+  exitOnUncaughtErrors?: boolean
+
+  /**
    * Package of the database plugin to use, when more than one is enabled. Defaults to `database` in mavonengine.json,
    * else the first database plugin
    */
@@ -187,6 +195,16 @@ function toLoadedPlugin(plugin: ServerPlugin | LoadedPlugin<ServerPlugin>, index
 export const SIGNAL_STOP_TIMEOUT_MS = 2500
 
 const STOP_SIGNALS = ['SIGINT', 'SIGTERM'] as const
+
+/** How long the logger gets to write an uncaught error before the process exits anyway */
+export const UNCAUGHT_EXIT_TIMEOUT_MS = 1000
+
+/** Errors `start()` already wrote to the logger, so one that nothing catches is not written twice */
+const loggedErrors = new WeakSet<object>()
+
+function errorText(err: unknown): string {
+  return String((err as Error | undefined)?.stack ?? err)
+}
 
 /** How many entity ids a sync_enter / sync_leave event lists before it only counts them */
 const MAX_SYNC_EVENT_IDS = 20
@@ -997,6 +1015,26 @@ export default abstract class Server<TClient extends GameObject> implements Serv
    * Without either, everything starts synchronously.
    */
   start(): Promise<void> {
+    if (this.options.exitOnUncaughtErrors !== false)
+      Server.watchUncaught(this as unknown as Server<GameObject>)
+
+    let starting: Promise<void>
+    try {
+      starting = this.load()
+    }
+    catch (err) {
+      starting = Promise.reject(err)
+    }
+
+    return starting.catch((err) => {
+      this.logger.error(`The server could not start: ${errorText(err)}`)
+      if (typeof err === 'object' && err !== null)
+        loggedErrors.add(err)
+      throw err
+    })
+  }
+
+  private load(): Promise<void> {
     const plugins = this.options.plugins
     if (plugins && !Array.isArray(plugins)) {
       return loadServerPlugins(plugins.root).then(({ plugins: loaded, warnings, incompatible }) => {
@@ -1462,6 +1500,65 @@ export default abstract class Server<TClient extends GameObject> implements Serv
     Server.signalListener = undefined
   }
 
+  /** The servers that log what nothing caught and exit, with one pair of listeners for all of them */
+  private static exitOnUncaught = new Set<Server<GameObject>>()
+  private static uncaughtListeners?: { exception(err: unknown): void, rejection(reason: unknown): void }
+  private static exiting = false
+
+  private static watchUncaught(server: Server<GameObject>) {
+    Server.exitOnUncaught.add(server)
+    if (Server.uncaughtListeners)
+      return
+
+    const fail = (what: string, err: unknown) => {
+      // The game keeps ticking until the logger has written: what it throws meanwhile has nowhere to go
+      if (Server.exiting)
+        return
+      Server.exiting = true
+
+      const exit = () => process.exit(1)
+      // Not unref'd: the exit must not depend on the logger
+      setTimeout(exit, UNCAUGHT_EXIT_TIMEOUT_MS)
+
+      // Servers may share a logger
+      const loggers = [
+        ...new Set([...Server.exitOnUncaught].map(s => s.logger)),
+      ]
+      try {
+        const logged = typeof err === 'object' && err !== null && loggedErrors.has(err)
+        void Promise.all(loggers.map(logger => new Promise<void>((resolve) => {
+          if (!logged)
+            logger.error(`${what}, the server exits: ${errorText(err)}`)
+          // The transports write asynchronously: exiting right away could lose the line
+          logger.once('finish', () => resolve())
+          logger.end()
+        }))).then(exit)
+      }
+      catch {
+        exit()
+      }
+    }
+
+    const listeners = {
+      exception: (err: unknown) => fail('Uncaught exception', err),
+      rejection: (reason: unknown) => fail('Unhandled promise rejection', reason),
+    }
+    Server.uncaughtListeners = listeners
+    process.on('uncaughtException', listeners.exception)
+    process.on('unhandledRejection', listeners.rejection)
+  }
+
+  private static unwatchUncaught(server: Server<GameObject>) {
+    Server.exitOnUncaught.delete(server)
+    const listeners = Server.uncaughtListeners
+    if (Server.exitOnUncaught.size > 0 || !listeners)
+      return
+
+    process.off('uncaughtException', listeners.exception)
+    process.off('unhandledRejection', listeners.rejection)
+    Server.uncaughtListeners = undefined
+  }
+
   /** Whether the active scene's file is watched and reloaded on change */
   get sceneWatched(): boolean {
     return !!this.sceneWatcher
@@ -1623,6 +1720,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
    */
   stop(): Promise<void> {
     Server.unwatchSignals(this as unknown as Server<GameObject>)
+    Server.unwatchUncaught(this as unknown as Server<GameObject>)
     if (this.notifications && currentNotifier() === this.notifications.notifier)
       setNotifier(undefined)
     this.notifications = undefined
