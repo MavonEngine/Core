@@ -606,6 +606,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
 
     this.onTick(delta)
     this.plugins?.run('tick', delta)
+    this.trackChanges()
     this.stateSync()
     this.pushSync()
   }
@@ -675,6 +676,17 @@ export default abstract class Server<TClient extends GameObject> implements Serv
    */
   broadcast(event: string, data: Data, options: { reliable?: boolean } = {}) {
     this.gameSocket.connectionsManager.connections.forEach(connection => connection.channel.emit(event, data, options))
+  }
+
+  /**
+   * Have every networked entity compare itself with what it was a tick ago, so one that anything moved or changed
+   * this tick is in the states sent next
+   */
+  private trackChanges() {
+    this.game.world.entities.items.forEach((entity) => {
+      if (entity instanceof NetworkedGameObject)
+        (entity as NetworkedActor).trackChanges()
+    })
   }
 
   /**
