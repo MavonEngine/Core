@@ -1,8 +1,8 @@
 import type { Material, Object3D } from 'three'
 import type { ShadeMode } from '../Editor'
 import { isAutoLodMesh } from '@mavonengine/core/AutoLod/AutoLodMesh'
-import { isMesh } from '@mavonengine/core/Utils/three'
 import { MeshBasicMaterial } from 'three'
+import { isMesh } from './three'
 
 /** What meshes without Auto LOD show in the `lod` mode */
 const LOD_OTHER_COLOR = 0x6B6B6B

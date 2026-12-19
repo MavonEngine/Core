@@ -11,7 +11,6 @@ import ScatterLayer, { SCATTER_MESH_FLAG } from '@mavonengine/core/Scatter/Scatt
 import Terrain from '@mavonengine/core/Terrain/Terrain'
 import { TERRAIN_TYPE } from '@mavonengine/core/Terrain/terrainData'
 import EventEmitter from '@mavonengine/core/Utils/EventEmitter'
-import { engineUserData, isMesh } from '@mavonengine/core/Utils/three'
 import {
   BufferAttribute,
   BufferGeometry,
@@ -21,6 +20,7 @@ import {
   Vector2,
   Vector3,
 } from 'three'
+import { engineUserData, isMesh } from '../three'
 import { loadVegetationGroups } from './vegetationFiles'
 
 /*

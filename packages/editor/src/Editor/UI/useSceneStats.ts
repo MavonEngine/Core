@@ -1,6 +1,6 @@
 import type { Material } from 'three'
-import { isMesh } from '@mavonengine/core/Utils/three'
 import { useEffect, useState } from 'react'
+import { isMesh } from '../three'
 
 interface SceneStats {
   fps: number

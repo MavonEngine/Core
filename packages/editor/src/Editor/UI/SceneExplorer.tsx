@@ -1,6 +1,6 @@
 import type { Object3D } from 'three'
-import { engineUserData } from '@mavonengine/core/Utils/three'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { engineUserData } from '../three'
 import Icon from './Icon'
 import { objectIcon } from './objectIcon'
 import styles from './SceneExplorer.module.css'
