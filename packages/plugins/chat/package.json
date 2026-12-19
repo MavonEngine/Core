@@ -51,9 +51,9 @@
   "devDependencies": {
     "@mavonengine/core": "*",
     "@types/express": "^5.0.3",
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "express": "5.3.0",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.3.0",
     "kysely": "^0.29.9",
     "tsup": "^9.0.0",
     "typescript": "7.0.2",
