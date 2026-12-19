@@ -67,6 +67,16 @@ export default defineClientPlugin({
     ctx.onDevMessage('imported', (entry: ImportedAsset) => {
       loadImport(ctx, entry).catch(err => ctx.logger?.warn(`ambientCG: could not load ${entry?.id}: ${(err as Error).message}`))
     })
+    // Imports the dev server fetched again, which this machine didn't have: on a fresh clone, or after a pull
+    ctx.onDevMessage('restored', (entries: ImportedAsset[]) => {
+      // The game waits for assets it started with and couldn't load: only starting over gets it going
+      if (ctx.game.resources.loaded < ctx.game.resources.toLoad) {
+        location.reload()
+        return
+      }
+      for (const entry of entries)
+        loadImport(ctx, entry).catch(err => ctx.logger?.warn(`ambientCG: could not load ${entry?.id}: ${(err as Error).message}`))
+    })
   },
 
   editor(ctx) {

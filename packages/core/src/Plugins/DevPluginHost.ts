@@ -76,7 +76,8 @@ export class DevPluginHost {
 
   /**
    * Start the dev entries of the enabled plugins, or restart them when the plugins or their entries changed since the
-   * last call. A change of options alone keeps them running: their `ctx.options` reads the current ones.
+   * last call. A change of options alone keeps them running: their `ctx.options` reads the current ones, and they
+   * are told through `configChanged()`.
    */
   sync(): Promise<void> {
     this.pending = this.pending.then(() => this.load())
@@ -105,8 +106,10 @@ export class DevPluginHost {
     }
 
     const signature = JSON.stringify(plugins.map(plugin => [plugin.package, plugin.entry]))
-    if (signature === this.signature)
+    if (signature === this.signature) {
+      this.configChanged()
       return
+    }
 
     await this.unload()
     this.signature = signature
@@ -197,6 +200,19 @@ export class DevPluginHost {
         },
       ]
     })
+  }
+
+  /** Tell the entries that keep running that mavonengine.json was written. Not waited for */
+  private configChanged() {
+    for (const { package: pkg, plugin, ctx } of this.running) {
+      const failed = (err: unknown) => this.options.logger.warn(`${pkg}: configChanged() failed: ${(err as Error).message}`)
+      try {
+        Promise.resolve(plugin.configChanged?.(ctx)).catch(failed)
+      }
+      catch (err) {
+        failed(err)
+      }
+    }
   }
 
   private fail(pkg: string, reason: string) {

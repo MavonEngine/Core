@@ -339,6 +339,54 @@ describe('devPluginHost', () => {
     expect(devHost.packages).toEqual([])
   })
 
+  it('tells the running dev entries when the config was written, with the options it has now', async () => {
+    const seen: unknown[] = []
+    const devHost = new DevPluginHost({
+      projectRoot: root,
+      clientRoot: join(root, 'client'),
+      publicDir: join(root, 'client', 'public'),
+      logger: {
+        info: m => logged.push(m),
+        warn: m => logged.push(m),
+        error: m => logged.push(m),
+      },
+      importEntry: async entry => ({
+        default: entry.includes('forest')
+          ? {
+              configChanged(ctx: { options: unknown }) {
+                seen.push(ctx.options)
+              },
+            }
+          : {
+              configChanged() {
+                throw new Error('it broke')
+              },
+            },
+      }),
+    })
+    await devHost.sync()
+    // Not when it starts: that is setup()
+    expect(seen).toEqual([])
+
+    writeConfig(root, {
+      plugins: {
+        'forest': {
+          options: { density: 3 },
+        },
+        '@kit/assets': {},
+        '@kit/assets-extra': {},
+      },
+    })
+    await devHost.sync()
+    expect(seen).toEqual([
+      { density: 3 },
+    ])
+    // One that throws doesn't stop the others, or its own entry
+    expect(logged.filter(m => m.includes('configChanged() failed: it broke'))).toHaveLength(2)
+    expect(devHost.packages).toEqual(['forest', '@kit/assets', '@kit/assets-extra'])
+    await devHost.close()
+  })
+
   it('keeps the other plugins running when one fails to load or start, and says why on its URL', async () => {
     installPlugin(root, 'broken', { target: 'client', client: './client.js', dev: './dev.js' }, {
       'client.js': '',

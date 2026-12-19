@@ -437,6 +437,100 @@ describe('the release', () => {
   })
 })
 
+describe('restoring', () => {
+  it('fetches again the imports this machine has no files of, and tells the open pages', async () => {
+    const { ctx, fetchMock, polyHaven } = setup()
+    await polyHaven.import('rock_wall', 'textures', '1k')
+    await polyHaven.import('crate', 'models', '1k')
+    await polyHaven.import('sky', 'hdris', '1k')
+    // Nothing is missing: nothing to do, nothing said
+    expect(await polyHaven.restore()).toEqual([])
+    expect(ctx.notify).not.toHaveBeenCalled()
+
+    // A pull brought the crate and the sky: they are in the options, their files aren't here
+    rmSync(join(ctx.filesDir, 'crate'), { recursive: true, force: true })
+    rmSync(join(ctx.filesDir, 'sky'), { recursive: true, force: true })
+    rmSync(join(ctx.dataDir, 'downloads'), { recursive: true, force: true })
+    const before = structuredClone(ctx.options)
+    const downloads = calls(fetchMock, 'dl.polyhaven.org')
+
+    const restored = await polyHaven.restore()
+
+    expect(restored.map(entry => entry.id)).toEqual(['crate', 'sky'])
+    for (const entry of restored) {
+      for (const path of Object.values(entry.files))
+        expect(existsSync(join(ctx.filesDir, path)), path).toBe(true)
+    }
+    expect(existsSync(join(ctx.filesDir, 'crate', 'textures', 'crate_diff_1k.jpg'))).toBe(true)
+    expect(calls(fetchMock, 'dl.polyhaven.org')).toBeGreaterThan(downloads)
+    // What is committed stays as it was
+    expect(ctx.options).toEqual(before)
+    expect(ctx.notify).toHaveBeenCalledTimes(1)
+    expect(ctx.notify).toHaveBeenCalledWith('restored', restored)
+
+    const after = calls(fetchMock, 'dl.polyhaven.org')
+    expect(await polyHaven.restore()).toEqual([])
+    expect(calls(fetchMock, 'dl.polyhaven.org')).toBe(after)
+  })
+
+  it('warns once about an import it can\'t fetch, and restores the others', async () => {
+    const { ctx, fetchMock, polyHaven } = setup()
+    await polyHaven.import('sky', 'hdris', '1k')
+    ctx.updateOptions((options) => {
+      options.imported = [
+        {
+          id: 'gone',
+          kind: 'textures',
+          name: 'Gone',
+          resolution: '1k',
+          files: { diff: 'gone/gone_diff_1k.jpg' },
+        },
+        {
+          id: 'old',
+          kind: 'textures',
+          name: 'Old',
+          resolution: '1k',
+          files: { diff: '/polyhaven/old/d.jpg' },
+        },
+        ...(options.imported as unknown[]),
+      ]
+    })
+    rmSync(ctx.filesDir, { recursive: true, force: true })
+
+    expect((await polyHaven.restore()).map(entry => entry.id)).toEqual(['sky'])
+    expect(ctx.logger.warn).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(ctx.logger.warn).mock.calls[0]![0]).toContain('could not fetch gone')
+
+    // Asked again on every write of mavonengine.json: the one that failed is left alone
+    const requests = fetchMock.mock.calls.length
+    expect(await polyHaven.restore()).toEqual([])
+    expect(fetchMock.mock.calls.length).toBe(requests)
+    expect(ctx.logger.warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('asked while it runs, goes over the options once more', async () => {
+    const { ctx, polyHaven } = setup()
+    await polyHaven.import('rock_wall', 'textures', '1k')
+    await polyHaven.import('sky', 'hdris', '1k')
+    const both = structuredClone(ctx.options)
+    rmSync(ctx.filesDir, { recursive: true, force: true })
+    // The options a first pull left, then a second one while the first restore runs
+    ctx.updateOptions((options) => {
+      options.imported = (options.imported as { id: string }[]).filter(entry => entry.id === 'rock_wall')
+    })
+
+    const first = polyHaven.restore()
+    ctx.updateOptions((options) => {
+      options.imported = both.imported
+    })
+    const second = polyHaven.restore()
+
+    expect(second).toBe(first)
+    expect((await first).map(entry => entry.id).sort()).toEqual(['rock_wall', 'sky'])
+    expect(ctx.notify).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('the MCP tools', () => {
   const tool = (tools: ReturnType<typeof polyHavenTools>, name: string) => tools.find(t => t.name === name)!
 
