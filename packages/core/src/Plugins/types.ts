@@ -8,6 +8,7 @@ import type { BrushDefinition } from '../Brushes/BrushRegistry'
 import type Game from '../Game'
 import type { TslImplementation } from '../Graph/Material/tslNodes'
 import type { NodeDefinition } from '../Graph/NodeRegistry'
+import type { GraphValue } from '../Graph/types'
 import type { AuthorizeResult, Identity } from '../Networking/identity'
 import type { AdminApi } from '../Networking/Server/Admin/types'
 import type Server from '../Networking/Server/Server'
@@ -60,6 +61,19 @@ interface PluginContextBase<TGame extends BaseGame, TApis> {
    * their graph runs: register them in the plugin's client and server entries both
    */
   registerNode(definition: Omit<NodeDefinition, 'plugin'>): string
+  /**
+   * Fire an event of this plugin in the logic graphs running on this side, e.g. `ctx.triggerGraphEvent('login',
+   * { name })` when a player logged in. It runs the event nodes whose `trigger` is `<package>:<event>`, see
+   * `pluginGraphEvent()`, with `payload` as their `event`:
+   *
+   * ```ts
+   * ctx.registerNode({ type: 'onLogin', trigger: pluginGraphEvent(ctx.package, 'login'), … })
+   * ```
+   *
+   * Call it instead of importing `triggerGraphEvent` from core: a plugin's copy of core may not be the game's, and
+   * then knows none of its graphs. Missing on cores before 0.0.32
+   */
+  triggerGraphEvent(event: string, payload?: Record<string, GraphValue>): void
   /**
    * The api of another plugin on this side, what its `api()` returned. Undefined when that plugin isn't installed,
    * enabled or running, or has no api, so a plugin can work without the ones it can use:
