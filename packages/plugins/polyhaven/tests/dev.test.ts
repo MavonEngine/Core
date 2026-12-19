@@ -6,6 +6,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HttpError, PolyHaven, polyHavenTools } from '../src/dev'
 import { USER_AGENT } from '../src/shared'
 
+/** What the tools answer, as these tests read it */
+interface Found { total: number, assets: { id: string, imported?: boolean }[] }
+interface Imported { resources: unknown[], graph?: string, imported: { graphCreated?: boolean } }
+interface Listed { imported: unknown[] }
+
 const dirs: string[] = []
 afterEach(() => {
   for (const dir of dirs.splice(0))
@@ -341,7 +346,7 @@ describe('importing', () => {
     const dir = join(ctx.filesDir, 'fern')
     expect(readFileSync(join(dir, 'textures/fern_leaves_diff_1k.png'), 'utf8')).toBe('bytes of fern_leaves_diff_1k.png')
 
-    const gltf = JSON.parse(readFileSync(join(dir, 'fern_1k.gltf'), 'utf8'))
+    const gltf = JSON.parse(readFileSync(join(dir, 'fern_1k.gltf'), 'utf8')) as { images: { uri: string }[], materials: unknown[] }
     expect(gltf.images[1]).toEqual({ uri: 'textures/fern_leaves_diff_1k.png', mimeType: 'image/png' })
     expect(gltf.materials[1]).toMatchObject({ alphaMode: 'MASK', alphaCutoff: 0.5 })
     // The opaque stem keeps its JPG
@@ -541,28 +546,28 @@ describe('the MCP tools', () => {
     expect(tool(tools, 'search').readOnly).toBe(true)
     expect(tool(tools, 'import').readOnly).toBeFalsy()
 
-    const all = await tool(tools, 'search').run({ kind: 'textures' }) as any
+    const all = await tool(tools, 'search').run({ kind: 'textures' }) as Found
     expect(all.total).toBe(2)
-    expect(all.assets.map((a: any) => a.id)).toEqual(['brick', 'rock_wall'])
+    expect(all.assets.map(a => a.id)).toEqual(['brick', 'rock_wall'])
     const rocks = await tool(tools, 'search').run({
       kind: 'textures',
       query: 'wall',
       category: 'ROCK',
       limit: 5,
-    }) as any
+    }) as Found
     expect(rocks.assets).toEqual([
       expect.objectContaining({ id: 'rock_wall', name: 'Rock Wall', imported: false }),
     ])
     await expect(tool(tools, 'search').run({ kind: 'brushes' })).rejects.toThrow(/kind must be/)
 
-    const result = await tool(tools, 'import').run({ id: 'rock_wall', kind: 'textures' }) as any
+    const result = await tool(tools, 'import').run({ id: 'rock_wall', kind: 'textures' }) as Imported
     expect(result).toMatchObject({ graph: 'polyhaven_rock_wall', graphCreated: true })
     expect(result.resources).toContainEqual({ name: 'polyhaven_rock_wall_diff', type: 'texture' })
     expect(ctx.notify).toHaveBeenCalledWith('imported', result.imported)
     expect(result.imported.graphCreated).toBeUndefined()
 
-    expect((await tool(tools, 'search').run({ kind: 'textures', query: 'wall' }) as any).assets[0].imported).toBe(true)
-    const listed = await tool(tools, 'imported').run({}) as any
+    expect((await tool(tools, 'search').run({ kind: 'textures', query: 'wall' }) as Found).assets[0].imported).toBe(true)
+    const listed = await tool(tools, 'imported').run({}) as Listed
     expect(listed.imported).toEqual([
       expect.objectContaining({
         id: 'rock_wall',

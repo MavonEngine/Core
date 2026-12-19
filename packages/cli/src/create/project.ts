@@ -1,3 +1,4 @@
+import type { PackageJson } from '@mavonengine/core/Utils/json'
 import { spawn } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -190,7 +191,7 @@ export async function createProject({ projectName, parentDir, report, signal, te
 
   const pkgJsonPath = join(projectDir, 'package.json')
   if (existsSync(pkgJsonPath)) {
-    const pkg = JSON.parse(readFileSync(pkgJsonPath, 'utf-8'))
+    const pkg = JSON.parse(readFileSync(pkgJsonPath, 'utf-8')) as PackageJson
     pkg.name = projectName
     writeFileSync(pkgJsonPath, `${JSON.stringify(pkg, null, 2)}\n`)
   }

@@ -6,7 +6,7 @@ import type PluginHost from '../../Plugins/PluginHost'
 import type { ClientPlugin, ClientPluginContext } from '../../Plugins/types'
 import type { SyncSnapshot } from '../Debug/sync'
 import type { Identity } from '../identity'
-import type { CommandPacket, StatePacket } from '../Server/Commands'
+import type { Command, CommandPacket, StatePacket } from '../Server/Commands'
 import { geckos } from '@geckos.io/client'
 import Game from '../../BaseGame'
 import EventEmitter from '../../Utils/EventEmitter'
@@ -140,7 +140,7 @@ export default class NetworkManager extends EventEmitter {
    * When ServerCommand.SV_STATE comes in we drop anything thats below
    * the lastProcessedSequenceId
    */
-  private localCommandQueue: CommandPacket<any>[] = []
+  private localCommandQueue: CommandPacket<Command | string>[] = []
 
   constructor(options: ClientOptions) {
     super()
@@ -168,7 +168,7 @@ export default class NetworkManager extends EventEmitter {
     })
     this._socket.on(ServerCommand.SV_SYNC, data => this.trigger('sync', data as unknown as SyncSnapshot))
 
-    this._socket.onConnect((error) => {
+    void this._socket.onConnect((error) => {
       if (error) {
         const failed = error as ConnectError
         this._connectError = failed
@@ -405,7 +405,7 @@ export default class NetworkManager extends EventEmitter {
    * All commands need to go through here to get the
    * sequenceId assigned and add it to the queue for local replay
    */
-  public sendCommand(commandPacket: CommandPacket<any>) {
+  public sendCommand(commandPacket: CommandPacket<Command | string>) {
     commandPacket.sequenceId = this.currentSequenceId++
 
     this.localCommandQueue.push(commandPacket)

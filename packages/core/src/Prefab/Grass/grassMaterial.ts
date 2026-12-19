@@ -1,10 +1,11 @@
 import type { NodeBuilder } from 'three/webgpu'
 import type { PushPoints } from '../../Shaders/Nodes/pushPoints'
+import type { Float } from '../../Shaders/Nodes/types'
 import * as tsl from 'three/tsl'
 import { DoubleSide, MeshStandardNodeMaterial, PhysicalLightingModel, Vector2, Vector4 } from 'three/webgpu'
+import { retype } from '../../Shaders/Nodes/types'
 import { windFieldTexture } from '../Sky/windFieldNode'
 
-// TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
 const {
   abs,
   attribute,
@@ -39,8 +40,7 @@ const {
   vec2,
   vec3,
   vec4,
-} = tsl as any
-type N = any
+} = tsl
 
 /** The most grass types a layer's material has room for (MAX_GRASS_TYPES) */
 const TYPE_SLOTS = 16
@@ -60,12 +60,12 @@ export function createGrassUniforms() {
      * Each grass type's look, by its index (a blade's `bladeClump` w). Linear colours: the base colour and its colour
      * variation; the tip colour and its roughness; its wind response, sway and translucency
      */
-    typeBase: uniformArray(slots(), 'vec4'),
-    typeTip: uniformArray(slots(), 'vec4'),
-    typeMotion: uniformArray(slots(), 'vec4'),
+    typeBase: uniformArray<'vec4'>(slots(), 'vec4'),
+    typeTip: uniformArray<'vec4'>(slots(), 'vec4'),
+    typeMotion: uniformArray<'vec4'>(slots(), 'vec4'),
     /** Each type's heads: their colour and a spike's length (of the blade); a flower's middle and the head's width */
-    typeHead: uniformArray(slots(), 'vec4'),
-    typeHeadCentre: uniformArray(slots(), 'vec4'),
+    typeHead: uniformArray<'vec4'>(slots(), 'vec4'),
+    typeHeadCentre: uniformArray<'vec4'>(slots(), 'vec4'),
     /**
      * The waves running through the grass: the way they go (x, z), and how far they've gone (m, within a wave). Moved on
      * by Grass each frame as far as the wind blew, so a gust speeds them up smoothly rather than jumping them along
@@ -104,32 +104,35 @@ type DirectLight = Parameters<PhysicalLightingModel['direct']>[0]
  * towards the light through them, as a field glows against a low sun or a lamp
  */
 class GrassLightingModel extends PhysicalLightingModel {
-  constructor(private readonly translucency: N) {
+  constructor(private readonly translucency: Float) {
     super()
   }
 
-  direct(light: DirectLight, builder: NodeBuilder) {
+  override direct(light: DirectLight, builder: NodeBuilder) {
     super.direct(light, builder)
-    const { lightDirection, lightColor, reflectedLight } = light as N
+    // three types a light's nodes as of no known type: they are a direction and a colour
+    const lightDirection = retype<'vec3'>(light.lightDirection)
+    const lightColor = retype<'vec3'>(light.lightColor)
+    const directDiffuse = retype<'vec3'>(light.reflectedLight.directDiffuse)
     // The normal faces the eye (createGrassMaterial): a light on the blade's far side is behind it
     const behind = clamp(dot(normalView, lightDirection).negate(), 0, 1)
     const towards = pow(clamp(dot(positionViewDirection, lightDirection).negate(), 0, 1), 4)
     const through = behind.mul(towards.mul(0.75).add(0.25))
     // Light through a leaf comes out yellower than what it reflects
     const tint = diffuseColor.rgb.mul(vec3(1.1, 1.25, 0.7))
-    reflectedLight.directDiffuse.addAssign(lightColor.mul(tint).mul(through).mul(this.translucency))
+    directDiffuse.addAssign(lightColor.mul(tint).mul(through).mul(this.translucency))
   }
 }
 
 /** A standard material lit by GrassLightingModel */
 class GrassNodeMaterial extends MeshStandardNodeMaterial {
-  static get type() {
+  static override get type() {
     return 'GrassNodeMaterial'
   }
 
-  translucencyNode: N = null
+  translucencyNode: Float | null = null
 
-  setupLightingModel(): PhysicalLightingModel {
+  override setupLightingModel(): PhysicalLightingModel {
     return new GrassLightingModel(this.translucencyNode ?? float(0))
   }
 }
@@ -205,7 +208,7 @@ export function createGrassMaterial(u: GrassUniforms, push: PushPoints, widthSca
     const bend = dir.mul(windBend.add(waveBend)).add(own.mul(sway)).add(clump.xy).toVar()
 
     // Pushed away from the push points
-    push.forEach(offset, (influence: N, dist: N, point: N) => {
+    push.forEach(offset, (influence, dist, point) => {
       const away = select(dist.greaterThan(0.001), offset.xz.sub(point.xz).div(max(dist, 0.001)), own)
       bend.addAssign(away.mul(influence).mul(1.6))
     })
@@ -216,7 +219,7 @@ export function createGrassMaterial(u: GrassUniforms, push: PushPoints, widthSca
      * The stem's middle at `h` (0 at its root, 1 at its tip) along its curve: out by the square of the height, down so
      * the blade keeps about its length. And the curve's way there
      */
-    const along = (h: N) => {
+    const along = (h: Float) => {
       const out = height.mul(amount).mul(pow(h, 2)).mul(0.85)
       const up = height.mul(h).mul(float(1).sub(amount.mul(amount).mul(h).mul(0.3)))
       const outSlope = height.mul(amount).mul(h).mul(1.7)

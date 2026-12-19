@@ -1,16 +1,16 @@
 import type Actor from '../World/Actor'
 import type NetworkedEntityState from './NetworkedEntityState'
 
-// TODO tighten types. Should not need any here
-export type StateFactory = (entity: any, previousState?: any) => NetworkedEntityState
+/** Makes the state named `stateName` for `entity`. `previousState` is the one it replaces at that place in the stack */
+export type StateFactory<TEntity extends Actor = Actor> = (entity: TEntity, previousState?: NetworkedEntityState) => NetworkedEntityState
 
 /**
  * Compare the incoming state from the server with what is on the current entity.
  */
-export function syncStateStack(
-  entity: Actor & { state: NetworkedEntityState[] },
+export function syncStateStack<TEntity extends Actor & { state: NetworkedEntityState[] }>(
+  entity: TEntity,
   networkStates: { stateName: string }[],
-  factories: Record<string, StateFactory>,
+  factories: Record<string, StateFactory<TEntity>>,
 ) {
   let i = 0
 

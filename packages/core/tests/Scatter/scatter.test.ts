@@ -1,4 +1,5 @@
 import type { World } from '@dimforge/rapier3d-compat'
+import type { ScatterGroup, ScatterLayerProps } from '../../src/Scatter/scatterData'
 import RAPIER from '@dimforge/rapier3d-compat'
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -35,13 +36,14 @@ function surfaceAt(x: number, z: number): number | null {
     : null
 }
 
-function layerWith(positions: [number, number, number][], collision = true) {
-  const group = {
+function layerWith(positions: [number, number, number][], collision = true): ScatterLayerProps {
+  const group: ScatterGroup = {
     asset: 'rock',
     collision,
     collider: colliderFromBounds('box', 1, [-0.5, 0, -0.5], [0.5, 2, 0.5]),
     castShadow: true,
     receiveShadow: true,
+    wind: 0,
     instances: [] as number[],
   }
   for (const p of positions) {
@@ -67,7 +69,7 @@ describe('scatter data', () => {
     const saved = serializeScatterProps(props)
     expect((saved.groups as unknown[]).length).toBe(1)
 
-    const loaded = scatterPropsFrom(JSON.parse(JSON.stringify(saved)))
+    const loaded = scatterPropsFrom(JSON.parse(JSON.stringify(saved)) as Record<string, unknown>)
     expect(instanceCount(loaded.groups[0])).toBe(2)
     expect(readInstance(loaded.groups[0], 1).position.toArray()).toEqual([3, 0, 4])
     expect(loaded.groups[0].collider?.shape).toBe('box')
@@ -82,7 +84,7 @@ describe('scatter data', () => {
     ])
     expect((serializeScatterProps(props).groups as Record<string, unknown>[])[0]).not.toHaveProperty('wind')
     props.groups[0].wind = 0.8
-    const loaded = scatterPropsFrom(JSON.parse(JSON.stringify(serializeScatterProps(props))))
+    const loaded = scatterPropsFrom(JSON.parse(JSON.stringify(serializeScatterProps(props))) as Record<string, unknown>)
     expect(loaded.groups[0].wind).toBe(0.8)
     expect(scatterPropsFrom({
       groups: [
@@ -299,7 +301,7 @@ describe('scatter layer', () => {
         on: vi.fn(),
         off: vi.fn(),
       },
-    } as any)
+    } as never)
     const layer = new ScatterLayer({
       id: 'l',
       type: SCATTER_TYPE,

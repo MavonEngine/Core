@@ -1,3 +1,5 @@
+import type { PackageJson } from '../Utils/json.js'
+import { isRecord } from '../Utils/json.js'
 /**
  * Which @mavonengine/core versions a plugin works with. Plugins say so with a semver range, in `engine` of the
  * `mavonengine` field of their package.json (or, without one, in their `@mavonengine/core` peer dependency).
@@ -283,8 +285,11 @@ export function maxSatisfying(versions: Iterable<string>, range: string): string
 }
 
 /** The range of @mavonengine/core versions a package.json says it supports: `mavonengine.engine`, else its peer dependency */
-export function engineRangeOf(packageJson: Record<string, any> | undefined): string | undefined {
-  const engine = packageJson?.mavonengine?.engine ?? packageJson?.peerDependencies?.['@mavonengine/core']
+export function engineRangeOf(packageJson: PackageJson | undefined): string | undefined {
+  const manifest = packageJson?.mavonengine
+  const engine = (isRecord(manifest)
+    ? manifest.engine
+    : undefined) ?? packageJson?.peerDependencies?.['@mavonengine/core']
   return typeof engine === 'string' && engine.trim()
     ? engine.trim()
     : undefined

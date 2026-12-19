@@ -1,5 +1,3 @@
-import type { ChannelId } from '@geckos.io/client'
-
 export enum ServerCommand {
   SV_PONG = 'sv_pong',
   SV_STATE = 'sv_state',
@@ -58,6 +56,10 @@ export interface StatePacket<TEntity = unknown> extends CommandPacket<ServerComm
   ack: number | null
 }
 
-export interface IncomingClientCommandPacket<T extends Command> extends CommandPacket<T> {
-  playerId: ChannelId
+/**
+ * A command as the server's `onCommand()` gets it: the engine's and the game's own (`T` is its name), and the id of the
+ * player whose connection sent it, which the server sets
+ */
+export interface IncomingClientCommandPacket<T extends Command | string = Command | string> extends CommandPacket<T> {
+  playerId: string
 }

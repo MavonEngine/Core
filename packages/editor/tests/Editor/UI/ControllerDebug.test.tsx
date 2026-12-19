@@ -40,9 +40,9 @@ beforeEach(() => {
     getGamepads: () => pads,
   })
   manager = new GamepadManager()
-  ;(window as any).Game = {
+  window.Game = {
     input: { gamepads: manager },
-  }
+  } as never
 })
 
 afterEach(() => {

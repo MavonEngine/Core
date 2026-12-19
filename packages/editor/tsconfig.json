@@ -6,20 +6,30 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "paths": {
-      "@mavonengine/core": ["../core/src/index"],
-      "@mavonengine/core/*": ["../core/src/*"]
+      "@mavonengine/core": [
+        "../core/src/index"
+      ],
+      "@mavonengine/core/*": [
+        "../core/src/*"
+      ]
     },
     "allowUmdGlobalAccess": true,
     "strict": true,
     "strictNullChecks": true,
     "noImplicitAny": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
     "emitDeclarationOnly": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true
   },
   "references": [
-    { "path": "../core" }
+    {
+      "path": "../core"
+    }
   ],
-  "include": ["src"]
+  "include": [
+    "src"
+  ]
 }

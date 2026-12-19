@@ -258,9 +258,9 @@ export function mail(server: object): MailApi | undefined {
 /** The job a queued mail waits on the queue as. Made per server, as it sends through that server's transport */
 function sendMailJob(state: MailState) {
   return class SendMail extends Job<MailMessage> {
-    static jobName = 'mail:send'
-    tries = state.options.tries
-    backoffMs = state.options.backoffMs
+    static override jobName = 'mail:send'
+    override tries = state.options.tries
+    override backoffMs = state.options.backoffMs
 
     async handle() {
       await deliver(state, this.data)

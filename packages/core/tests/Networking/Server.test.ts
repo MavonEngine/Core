@@ -1,4 +1,5 @@
 import type { ServerChannel } from '@geckos.io/server'
+import type { StatePacket } from '../../src/Networking/Server/Commands'
 import type ServerWorld from '../../src/Networking/Server/World'
 import type { ServerPluginContext } from '../../src/Plugins/types'
 import { rmSync } from 'node:fs'
@@ -15,12 +16,19 @@ import { clearSceneObjects, registerSceneObject } from '../../src/Scene/SceneObj
 import GameObject from '../../src/World/GameObject'
 import { installPlugin, tempProject, writeConfig, writeFile } from '../Plugins/fixtures'
 
-const mockGeckosOnConnection = vi.fn()
+/** The server's connection handler, which the tests call with fake channels */
+const mockGeckosOnConnection = vi.fn<(onConnection: (channel: unknown) => void) => void>()
+/** A fake channel's emit */
+type Emit = (event: string, data?: unknown, options?: unknown) => void
+/** What the server sent with SV_STATE, as the tests read it */
+const sentState = (data: unknown) => data as StatePacket<{ id: string, position: { x: number } }>
+/** Handlers a fake channel was given, by event */
+type Handlers = Record<string, (data?: unknown) => void>
 
 const mockGeckosServer = {
   onConnection: mockGeckosOnConnection,
   connectionsManager: {
-    connections: new Map() as Map<string, any>,
+    connections: new Map<string, unknown>(),
   },
   emit: vi.fn(),
 }
@@ -39,9 +47,9 @@ class TestClient extends Player {
 
   heal(_amount: number): void { }
 
-  update(_delta: number): void { }
+  override update(_delta: number): void { }
 
-  updateFromNetwork(_data: object): void {
+  override updateFromNetwork(_data: object): void {
     throw new Error('Method not implemented.')
   }
 }
@@ -51,7 +59,7 @@ class TestServer extends Server<TestClient> {
     throw new Error('Method not implemented.')
   }
 
-  protected onCommand(_command: any, _delta: number): void {
+  protected onCommand(_command: unknown, _delta: number): void {
     // throw new Error('Method not implemented.')
   }
 
@@ -105,7 +113,7 @@ describe('server', () => {
   })
   it('logs why a player disconnected', () => {
     const server = new TestServer(logger)
-    const info = vi.spyOn(server.logger, 'info')
+    const info = vi.spyOn(server['logger'], 'info')
 
     let disconnectCallback: (reason?: string) => void = () => { }
     mockGeckosOnConnection.mock.calls[0][0]({
@@ -126,7 +134,7 @@ describe('server', () => {
     expect(mockGeckosOnConnection).toBeCalled()
 
     const emit = vi.fn()
-    const eventCallbacks: Record<string, (...args: any[]) => void> = {}
+    const eventCallbacks: Handlers = {}
 
     mockGeckosOnConnection.mock.calls[0][0]({
       id: 'test-id',
@@ -145,8 +153,8 @@ describe('server', () => {
 
   it('should call bufferIncomingCommand', () => {
     const server = new TestServer(logger)
-    const onCallback: Record<string, (...args: any[]) => void> = {}
-    expect((server as any).commandBuffer).toHaveLength(0)
+    const onCallback: Handlers = {}
+    expect(server['commandBuffer']).toHaveLength(0)
 
     mockGeckosOnConnection.mock.calls[0][0]({
       id: 'test-id',
@@ -160,11 +168,28 @@ describe('server', () => {
       command: 'test_command',
     }
     onCallback.command(testCommand)
-    expect((server as any).commandBuffer).toHaveLength(1)
-    expect((server as any).commandBuffer).toContainEqual({
+    expect(server['commandBuffer']).toHaveLength(1)
+    expect(server['commandBuffer']).toContainEqual({
       playerId: 'test-id',
       ...testCommand,
     })
+  })
+
+  it('takes whose a command is from its connection, not from what the client says', () => {
+    const server = new TestServer(logger)
+    const onCallback: Handlers = {}
+    mockGeckosOnConnection.mock.calls[0][0]({
+      id: 'cheater',
+      on: (event: string, cb: () => void) => {
+        onCallback[event] = cb
+      },
+      onDisconnect: vi.fn(),
+    })
+
+    onCallback.command({ type: 'cl_move', playerId: 'victim' })
+    expect(server['commandBuffer']).toEqual([
+      { type: 'cl_move', playerId: 'cheater' },
+    ])
   })
 
   it('should call onCommand', () => {
@@ -174,15 +199,20 @@ describe('server', () => {
     server.game.world.entities.items.set('p1', player)
 
     const onCommand = vi.fn()
-    const testCommand = { command: 'test-command', playerId: 'p1', sequenceId: 0 }
-    const randomDelta = Math.random();
+    const testCommand = {
+      type: ClientCommand.CL_PING,
+      command: 'test-command',
+      playerId: 'p1',
+      sequenceId: 0,
+    }
+    const randomDelta = Math.random()
 
-    (server as any).onCommand = onCommand;
-    (server as any).calculateDelta = () => {
+    server['onCommand'] = onCommand
+    server['calculateDelta'] = () => {
       return randomDelta
     }
-    (server as any).commandBuffer = [testCommand];
-    (server as any).runThroughBuffer()
+    server['commandBuffer'] = [testCommand]
+    server['runThroughBuffer']()
 
     expect(onCommand).toBeCalledWith(testCommand, randomDelta)
   })
@@ -194,17 +224,17 @@ describe('server', () => {
     server.game.world.entities.items.set('p1', player)
 
     const processed: number[] = []
-    ;(server as any).onCommand = (cmd: { sequenceId: number }) => {
+    server['onCommand'] = (cmd: { sequenceId: number }) => {
       processed.push(cmd.sequenceId)
     }
-    ;(server as any).commandBuffer = [
-      { sequenceId: 3, playerId: 'p1' },
-      { sequenceId: 1, playerId: 'p1' },
-      { sequenceId: 4, playerId: 'p1' },
-      { sequenceId: 2, playerId: 'p1' },
+    server['commandBuffer'] = [
+      { type: ClientCommand.CL_PING, sequenceId: 3, playerId: 'p1' },
+      { type: ClientCommand.CL_PING, sequenceId: 1, playerId: 'p1' },
+      { type: ClientCommand.CL_PING, sequenceId: 4, playerId: 'p1' },
+      { type: ClientCommand.CL_PING, sequenceId: 2, playerId: 'p1' },
     ]
 
-    ;(server as any).runThroughBuffer()
+    server['runThroughBuffer']()
 
     expect(processed).toEqual([1, 2, 3, 4])
     expect(player.lastProcessedSequenceId).toBe(4)
@@ -214,12 +244,12 @@ describe('server', () => {
     const server = new TestServer(logger)
 
     const onCommand = vi.fn()
-    ;(server as any).onCommand = onCommand
-    ;(server as any).commandBuffer = [
-      { sequenceId: 1, playerId: 'gone' },
+    server['onCommand'] = onCommand
+    server['commandBuffer'] = [
+      { type: ClientCommand.CL_PING, sequenceId: 1, playerId: 'gone' },
     ]
 
-    expect(() => (server as any).runThroughBuffer()).not.toThrow()
+    expect(() => server['runThroughBuffer']()).not.toThrow()
     expect(onCommand).not.toHaveBeenCalled()
   })
 
@@ -230,10 +260,10 @@ describe('server', () => {
     player.updateLastProcessedSequenceId(10)
     server.game.world.entities.items.set('p1', player)
 
-    ;(server as any).commandBuffer = [
-      { sequenceId: 4, playerId: 'p1' },
+    server['commandBuffer'] = [
+      { type: ClientCommand.CL_PING, sequenceId: 4, playerId: 'p1' },
     ]
-    ;(server as any).runThroughBuffer()
+    server['runThroughBuffer']()
 
     expect(player.lastProcessedSequenceId).toBe(10)
   })
@@ -243,18 +273,18 @@ describe('server', () => {
     server.game.world.entities.items.set('p1', new TestClient('p1'))
 
     const deltas: number[] = []
-    ;(server as any).onCommand = (_cmd: unknown, delta: number) => deltas.push(delta)
+    server['onCommand'] = (_cmd: unknown, delta: number) => deltas.push(delta)
 
     server.lastTime = performance.now() - 1000
-    ;(server as any).commandBuffer = [
-      { sequenceId: 1, playerId: 'p1' },
-      { sequenceId: 2, playerId: 'p1' },
+    server['commandBuffer'] = [
+      { type: ClientCommand.CL_PING, sequenceId: 1, playerId: 'p1' },
+      { type: ClientCommand.CL_PING, sequenceId: 2, playerId: 'p1' },
     ]
 
-    expect((server as any).runThroughBuffer()).toBe(2)
+    expect(server['runThroughBuffer']()).toBe(2)
     expect(deltas[0]).toBeGreaterThanOrEqual(1000)
     expect(deltas[1]).toBe(deltas[0])
-    expect((server as any).calculateDelta()).toBeLessThan(1000)
+    expect(server['calculateDelta']()).toBeLessThan(1000)
   })
 
   it('records tick duration and processed commands when a tick completes', () => {
@@ -262,8 +292,8 @@ describe('server', () => {
     server.game.world.entities.items.set('p1', new TestClient('p1'))
     server.getStateSyncDistance = () => 100
 
-    ;(server as any).commandBuffer = [
-      { sequenceId: 1, playerId: 'p1' },
+    server['commandBuffer'] = [
+      { type: ClientCommand.CL_PING, sequenceId: 1, playerId: 'p1' },
     ]
     server.game.tick()
 
@@ -282,15 +312,15 @@ describe('server', () => {
     const server = new TestServer(logger, undefined, { socketPort: 9001, httpPort: 9002 })
 
     const listen = vi.fn()
-    ;(server.gameSocket as any).listen = listen
+    server.gameSocket.listen = listen
     const httpStart = vi.spyOn(server.http, 'start').mockImplementation(() => {})
 
-    server.start()
-    server.stop()
+    void server.start()
+    void server.stop()
 
     expect(listen).toHaveBeenCalledWith(9001)
     expect(httpStart).toHaveBeenCalled()
-    expect((server.http as any).port).toBe(9002)
+    expect(server.http['port']).toBe(9002)
   })
 
   it('moves the game socket onto the HTTP server when it serves the client', () => {
@@ -300,15 +330,15 @@ describe('server', () => {
     const nodeServer = {}
 
     const listen = vi.fn()
-    ;(server.gameSocket as any).listen = listen
+    server.gameSocket.listen = listen
     const addServer = vi.fn()
-    ;(server.gameSocket as any).addServer = addServer
+    server.gameSocket.addServer = addServer
     vi.spyOn(server.http, 'start').mockImplementation(() => {})
     vi.spyOn(server.http, 'serveClient').mockReturnValue(true)
-    vi.spyOn(server.http, 'server', 'get').mockReturnValue(nodeServer as any)
+    vi.spyOn(server.http, 'server', 'get').mockReturnValue(nodeServer as never)
 
-    server.start()
-    server.stop()
+    void server.start()
+    void server.stop()
 
     expect(addServer).toHaveBeenCalledWith(nodeServer)
     expect(listen).not.toHaveBeenCalled()
@@ -321,14 +351,14 @@ describe('server', () => {
     })
 
     const listen = vi.fn()
-    ;(server.gameSocket as any).listen = listen
-    ;(server.gameSocket as any).addServer = vi.fn()
+    server.gameSocket.listen = listen
+    server.gameSocket.addServer = vi.fn()
     vi.spyOn(server.http, 'start').mockImplementation(() => {})
     vi.spyOn(server.http, 'serveClient').mockReturnValue(true)
-    vi.spyOn(server.http, 'server', 'get').mockReturnValue({} as any)
+    vi.spyOn(server.http, 'server', 'get').mockReturnValue({} as never)
 
-    server.start()
-    server.stop()
+    void server.start()
+    void server.stop()
 
     expect(listen).toHaveBeenCalledWith(9001)
   })
@@ -339,14 +369,14 @@ describe('server', () => {
     })
 
     const listen = vi.fn()
-    ;(server.gameSocket as any).listen = listen
+    server.gameSocket.listen = listen
     const addServer = vi.fn()
-    ;(server.gameSocket as any).addServer = addServer
+    server.gameSocket.addServer = addServer
     vi.spyOn(server.http, 'start').mockImplementation(() => {})
     vi.spyOn(server.http, 'serveClient').mockReturnValue(false)
 
-    server.start()
-    server.stop()
+    void server.start()
+    void server.stop()
 
     expect(listen).toHaveBeenCalledWith(8081)
     expect(addServer).not.toHaveBeenCalled()
@@ -356,13 +386,13 @@ describe('server', () => {
     const server = new TestServer(logger)
 
     const listen = vi.fn()
-    ;(server.gameSocket as any).listen = listen
+    server.gameSocket.listen = listen
     const addServer = vi.fn()
-    ;(server.gameSocket as any).addServer = addServer
+    server.gameSocket.addServer = addServer
     vi.spyOn(server.http, 'start').mockImplementation(() => {})
 
-    server.start()
-    server.stop()
+    void server.start()
+    void server.stop()
 
     expect(addServer).not.toHaveBeenCalled()
     expect(listen).toHaveBeenCalledWith(8081)
@@ -370,7 +400,7 @@ describe('server', () => {
 
   describe('plugins', () => {
     function startable(server: TestServer) {
-      ;(server.gameSocket as any).listen = vi.fn()
+      ;server.gameSocket.listen = vi.fn()
       vi.spyOn(server.http, 'start').mockImplementation(() => {})
       return server
     }
@@ -393,7 +423,7 @@ describe('server', () => {
       })
 
       await server.start()
-      server.stop()
+      void server.stop()
 
       expect(order).toEqual([
         'setup:routes:true',
@@ -427,7 +457,7 @@ describe('server', () => {
       server.onHttp(app => void app.get('/api/scores', handler))
 
       await server.start()
-      server.stop()
+      void server.stop()
 
       const routes = server.http.routes.list().map(({ method, path, source, plugin }) => ({ method, path, source, plugin }))
       expect(routes.filter(route => route.source !== 'engine')).toEqual([
@@ -460,7 +490,7 @@ describe('server', () => {
     })
 
     it('gives plugins the server\'s admin guard, with the token from the options or the environment', async () => {
-      const contexts: any[] = []
+      const contexts: ServerPluginContext[] = []
       const fromOptions = startable(new TestServer(logger, undefined, {
         adminToken: 'from-options',
         plugins: [
@@ -470,7 +500,7 @@ describe('server', () => {
         ],
       }))
       await fromOptions.start()
-      fromOptions.stop()
+      void fromOptions.stop()
 
       vi.stubEnv('MAVONENGINE_ADMIN_TOKEN', 'from-env')
       const fromEnv = startable(new TestServer(logger, undefined, {
@@ -481,7 +511,7 @@ describe('server', () => {
         ],
       }))
       await fromEnv.start()
-      fromEnv.stop()
+      void fromEnv.stop()
       vi.unstubAllEnvs()
 
       expect(contexts[0].requireAdmin).toBe(fromOptions.http.requireAdmin)
@@ -489,15 +519,15 @@ describe('server', () => {
       expect(contexts[0].adminToken.matches('from-options')).toBe(true)
       expect(contexts[1].adminToken).toBe(fromEnv.http.adminToken)
 
-      const allowed = (guard: any, token: string) => {
+      const allowed = (guard: ServerPluginContext['requireAdmin'], token: string) => {
         const next = vi.fn()
         guard({
           headers: { authorization: `Bearer ${token}` },
           socket: { remoteAddress: '203.0.113.9' },
-        }, {
+        } as never, {
           status: vi.fn().mockReturnThis(),
           json: vi.fn(),
-        }, next)
+        } as never, next)
         return next.mock.calls.length === 1
       }
       expect(allowed(contexts[0].requireAdmin, 'from-options')).toBe(true)
@@ -518,7 +548,7 @@ describe('server', () => {
       }))
 
       await server.start()
-      server.stop()
+      void server.stop()
 
       expect(setup.mock.calls[0][0]).toMatchObject({
         package: 'forest',
@@ -535,7 +565,7 @@ describe('server', () => {
           { tick, onConnection, onDisconnect },
         ],
       }))
-      server.start()
+      void server.start()
 
       let disconnect = () => {}
       const channel = {
@@ -546,7 +576,7 @@ describe('server', () => {
       mockGeckosOnConnection.mock.calls[0][0](channel)
       server.game.update(0.1)
       disconnect()
-      server.stop()
+      void server.stop()
 
       expect(onConnection).toHaveBeenCalledWith(channel, expect.any(TestClient), expect.objectContaining({ server }))
       expect(tick).toHaveBeenCalledWith(0.1, expect.anything())
@@ -580,7 +610,7 @@ describe('server', () => {
 
       await server.start()
       const infos = server.pluginInfos()
-      server.stop()
+      void server.stop()
       rmSync(root, { recursive: true, force: true })
 
       expect(infos).toEqual([
@@ -626,7 +656,7 @@ describe('server', () => {
 
       await server.start()
       const infos = server.pluginInfos()
-      server.stop()
+      void server.stop()
 
       expect(infos.map(info => [info.package, info.runningOnServer])).toEqual([
         ['inline', true],
@@ -649,10 +679,10 @@ describe('server', () => {
       }))
 
       await server.start()
-      server.stop()
+      void server.stop()
       rmSync(root, { recursive: true, force: true })
 
-      expect((globalThis as any).probeRoot).toBe(root)
+      expect(Reflect.get(globalThis, 'probeRoot')).toBe(root)
     })
 
     it('lets a plugin fire its own event in the logic graphs, which only its event nodes get', async () => {
@@ -717,7 +747,7 @@ describe('server', () => {
         ['pets', undefined],
       ])
       _resetLogicGraphs()
-      server.stop()
+      void server.stop()
     })
 
     it('destroys plugins when it stops', () => {
@@ -728,8 +758,8 @@ describe('server', () => {
         ],
       }))
 
-      server.start()
-      server.stop()
+      void server.start()
+      void server.stop()
 
       expect(destroy).toHaveBeenCalledTimes(1)
       expect(server.plugins).toBeUndefined()
@@ -767,13 +797,13 @@ describe('server', () => {
       const server = new TestServer(logger, undefined, {
         metrics: { logIntervalMs: 1000 },
       })
-      ;(server.gameSocket as any).listen = vi.fn()
+      server.gameSocket.listen = vi.fn()
       vi.spyOn(server.http, 'start').mockImplementation(() => {})
 
       const cpuLog = vi.spyOn(server.metrics.cpu, 'log').mockImplementation(() => {})
       const info = vi.spyOn(logger, 'info')
 
-      server.start()
+      void server.start()
       return { server, cpuLog, info }
     }
 
@@ -786,7 +816,7 @@ describe('server', () => {
       const { server, cpuLog } = startServer()
 
       vi.advanceTimersByTime(1000)
-      server.stop()
+      void server.stop()
 
       expect(cpuLog).toHaveBeenCalledTimes(1)
     })
@@ -803,7 +833,7 @@ describe('server', () => {
 
       active.mockReturnValue(false)
       vi.advanceTimersByTime(1000)
-      server.stop()
+      void server.stop()
 
       expect(cpuLog).toHaveBeenCalledTimes(1)
       expect(info).toHaveBeenCalledWith(expect.stringContaining('dashboard disconnected'))
@@ -812,7 +842,7 @@ describe('server', () => {
 
   describe('bandwidth', () => {
     function connect(id: string, counters: { sent: number, received: number }) {
-      const handlers: Record<string, (...args: any[]) => void> = {}
+      const handlers: Handlers = {}
       let disconnect = () => {}
       const peerConnection = {
         bytesSent: () => counters.sent,
@@ -820,7 +850,7 @@ describe('server', () => {
       }
       const channel = {
         id,
-        emit: vi.fn(),
+        emit: vi.fn<Emit>(),
         on: (event: string, cb: () => void) => (handlers[event] = cb),
         onDisconnect: (cb: () => void) => (disconnect = cb),
         webrtcConnection: { peerConnection },
@@ -838,11 +868,11 @@ describe('server', () => {
       const server = new TestServer(logger, undefined, {
         metrics: { sampleIntervalMs: 1000 },
       })
-      ;(server.gameSocket as any).listen = vi.fn()
+      server.gameSocket.listen = vi.fn()
       vi.spyOn(server.http, 'start').mockImplementation(() => {})
-      vi.spyOn(server.metrics.cpu, 'sample').mockImplementation(() => undefined as any)
+      vi.spyOn(server.metrics.cpu, 'sample').mockImplementation(() => undefined as never)
       vi.spyOn(server, 'getStateSyncDistance').mockReturnValue(100)
-      server.start()
+      void server.start()
       return server
     }
 
@@ -866,7 +896,7 @@ describe('server', () => {
       one.sent += 300
       two.received += 20
       vi.advanceTimersByTime(1000)
-      server.stop()
+      void server.stop()
 
       expect(server.bandwidthTracker.history.at(-1)).toMatchObject({ sent: 300, received: 20 })
     })
@@ -883,7 +913,7 @@ describe('server', () => {
       disconnect()
       mockGeckosServer.connectionsManager.connections.delete('p1')
       vi.advanceTimersByTime(1000)
-      server.stop()
+      void server.stop()
 
       expect(server.bandwidthTracker.history.at(-1)).toMatchObject({ sent: 40, received: 4 })
     })
@@ -904,7 +934,7 @@ describe('server', () => {
       })
 
       vi.advanceTimersByTime(1000)
-      server.stop()
+      void server.stop()
 
       expect(server.bandwidthTracker.history.at(-1)).toMatchObject({ sent: 0, received: 0 })
     })
@@ -914,7 +944,7 @@ describe('server', () => {
       vi.spyOn(server, 'getStateSyncDistance').mockReturnValue(100)
       const player = new TestClient('p1')
       const toJSON = vi.fn(() => player.serialize())
-      ;(player as any).toJSON = toJSON
+      Object.assign(player, { toJSON })
       server.game.world.entities.items.set('p1', player)
       mockGeckosServer.connectionsManager.connections = new Map([
         [
@@ -929,21 +959,21 @@ describe('server', () => {
       ])
 
       server.net.enabled = false
-      ;(server as any).stateSync()
+      server['stateSync']()
       expect(toJSON).not.toHaveBeenCalled()
 
       // The dev tools show the packet, so they need it serialized
       server.net.enabled = true
-      ;(server as any).stateSync()
+      server['stateSync']()
       expect(toJSON).toHaveBeenCalled()
     })
   })
 
   describe('editor clients', () => {
     function connect(id: string) {
-      const handlers: Record<string, (...args: any[]) => void> = {}
+      const handlers: Handlers = {}
       let disconnect = () => {}
-      const emit = vi.fn()
+      const emit = vi.fn<Emit>()
       const channel = {
         id,
         emit,
@@ -1008,10 +1038,10 @@ describe('server', () => {
       far.position.set(1000, 0, 0)
       server.game.world.entities.items.set('far', far)
 
-      ;(server as any).stateSync()
+      server['stateSync']()
 
       const [, state] = editor.channel.emit.mock.calls.find(([event]) => event === ServerCommand.SV_STATE)!
-      expect(state.entities.map((e: GameObject) => e.id)).toEqual(['far'])
+      expect(sentState(state).entities.map(e => e.id)).toEqual(['far'])
     })
 
     it('tells the editor when a player leaves, and forgets the editor when it disconnects', () => {
@@ -1037,13 +1067,13 @@ describe('server', () => {
       const syncs = () => editor.channel.emit.mock.calls.filter(([event]) => event === ServerCommand.SV_SYNC)
       const push = () => {
         // On a tick it checks on
-        ;(server as any).tickCount = 0
-        ;(server as any).pushSync()
+        ;server.tickCount = 0
+        server['pushSync']()
       }
 
       editor.handlers[ClientCommand.CL_SYNC_WATCH]({ watch: true })
       expect(syncs()).toHaveLength(1)
-      expect(syncs()[0]![1].entities.map((e: { id: string }) => e.id)).toContain('rock')
+      expect(sentState(syncs()[0]![1]).entities.map(e => e.id)).toContain('rock')
       expect(syncs()[0]![2]).toEqual({ reliable: true })
 
       // Nothing changed, the tick only: nothing to send
@@ -1054,7 +1084,7 @@ describe('server', () => {
       rock.position.set(3, 0, 0)
       push()
       expect(syncs()).toHaveLength(2)
-      expect(syncs()[1]![1].entities.find((e: { id: string }) => e.id === 'rock').position.x).toBe(3)
+      expect(sentState(syncs()[1]![1]).entities.find(e => e.id === 'rock')!.position.x).toBe(3)
 
       editor.handlers[ClientCommand.CL_SYNC_WATCH]({ watch: false })
       rock.position.set(4, 0, 0)
@@ -1068,13 +1098,13 @@ describe('server', () => {
       const editor = connect('editor')
       editor.handlers[ClientCommand.CL_SYNC_WATCH]({ watch: true })
       editor.disconnect()
-      expect((server as any).syncWatchers.size).toBe(0)
+      expect(server['syncWatchers'].size).toBe(0)
 
       vi.stubEnv('NODE_ENV', 'production')
       const cheater = connect('cheater')
       cheater.handlers[ClientCommand.CL_SYNC_WATCH]({ watch: true })
       expect(cheater.channel.emit).not.toHaveBeenCalledWith(ServerCommand.SV_SYNC, expect.anything(), expect.anything())
-      expect((server as any).syncWatchers.size).toBe(0)
+      expect(server['syncWatchers'].size).toBe(0)
       vi.unstubAllEnvs()
     })
   })
@@ -1082,9 +1112,9 @@ describe('server', () => {
   describe('network debugging', () => {
     /** A channel with the parts of a geckos channel the recorder hooks into */
     function connect(id: string) {
-      const handlers: Record<string, (...args: any[]) => void> = {}
+      const handlers: Handlers = {}
       let drop = (_drop: { reason: string, event: string }) => {}
-      const sent = vi.fn()
+      const sent = vi.fn<Emit>()
       const channel = {
         id,
         _emit: sent,
@@ -1127,7 +1157,7 @@ describe('server', () => {
       server.game.update(0.1)
       server.game.update(0.1)
 
-      const states = sent.mock.calls.filter(([event]) => event === ServerCommand.SV_STATE).map(([, state]) => state)
+      const states = sent.mock.calls.filter(([event]) => event === ServerCommand.SV_STATE).map(([, state]) => sentState(state))
       expect(states.map(state => state.tick)).toEqual([1, 2])
       expect(states[1]).toMatchObject({ type: ServerCommand.SV_STATE, ack: 41, sequenceId: 0 })
       expect(Math.abs(states[1].serverTime - Date.now())).toBeLessThan(1000)
@@ -1297,12 +1327,12 @@ describe('server', () => {
       function states(sent: ReturnType<typeof connect>['sent']) {
         return sent.mock.calls
           .filter(([event]) => event === ServerCommand.SV_STATE)
-          .map(([, state]) => state)
+          .map(([, state]) => sentState(state))
       }
 
       /** The ids of the entities in each SV_STATE a client was sent, one list per tick */
       function sentIds(sent: ReturnType<typeof connect>['sent']): string[][] {
-        return states(sent).map(state => state.entities.map((entity: GameObject) => entity.id))
+        return states(sent).map(state => state.entities.map(entity => entity.id))
       }
 
       /** A server that resends unchanged entities every `refreshSeconds`: by default too seldom to happen in a test */
@@ -1402,7 +1432,7 @@ describe('server', () => {
         server.game.update(0.1)
 
         const [, second] = states(sent)
-        expect(second.entities.map((entity: GameObject) => entity.id)).toEqual(['p1'])
+        expect(second.entities.map(entity => entity.id)).toEqual(['p1'])
         expect(second.tracked).toEqual(['p1', 'near'])
       })
 
@@ -1415,7 +1445,7 @@ describe('server', () => {
         for (let i = 0; i < 13; i++)
           server.game.update(0.1)
 
-        const ticks = states(sent).filter(state => state.entities.some((entity: GameObject) => entity.id === 'rock')).map(state => state.tick)
+        const ticks = states(sent).filter(state => state.entities.some(entity => entity.id === 'rock')).map(state => state.tick)
         expect(ticks[0]).toBe(1)
         const refreshes = ticks.slice(1)
         expect(refreshes.length).toBeGreaterThanOrEqual(2)
@@ -1463,7 +1493,7 @@ describe('server', () => {
         server.game.update(0.1)
 
         expect(states(editor.sent).map(state => [
-          state.entities.map((entity: GameObject) => entity.id),
+          state.entities.map(entity => entity.id),
           state.tracked,
         ]))
           .toEqual([
@@ -1623,7 +1653,7 @@ describe('server', () => {
       }))
 
       await vi.waitFor(() => expect(loaded).toHaveBeenCalled(), { timeout: 3000 })
-      server.stop()
+      void server.stop()
       expect([
         ...server.game.world.entities.items.keys(),
       ]).toEqual(['crate2'])
@@ -1675,7 +1705,7 @@ describe('server', () => {
         server.game.update(0.1)
         expect(brain().position.x).toBe(5)
       }, { timeout: 3000 })
-      server.stop()
+      void server.stop()
     })
 
     it('keeps the current scene when the changed file is invalid', async () => {
@@ -1686,7 +1716,7 @@ describe('server', () => {
       writeFile(join(root, 'scenes', 'main.json'), '{ not json')
 
       await vi.waitFor(() => expect(errors).toHaveBeenCalled(), { timeout: 3000 })
-      server.stop()
+      void server.stop()
       expect(server.game.world.entities.items.has('crate')).toBe(true)
     })
 
@@ -1694,7 +1724,7 @@ describe('server', () => {
       const server = new TestServer(logger, undefined, { root })
       server.getStateSyncDistance = () => 100
       server.openScene('main', { watch: false })
-      const emit = vi.fn()
+      const emit = vi.fn<Emit>()
       mockGeckosServer.connectionsManager.connections = new Map([
         [
           'p1',
@@ -1705,11 +1735,11 @@ describe('server', () => {
       ])
       server.game.world.entities.items.set('p1', new TestClient('p1'))
 
-      ;(server as any).stateSync()
+      server['stateSync']()
       mockGeckosServer.connectionsManager.connections = new Map()
 
       const [, state] = emit.mock.calls[0]
-      expect(state.entities.map((e: GameObject) => e.id)).toEqual(['p1'])
+      expect(sentState(state).entities.map(e => e.id)).toEqual(['p1'])
     })
 
     it('needs a root for scene names', () => {
@@ -1720,7 +1750,7 @@ describe('server', () => {
 
   describe('stateSync', () => {
     function makeConnection(id: string) {
-      const emit = vi.fn()
+      const emit = vi.fn<Emit>()
       return {
         id,
         emit,
@@ -1749,7 +1779,7 @@ describe('server', () => {
       const _p1 = addPlayer(server, 'p1', 0)
       const _p2 = addPlayer(server, 'p2', 5)
 
-      ;(server as any).stateSync()
+      server['stateSync']()
 
       expect(conn1.channel.emit).toHaveBeenCalledWith(
         ServerCommand.SV_STATE,
@@ -1774,10 +1804,10 @@ describe('server', () => {
       const nearby = addPlayer(server, 'nearby', 5)
       const farAway = addPlayer(server, 'faraway', 50)
 
-      ;(server as any).stateSync()
+      server['stateSync']()
 
-      const emittedState = conn.channel.emit.mock.calls[0][1]
-      const ids = emittedState.entities.map((e: any) => e.id)
+      const emittedState = sentState(conn.channel.emit.mock.calls[0][1])
+      const ids = emittedState.entities.map(e => e.id)
       expect(ids).toContain(p1.id)
       expect(ids).toContain(nearby.id)
       expect(ids).not.toContain(farAway.id)
@@ -1797,7 +1827,7 @@ describe('server', () => {
 
       const markSyncd = vi.spyOn(p1, 'markSyncd')
 
-      ;(server as any).stateSync()
+      server['stateSync']()
 
       expect(markSyncd).toHaveBeenCalled()
     })
@@ -1817,7 +1847,7 @@ describe('server', () => {
 
       const markSyncd = vi.spyOn(p1, 'markSyncd')
 
-      ;(server as any).stateSync()
+      server['stateSync']()
 
       expect(markSyncd).not.toHaveBeenCalled()
     })
@@ -1835,7 +1865,7 @@ describe('server', () => {
       const farAway = addPlayer(server, 'faraway', 50)
       p1.trackedEntities.add(farAway.id)
 
-      ;(server as any).stateSync()
+      server['stateSync']()
 
       expect(p1.trackedEntities.has(farAway.id)).toBe(false)
     })
@@ -1851,7 +1881,7 @@ describe('server', () => {
 
       // no entity added for 'ghost'
 
-      ;(server as any).stateSync()
+      server['stateSync']()
 
       expect(conn.channel.emit).not.toHaveBeenCalled()
     })

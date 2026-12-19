@@ -99,8 +99,8 @@ beforeEach(() => {
       error: vi.fn(),
       warn: vi.fn(),
     },
-  } as any)
-  tool = new BrushTool(editor as any)
+  } as never)
+  tool = new BrushTool(editor as never)
 })
 
 afterEach(() => {

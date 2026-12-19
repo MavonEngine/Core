@@ -45,7 +45,7 @@ beforeEach(() => {
 
 afterEach(() => {
   // Stops the last setup from firing events into the next test
-  plugin.setup({ options: {} } as any)
+  plugin.setup({ options: {} } as never)
   vi.unstubAllGlobals()
 })
 

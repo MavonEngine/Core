@@ -1,11 +1,11 @@
 import type RAPIER from '@dimforge/rapier3d-compat'
 import type { Data, GeckosServer, ServerChannel } from '@geckos.io/server'
 import type { Express } from 'express'
-import type { Kysely } from 'kysely'
 import type { FSWatcher } from 'node:fs'
 import type { IncomingMessage } from 'node:http'
 import type winston from 'winston'
 import type { Notifiable, NotificationLike, Notifier } from '../../Notifications/Notifiable'
+import type { PluginDatabase } from '../../Plugins/Database/migrate'
 import type { LoadedPlugin, ServerPlugin, ServerPluginContext, ServerPluginInfo } from '../../Plugins/types'
 import type { QueueOptions } from '../../Queue/Queue'
 import type GameScene from '../../Scene/GameScene'
@@ -48,6 +48,7 @@ import { readSceneFile, sceneFilePath, sceneNameOf } from '../../Scene/loadScene
 import { registerPrimitiveServerObjects } from '../../Scene/primitiveSceneObjects'
 import { registerSceneObject, sceneObjectKey } from '../../Scene/SceneObjectRegistry'
 import { registerTerrainServerObjects } from '../../Terrain/terrainSceneObjects'
+import { describeError } from '../../Utils/describeError'
 import NetRecorder from '../Debug/NetRecorder'
 import { rememberJson, tapMessages } from '../Debug/tap'
 import Player from '../Entities/Player'
@@ -202,10 +203,6 @@ export const UNCAUGHT_EXIT_TIMEOUT_MS = 1000
 /** Errors `start()` already wrote to the logger, so one that nothing catches is not written twice */
 const loggedErrors = new WeakSet<object>()
 
-function errorText(err: unknown): string {
-  return String((err as Error | undefined)?.stack ?? err)
-}
-
 /** How many entity ids a sync_enter / sync_leave event lists before it only counts them */
 const MAX_SYNC_EVENT_IDS = 20
 /** Most times a second the state sync is checked for changes and sent to the editors watching it */
@@ -232,7 +229,7 @@ const GRAPH_FILE_EXT = '.graph.json'
 export default abstract class Server<TClient extends GameObject> implements ServerMetricsSource, WorldInspectorSource, NetDebugSource, DatabaseSource {
   game: BaseGame
 
-  private commandBuffer: IncomingClientCommandPacket<ClientCommand>[] = []
+  private commandBuffer: IncomingClientCommandPacket[] = []
 
   gameSocket: GeckosServer
   protected logger: winston.Logger
@@ -298,7 +295,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
   /** The running plugins, once `start()` has loaded them */
   plugins?: PluginHost<ServerPlugin, ServerPluginContext>
 
-  private database?: { db: Kysely<any>, provider: string }
+  private database?: { db: PluginDatabase, provider: string }
 
   /**
    * Jobs to run in the background: `server.queue.dispatch(new MyJob(data))`. Jobs can be dispatched before `start()`;
@@ -316,7 +313,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
   private notifications?: { provider?: string, notifier: Notifier, warned?: boolean }
 
   protected abstract onConnection(channel: ServerChannel): TClient
-  protected abstract onCommand(command: any, delta: number): void
+  protected abstract onCommand(command: IncomingClientCommandPacket, delta: number): void
 
   constructor(logger: winston.Logger, phyicsWorld?: RAPIER.World, options?: ServerOptions) {
     instance = this as unknown as Server<GameObject>
@@ -573,8 +570,9 @@ export default abstract class Server<TClient extends GameObject> implements Serv
 
   private bufferIncomingCommand(channel: ServerChannel, command: Data) {
     this.commandBuffer.push({
+      ...(command as CommandPacket<string>),
+      // Last: the connection says whose it is, not the command, so a client can't act as another player
       playerId: channel.id!,
-      ...(command) as CommandPacket<ClientCommand>,
     })
   }
 
@@ -992,7 +990,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
    * Undefined without one, and until `start()` picked it. The game's own tables should not start with a plugin's prefix
    * (`chat_`, …): name them e.g. `game_scores`.
    */
-  get db(): Kysely<any> | undefined {
+  get db(): PluginDatabase | undefined {
     return this.database?.db
   }
 
@@ -1026,8 +1024,8 @@ export default abstract class Server<TClient extends GameObject> implements Serv
       starting = Promise.reject(err)
     }
 
-    return starting.catch((err) => {
-      this.logger.error(`The server could not start: ${errorText(err)}`)
+    return starting.catch((err: unknown) => {
+      this.logger.error(`The server could not start: ${describeError(err)}`)
       if (typeof err === 'object' && err !== null)
         loggedErrors.add(err)
       throw err
@@ -1110,7 +1108,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
           this.game.translations.add(locale, tree, 'defaults', pluginMessageKey(loaded.package, ''))
       },
       t: (key, params, locale) => this.game.translations.t(pluginMessageKey(loaded.package, key), params, locale),
-      plugin: (pkg: string) => host.api(pkg) as any,
+      plugin: <T>(pkg: string) => host.api(pkg) as T | undefined,
       registerSceneObject: (definition) => {
         registerSceneObject({ ...definition, plugin: loaded.package })
         return sceneObjectKey({ ...definition, plugin: loaded.package })
@@ -1246,7 +1244,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
       result = await provider.plugin.authorize!(authorization, request, ctx)
     }
     catch (err) {
-      this.logger.error(`Auth plugin ${PluginHost.label(provider)} failed in authorize(), turning the client away: ${(err as Error)?.stack ?? err}`)
+      this.logger.error(`Auth plugin ${PluginHost.label(provider)} failed in authorize(), turning the client away: ${describeError(err)}`)
       return 500
     }
 
@@ -1397,7 +1395,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
    * Run the plugins' migrations one plugin after the other. A plugin whose migration fails is turned off, so its
    * `setup()` doesn't run against tables that aren't what it expects.
    */
-  private async migrate(host: PluginHost<ServerPlugin, ServerPluginContext>, plugins: LoadedPlugin<ServerPlugin>[], db: Kysely<any>) {
+  private async migrate(host: PluginHost<ServerPlugin, ServerPluginContext>, plugins: LoadedPlugin<ServerPlugin>[], db: PluginDatabase) {
     for (const plugin of plugins) {
       try {
         const applied = await runPluginMigrations(db, plugin.package, plugin.plugin.migrations!)
@@ -1528,7 +1526,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
         const logged = typeof err === 'object' && err !== null && loggedErrors.has(err)
         void Promise.all(loggers.map(logger => new Promise<void>((resolve) => {
           if (!logged)
-            logger.error(`${what}, the server exits: ${errorText(err)}`)
+            logger.error(`${what}, the server exits: ${describeError(err)}`)
           // The transports write asynchronously: exiting right away could lose the line
           logger.once('finish', () => resolve())
           logger.end()

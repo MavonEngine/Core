@@ -4,7 +4,7 @@ import EntityState from '../../src/World/Entity/State'
 import StateManager from '../../src/World/StateManager'
 
 class DummyActor extends Actor {
-  update() {}
+  override update() {}
 }
 
 class DummyState extends EntityState {

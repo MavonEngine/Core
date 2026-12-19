@@ -1,4 +1,5 @@
 import type { UpgradeIO, UpgradeOptions } from '../src/commands/upgrade'
+import type { ProjectJson } from './json'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -22,7 +23,7 @@ function write(path: string, content: unknown) {
 }
 
 const read = (path: string) => readFileSync(join(root, path), 'utf8')
-const readJson = (path: string) => JSON.parse(read(path))
+const readJson = (path: string) => JSON.parse(read(path)) as ProjectJson
 
 function installed(name: string, version: string, extra: Record<string, unknown> = {}) {
   write(`node_modules/${name}/package.json`, { name, version, ...extra })
@@ -442,7 +443,7 @@ describe('mavonengine upgrade', () => {
     })
     expect(await runUpgradeCommand(options({ yes: false, onlyMigrations: true }), declined.io)).toBe(1)
     expect(declined.io.confirm).toHaveBeenCalledWith(expect.stringContaining('Write these 2 changes?'))
-    expect(readJson('package.json').scripts.dev).toBe('npm run dev --prefix server')
+    expect(readJson('package.json').scripts!.dev).toBe('npm run dev --prefix server')
 
     const noTerminal = io({ interactive: false })
     expect(await runUpgradeCommand(options({ yes: false }), noTerminal.io)).toBe(1)

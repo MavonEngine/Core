@@ -23,13 +23,13 @@ async function serve(options: HttpServerOptions = {}) {
     info: vi.fn(),
     warn: vi.fn(),
     error: vi.fn(),
-  } as any
+  }
   const metrics = {
     health: () => health,
     snapshot: () => ({}),
-  } as any
+  } as never
 
-  http = new HttpServer(logger, metrics, { port: 0, ...options })
+  http = new HttpServer(logger as never, metrics, { port: 0, ...options })
   http.start()
   const listener = http.server as NodeServer
   await new Promise(resolve => listener.once('listening', resolve))

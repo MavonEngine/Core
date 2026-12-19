@@ -73,6 +73,18 @@ export interface TraceSpan {
   detail?: Record<string, unknown>
 }
 
+/** A script of a long animation frame (PerformanceScriptTiming, not in TypeScript's DOM types yet) */
+interface ScriptTiming {
+  startTime: number
+  duration: number
+  invoker?: string
+  invokerType?: string
+  sourceFunctionName?: string
+  sourceURL?: string
+  sourceCharPosition?: number
+  forcedStyleAndLayoutDuration?: number
+}
+
 /** The JS Self-Profiling API's trace, timestamps made relative to the trace start */
 export interface TraceProfile {
   sampleIntervalMs: number
@@ -201,14 +213,14 @@ export async function recordTrace(game: Game, options: TraceOptions): Promise<Tr
 
   const restore: (() => void)[] = []
   /** Replace `target[key]` until the trace ends */
-  const patch = <T extends object>(target: T, key: string, make: (original: (...args: any[]) => any) => (...args: any[]) => any) => {
-    const record = target as Record<string, any>
+  const patch = <T extends object>(target: T, key: string, make: (original: (...args: unknown[]) => unknown) => (...args: never[]) => unknown) => {
+    const record = target as Record<string, unknown>
     const original = record[key]
     if (typeof original !== 'function')
       return
     // eslint-disable-next-line e18e/prefer-object-has-own -- core targets a lib without Object.hasOwn
     const own = Object.prototype.hasOwnProperty.call(target, key)
-    record[key] = make(original.bind(target))
+    record[key] = make((original as (...args: unknown[]) => unknown).bind(target))
     restore.push(() => {
       if (own)
         record[key] = original
@@ -478,7 +490,7 @@ export async function recordTrace(game: Game, options: TraceOptions): Promise<Tr
     }
 
     const loaf = observe('long-animation-frame', (entry) => {
-      const frame = entry as PerformanceEntry & { blockingDuration?: number, renderStart?: number, styleAndLayoutStart?: number, scripts?: any[] }
+      const frame = entry as PerformanceEntry & { blockingDuration?: number, renderStart?: number, styleAndLayoutStart?: number, scripts?: ScriptTiming[] }
       span({
         name: 'Long animation frame',
         category: 'long-animation-frame',
@@ -501,7 +513,7 @@ export async function recordTrace(game: Game, options: TraceOptions): Promise<Tr
             invoker: script.invoker,
             invokerType: script.invokerType,
             source: script.sourceURL
-              ? `${script.sourceURL}${script.sourceCharPosition >= 0
+              ? `${script.sourceURL}${(script.sourceCharPosition ?? -1) >= 0
                 ? `:${script.sourceCharPosition}`
                 : ''}`
               : undefined,

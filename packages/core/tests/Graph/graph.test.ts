@@ -1,4 +1,4 @@
-import type { GraphData } from '../../src/Graph/types'
+import type { GraphData, GraphValue } from '../../src/Graph/types'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -244,7 +244,7 @@ describe('built-in nodes', () => {
   beforeAll(() => registerBuiltinNodes())
   afterAll(() => clearNodes())
 
-  const run = (type: string, inputs: Record<string, any>, values: Record<string, any> = {}) =>
+  const run = (type: string, inputs: Record<string, GraphValue>, values: Record<string, GraphValue> = {}) =>
     getNode(type)!.eval!(inputs, {
       values,
       parameters: { speed: 4 },

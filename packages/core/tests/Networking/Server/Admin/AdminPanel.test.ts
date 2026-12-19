@@ -27,7 +27,7 @@ async function serve({ token, production = false, options, setup }: { token?: st
       configured: !!token,
       matches: candidate => !!token && candidate === token,
     },
-    logger: logger as any,
+    logger: logger as never,
     appName: () => 'My game',
     production: () => production,
   }, options)

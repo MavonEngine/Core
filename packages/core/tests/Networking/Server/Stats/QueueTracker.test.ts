@@ -9,8 +9,8 @@ import Job from '../../../../src/Queue/Job'
 import Queue from '../../../../src/Queue/Queue'
 
 class Work extends Job<{ fail?: boolean }> {
-  static jobName = 'work'
-  tries = 2
+  static override jobName = 'work'
+  override tries = 2
   handle(_ctx: JobContext) {
     if (this.data.fail)
       throw new Error('broke')

@@ -60,7 +60,7 @@ async function serve(options: Record<string, unknown> = {}, { env = {}, server =
   const app = express()
   const logger = {
     info: vi.fn(),
-    warn: vi.fn(),
+    warn: vi.fn<(message: string) => void>(),
     error: vi.fn(),
   }
   // What core hands every plugin: checks the server's admin token without telling it
@@ -71,8 +71,8 @@ async function serve(options: Record<string, unknown> = {}, { env = {}, server =
         matches: (candidate: string) => !!adminToken && candidate === adminToken,
       }
   const mounted = mountMonitoring(app, {
-    server: server as any,
-    logger: logger as any,
+    server: server as never,
+    logger: logger as never,
     options,
     projectRoot: dir,
     adminToken: admin,
@@ -130,7 +130,7 @@ describe('resolveOptions', () => {
 
   it('keeps the poll interval sensible', () => {
     expect(resolveOptions({ pollIntervalMs: 10 }, dir, {}).pollIntervalMs).toBe(250)
-    expect(resolveOptions({ pollIntervalMs: 'x' as any }, dir, {}).pollIntervalMs).toBe(1000)
+    expect(resolveOptions({ pollIntervalMs: 'x' as never }, dir, {}).pollIntervalMs).toBe(1000)
   })
 })
 
@@ -341,7 +341,7 @@ async function serveInAdmin(options: Record<string, unknown> = {}, { env = {}, a
   const app = express()
   const logger = {
     info: vi.fn(),
-    warn: vi.fn(),
+    warn: vi.fn<(message: string) => void>(),
     error: vi.fn(),
   }
   const token = {
@@ -355,8 +355,8 @@ async function serveInAdmin(options: Record<string, unknown> = {}, { env = {}, a
   panel.mount(app)
   const server = fakeServer()
   const mounted = mountMonitoring(app, {
-    server: server as any,
-    logger: logger as any,
+    server: server as never,
+    logger: logger as never,
     options,
     projectRoot: dir,
     adminToken: token,
@@ -461,7 +461,7 @@ describe('plugin', () => {
       logger: undefined,
       options: { path: '/stats' },
       projectRoot: dir,
-    } as any)
+    } as never)
 
     expect(get.mock.calls.map(c => c[0])).toContain('/stats/api/metrics')
   })
@@ -475,7 +475,7 @@ describe('plugin', () => {
       logger: undefined,
       options: {},
       projectRoot: dir,
-    } as any)
+    } as never)
 
     expect(get.mock.calls.map(c => c[0])).toContain('/ops/api/metrics')
   })

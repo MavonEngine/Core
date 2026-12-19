@@ -381,7 +381,7 @@ function patchRenderer(renderer: WebGPURenderer) {
     const session = xr.getSession()
     const planes = `${camera.far}|${camera.near}`
     if (session && planes !== requested) {
-      session.updateRenderState({ depthNear: camera.far, depthFar: camera.near })
+      void session.updateRenderState({ depthNear: camera.far, depthFar: camera.near })
       requested = planes
     }
   }

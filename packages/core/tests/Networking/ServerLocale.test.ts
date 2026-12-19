@@ -1,5 +1,6 @@
 import type { ServerChannel } from '@geckos.io/server'
 import type { IncomingMessage } from 'node:http'
+import type { Mock } from 'vitest'
 import type { ServerPluginContext } from '../../src/Plugins/types'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -23,8 +24,12 @@ vi.mock('@geckos.io/server', () => ({
 }))
 
 class TestClient extends Player {
-  update(_delta: number): void { }
-  updateFromNetwork(_data: object): void { }
+  health = 100
+  maxHealth = 100
+  takeDamage(_amount: number): void { }
+  heal(_amount: number): void { }
+  override update(_delta: number): void { }
+  override updateFromNetwork(_data: object): void { }
 }
 
 class TestServer extends Server<TestClient> {
@@ -32,7 +37,7 @@ class TestServer extends Server<TestClient> {
     return 0
   }
 
-  protected onCommand(_command: any, _delta: number): void { }
+  protected onCommand(_command: unknown, _delta: number): void { }
 
   protected onConnection(channel: ServerChannel): TestClient {
     return new TestClient(channel.id)
@@ -91,7 +96,7 @@ describe('server translations', () => {
       ...options,
     })
     vi.spyOn(server.http, 'start').mockImplementation(() => {})
-    const socket = vi.mocked(geckos).mock.results.at(-1)!.value as { onConnection: ReturnType<typeof vi.fn> }
+    const socket = vi.mocked(geckos).mock.results.at(-1)!.value as { onConnection: Mock<(handler: (channel: unknown) => void) => void> }
     const authorize = vi.mocked(geckos).mock.calls.at(-1)![0]!.authorization as Authorize
     await server.start()
 

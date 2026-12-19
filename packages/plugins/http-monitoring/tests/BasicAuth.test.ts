@@ -46,7 +46,7 @@ async function call(auth: BasicAuth, { authorization, address = '203.0.113.5' }:
   auth.middleware({
     headers: { authorization },
     socket: { remoteAddress: address },
-  } as any, res as any, next)
+  } as never, res as never, next)
   await vi.waitFor(() => expect(next.mock.calls.length > 0 || res.body !== '').toBe(true))
   return { passed: next.mock.calls.length > 0, status: res.statusCode, headers: res.headers }
 }
@@ -87,7 +87,7 @@ describe('basicAuth', () => {
   it('lets in the configured user only', async () => {
     const logger = {
       info: vi.fn(),
-      warn: vi.fn(),
+      warn: vi.fn<(message: string) => void>(),
     }
     const auth = new BasicAuth({
       realm: 'r',
@@ -147,7 +147,7 @@ describe('basicAuth', () => {
       now: () => now,
     })
     const verifyPassword = vi.fn(async (password: string) => password === 'pw')
-    ;(auth as any).users.set('ops', verifyPassword)
+    auth['users'].set('ops', verifyPassword)
 
     expect(await auth.verify('ops', 'pw')).toBe(true)
     now = 999
@@ -220,7 +220,7 @@ describe('basicAuth', () => {
     let now = 0
     const logger = {
       info: vi.fn(),
-      warn: vi.fn(),
+      warn: vi.fn<(message: string) => void>(),
     }
     const path = htpasswdFile(BOB)
     const auth = new BasicAuth({
@@ -262,7 +262,7 @@ describe('basicAuth', () => {
     it('counts wrong tokens as failed logins', async () => {
       const logger = {
         info: vi.fn(),
-        warn: vi.fn(),
+        warn: vi.fn<(message: string) => void>(),
       }
       const auth = new BasicAuth({
         realm: 'r',

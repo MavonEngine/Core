@@ -608,7 +608,7 @@ export default class Terrain extends WithEditorHelper(GameObject) {
     this.syncCollider()
   }
 
-  destroy(): void {
+  override destroy(): void {
     this.unsubscribeGraphs?.()
     this.unsubscribeSurface?.()
     this.materialVersion++

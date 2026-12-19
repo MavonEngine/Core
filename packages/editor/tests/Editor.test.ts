@@ -11,11 +11,11 @@ import { getEditorPanels } from '../src/Editor/panels'
 
 // Provide minimal DOM globals for the node test environment
 beforeAll(() => {
-  ;(globalThis as any).window = {
+  globalThis.window = {
     innerWidth: 800,
     innerHeight: 600,
     addEventListener: vi.fn(),
-  }
+  } as never
   const mockBody = {
     removeAttribute: vi.fn(),
   }
@@ -28,14 +28,14 @@ beforeAll(() => {
     appendChild: vi.fn(),
     addEventListener: vi.fn(),
   }
-    ;(globalThis as any).document = {
+  globalThis.document = {
     getElementsByTagName: () => [mockBody],
     createElement: vi.fn().mockReturnValue(mockElement),
     body: {
       contains: vi.fn().mockReturnValue(false),
       appendChild: vi.fn(),
     },
-  }
+  } as never
 })
 
 vi.mock('../src/Editor/EditorCameraControls', () => ({
@@ -110,9 +110,9 @@ function createMockGame() {
         items: new Map(),
       },
     },
-    activeScene: undefined as any,
+    activeScene: undefined as never,
     openScene: vi.fn().mockRejectedValue(new Error('no scene file')),
-    loadScene: vi.fn(),
+    loadScene: vi.fn<(data: { objects: unknown[] }, source: string) => void>(),
     scene: {
       traverse: vi.fn(),
       clear: vi.fn(),
@@ -169,12 +169,12 @@ function createMockGame() {
       }),
     },
     input: {
-      on: vi.fn(),
+      on: vi.fn<(event: string, callback: (event: Event) => void) => void>(),
       getPointerWorldPosition: vi.fn(),
     },
     resources: {
       items: {} as Record<string, object>,
-      on: vi.fn(),
+      on: vi.fn<(event: string, callback: () => void) => void>(),
       off: vi.fn(),
     },
     editor: undefined as Editor | undefined,
@@ -186,7 +186,7 @@ describe('editor', () => {
 
   beforeEach(() => {
     mockGame = createMockGame()
-    vi.mocked(Game.instance).mockReturnValue(mockGame as any)
+    vi.mocked(Game.instance).mockReturnValue(mockGame as never)
   })
 
   describe('registerListener', () => {
@@ -323,7 +323,7 @@ describe('editor', () => {
     it('unmounts the react root', () => {
       const editor = new Editor()
       const mockUnmount = vi.fn()
-      editor.reactRoot = { unmount: mockUnmount } as any
+      editor.reactRoot = { unmount: mockUnmount } as never
 
       editor.destroy()
 
@@ -334,7 +334,7 @@ describe('editor', () => {
       const editor = new Editor()
       editor.reactRoot = {
         unmount: vi.fn(),
-      } as any
+      } as never
 
       editor.destroy()
 
@@ -350,7 +350,7 @@ describe('editor', () => {
       const selectedCb = vi.fn()
       editor.on('objectSelected', selectedCb)
 
-      editor.handleCanvasClick({ button: 0 } as MouseEvent)
+      editor['handleCanvasClick']({ button: 0 } as MouseEvent)
 
       expect(editor.activeItem).toBe(mockObject)
       expect(selectedCb).toHaveBeenCalledWith(mockObject)
@@ -362,7 +362,7 @@ describe('editor', () => {
       const editor = new Editor()
       editor.activeItem = new Object3D()
 
-      editor.handleCanvasClick({ button: 0 } as MouseEvent)
+      editor['handleCanvasClick']({ button: 0 } as MouseEvent)
 
       expect(editor.activeItem).toBeNull()
     })
@@ -371,7 +371,7 @@ describe('editor', () => {
       mockGame.input.getPointerWorldPosition = vi.fn()
       const editor = new Editor()
 
-      editor.handleCanvasClick({ button: 2 } as MouseEvent)
+      editor['handleCanvasClick']({ button: 2 } as MouseEvent)
 
       expect(mockGame.input.getPointerWorldPosition).not.toHaveBeenCalled()
       expect(editor.activeItem).toBeUndefined()
@@ -382,7 +382,7 @@ describe('editor', () => {
     function getDeleteKeydownCallback() {
       // handleItemDelete registers the only keydown listener in the constructor
       const keydownCalls = vi.mocked(mockGame.input.on).mock.calls.filter(([event]) => event === 'keydown')
-      return keydownCalls.at(-1)[1]
+      return keydownCalls.at(-1)![1]
     }
 
     it('removes the active item from the scene on Delete', () => {
@@ -390,7 +390,7 @@ describe('editor', () => {
       const callback = getDeleteKeydownCallback()
 
       const mockObject = new Object3D()
-      mockObject.parent = mockGame.scene as any
+      mockObject.parent = mockGame.scene as never
       editor.activeItem = mockObject
 
       callback({ code: 'Delete' } as KeyboardEvent)
@@ -403,7 +403,7 @@ describe('editor', () => {
       const callback = getDeleteKeydownCallback()
 
       const mockObject = new Object3D()
-      mockObject.parent = mockGame.scene as any
+      mockObject.parent = mockGame.scene as never
       editor.activeItem = mockObject
       editor.outlinePass.selectedObjects = [mockObject]
 
@@ -419,7 +419,7 @@ describe('editor', () => {
 
       const child = new Object3D()
       const parent = new Object3D()
-      parent.parent = mockGame.scene as any
+      parent.parent = mockGame.scene as never
       child.parent = parent
       editor.activeItem = child
 
@@ -462,9 +462,9 @@ describe('editor', () => {
         dispose: vi.fn(),
       }
       const mesh = new Mesh()
-      mesh.geometry = mockGeometry as any
-      mesh.material = mockMaterial as any
-      mesh.parent = mockGame.scene as any
+      mesh.geometry = mockGeometry as never
+      mesh.material = mockMaterial as never
+      mesh.parent = mockGame.scene as never
       editor.activeItem = mesh
 
       callback({ code: 'Delete' } as KeyboardEvent)
@@ -496,7 +496,7 @@ describe('editor', () => {
 
     it('keeps the running game and rebuilds the active scene for its helpers', () => {
       const scene = mockScene()
-      mockGame.activeScene = scene
+      mockGame.activeScene = scene as never
 
       const _editor = new Editor()
 
@@ -518,19 +518,19 @@ describe('editor', () => {
 
     it('posts the serialized scene to the dev server on save', async () => {
       const scene = mockScene()
-      mockGame.activeScene = scene
+      mockGame.activeScene = scene as never
       const editor = new Editor()
       const saved = vi.fn()
       editor.on('sceneSaved', saved)
-      const fetchFn = vi.fn().mockResolvedValue({
+      const fetchFn = vi.fn<(url: string, init: RequestInit) => Promise<unknown>>().mockResolvedValue({
         ok: true,
         json: async () => ({ file: '/project/scenes/main.json' }),
       })
 
-      await expect(editor.saveScene(fetchFn as any)).resolves.toBe(true)
+      await expect(editor.saveScene(fetchFn as never)).resolves.toBe(true)
 
       expect(fetchFn).toHaveBeenCalledWith('/__mavonengine/scene-save', expect.objectContaining({ method: 'POST' }))
-      expect(JSON.parse(fetchFn.mock.calls[0][1].body)).toEqual({
+      expect(JSON.parse(String(fetchFn.mock.calls[0][1].body)) as unknown).toEqual({
         name: 'main',
         scene: scene.serialize(),
       })
@@ -539,7 +539,7 @@ describe('editor', () => {
     })
 
     it('reports a failed save', async () => {
-      mockGame.activeScene = mockScene()
+      mockGame.activeScene = mockScene() as never
       const editor = new Editor()
       const failed = vi.fn()
       editor.on('sceneSaveFailed', failed)
@@ -550,7 +550,7 @@ describe('editor', () => {
         json: async () => ({ error: 'nope' }),
       })
 
-      await expect(editor.saveScene(fetchFn as any)).resolves.toBe(false)
+      await expect(editor.saveScene(fetchFn as never)).resolves.toBe(false)
       expect(failed).toHaveBeenCalledWith({ name: 'main', error: 'nope' })
     })
 
@@ -559,12 +559,12 @@ describe('editor', () => {
       scene.entryOfObject3D.mockReturnValue({
         data: { id: 'box_1' },
       })
-      mockGame.activeScene = scene
+      mockGame.activeScene = scene as never
       const editor = new Editor()
       const callback = vi.mocked(mockGame.input.on).mock.calls.filter(([event]) => event === 'keydown').at(-1)![1]
 
       const mesh = new Object3D()
-      mesh.parent = mockGame.scene as any
+      mesh.parent = mockGame.scene as never
       editor.activeItem = mesh
       callback({ code: 'Delete' } as KeyboardEvent)
 

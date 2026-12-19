@@ -5,6 +5,8 @@
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
     "strict": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
     "outDir": "dist",
     "esModuleInterop": true,
     "skipLibCheck": true

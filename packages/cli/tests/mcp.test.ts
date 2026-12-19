@@ -10,6 +10,13 @@ import { writeMcpConfig } from '../src/mcp/config'
 import GameServerClient from '../src/mcp/GameServerClient'
 import { mergeTimeline } from '../src/mcp/networkTools'
 import { createMcpServer } from '../src/mcp/server'
+import { readJson } from './json'
+
+/** What an MCP tool answered */
+interface ToolResult { isError?: boolean, content: { type?: string, text?: string, data?: string, mimeType?: string }[] }
+
+/** A log or request listing, as the tools answer it */
+interface Entries { latestId: number, entries: { id: number, time?: string }[] }
 
 const metrics = {
   schemaVersion: 1,
@@ -77,15 +84,16 @@ async function connect(routes: Record<string, unknown | Route>, url = 'http://lo
     client.connect(b),
   ])
 
-  async function call(name: string, args: Record<string, unknown> = {}) {
+  /** A tool's result, its JSON as `T`: what the test expects the tool to answer */
+  async function call<T = Record<string, unknown>>(name: string, args: Record<string, unknown> = {}) {
     const result = await client.callTool({ name, arguments: args }) as { isError?: boolean, content: { text: string }[] }
     const text = result.content[0]!.text
     return {
       isError: !!result.isError,
       text,
-      data: result.isError
+      data: (result.isError
         ? undefined
-        : JSON.parse(text),
+        : JSON.parse(text)) as T,
     }
   }
 
@@ -139,7 +147,7 @@ describe('mcp server', () => {
   it('summarizes the status without history', async () => {
     const { call } = await connect({ '/api/game/metrics': metrics })
 
-    const { data } = await call('server_status')
+    const { data } = await call<{ cpu: { history?: unknown }, tick: { history?: unknown } } & Record<string, unknown>>('server_status')
     expect(data).toMatchObject({
       server: 'http://localhost:8050/',
       tickRate: 30,
@@ -154,8 +162,8 @@ describe('mcp server', () => {
   it('includes metrics history only when asked', async () => {
     const { call } = await connect({ '/api/game/metrics': metrics })
 
-    expect((await call('server_metrics')).data.cpu.history).toBeUndefined()
-    expect((await call('server_metrics', { includeHistory: true })).data.cpu.history).toHaveLength(1)
+    expect((await call<{ cpu: { history?: unknown[] } }>('server_metrics')).data.cpu.history).toBeUndefined()
+    expect((await call<{ cpu: { history?: unknown[] } }>('server_metrics', { includeHistory: true })).data.cpu.history).toHaveLength(1)
     expect((await call('list_players')).data).toEqual(metrics.players)
   })
 
@@ -268,12 +276,12 @@ describe('mcp server', () => {
       '/api/game/logs': { entries, latestId: 4 },
     })
 
-    const warn = (await call('recent_logs', { level: 'warn' })).data
-    expect(warn.entries.map((e: any) => e.id)).toEqual([2, 3])
+    const warn = (await call<Entries>('recent_logs', { level: 'warn' })).data
+    expect(warn.entries.map(e => e.id)).toEqual([2, 3])
     expect(warn.latestId).toBe(4)
     expect(warn.entries[0].time).toBe('1970-01-01T00:00:00.000Z')
 
-    expect((await call('recent_logs', { contains: 'player', limit: 1 })).data.entries.map((e: any) => e.id)).toEqual([4])
+    expect((await call<Entries>('recent_logs', { contains: 'player', limit: 1 })).data.entries.map(e => e.id)).toEqual([4])
 
     await call('recent_logs', { afterId: 3 })
     expect(calls.at(-1)!.searchParams.get('after')).toBe('3')
@@ -289,8 +297,8 @@ describe('mcp server', () => {
       '/api/game/requests': { entries, latestId: 3 },
     })
 
-    expect((await call('recent_requests', { minStatus: 400 })).data.entries.map((e: any) => e.id)).toEqual([2, 3])
-    expect((await call('recent_requests', { pathContains: '/api/' })).data.entries.map((e: any) => e.id)).toEqual([1, 3])
+    expect((await call<Entries>('recent_requests', { minStatus: 400 })).data.entries.map(e => e.id)).toEqual([2, 3])
+    expect((await call<Entries>('recent_requests', { pathContains: '/api/' })).data.entries.map(e => e.id)).toEqual([1, 3])
   })
 
   it('turns auth and connection failures into tool errors', async () => {
@@ -410,8 +418,8 @@ describe('client tools', () => {
       [`${bridge}/auto/logs`]: { entries, latestId: 4 },
     })
 
-    expect((await call('client_logs', { level: 'info' })).data.entries.map((e: any) => e.id)).toEqual([1, 2, 4])
-    expect((await call('client_logs', { contains: 'typeerror' })).data.entries.map((e: any) => e.id)).toEqual([4])
+    expect((await call<Entries>('client_logs', { level: 'info' })).data.entries.map(e => e.id)).toEqual([1, 2, 4])
+    expect((await call<Entries>('client_logs', { contains: 'typeerror' })).data.entries.map(e => e.id)).toEqual([4])
   })
 
   it('returns a screenshot as an image', async () => {
@@ -427,7 +435,7 @@ describe('client tools', () => {
     const result = await client.callTool({
       name: 'client_screenshot',
       arguments: { maxWidth: 640 },
-    }) as any
+    }) as ToolResult
     expect(result.content[0]).toEqual({ type: 'image', data: 'QUJD', mimeType: 'image/jpeg' })
     expect(result.content[1].text).toBe('640x360 image/jpeg')
   })
@@ -455,7 +463,7 @@ describe('client tools', () => {
       },
     })
 
-    const { data } = await call('compare_entity', { id: 'p1' })
+    const { data } = await call<{ server: { serialized?: unknown } } & Record<string, unknown>>('compare_entity', { id: 'p1' })
     expect(data.clientId).toBe('localPlayer')
     expect(data.positionDelta).toEqual({ x: 0.5, y: 0, z: 0, length: 0.5 })
     expect(data.differentFields).toEqual([
@@ -698,11 +706,11 @@ describe('network tools', () => {
       },
     })
 
-    const { data } = await call('network_timeline')
+    const { data } = await call<{ entries: { side: string, type: string, direction?: string }[] }>('network_timeline')
 
     expect(calls.find(url => url.pathname === '/api/game/dev/net/packets')!.searchParams.get('peer')).toBe('p1')
     expect(data).toMatchObject({ playerId: 'p1', pingMs: 20, matched: 4 })
-    expect(data.entries.map((e: any) => [e.side, e.type, e.direction])).toEqual([
+    expect(data.entries.map(e => [e.side, e.type, e.direction])).toEqual([
       ['server', 'sv_state', 'out'],
       ['client', 'sv_state', 'in'],
       ['client', 'command', 'out'],
@@ -854,7 +862,7 @@ describe('plugin tools', () => {
 
   it('still lists the plugins of a server that doesn\'t list its endpoints, and says so when it lists neither', async () => {
     const withoutRoutes = await connect({ '/api/game/plugins': installed })
-    expect((await withoutRoutes.call('list_plugins')).data.plugins.map((plugin: any) => [plugin.package, plugin.endpoints])).toEqual([
+    expect((await withoutRoutes.call<{ plugins: { package: string, endpoints?: unknown }[] }>('list_plugins')).data.plugins.map(plugin => [plugin.package, plugin.endpoints])).toEqual([
       ['@mavonengine/chat', null],
       ['ghost', null],
     ])
@@ -868,7 +876,7 @@ describe('plugin tools', () => {
   it('lists the plugins that can be installed, with how, and which the project has', async () => {
     const { call, webCalls } = await connect({ '/api/game/plugins': installed, '/api/game/routes': routes }, undefined, web)
 
-    const { data } = await call('available_plugins')
+    const { data } = await call<{ projectPlugins: unknown, plugins: { package: string, inProject: boolean }[] }>('available_plugins')
 
     expect(webCalls.map(url => url.href)).toEqual([PLUGIN_LIST])
     expect(data).toEqual({
@@ -909,10 +917,10 @@ describe('plugin tools', () => {
   it('lists them without a running game server, not knowing what the project has', async () => {
     const { call } = await connect({}, undefined, web)
 
-    const { data } = await call('available_plugins')
+    const { data } = await call<{ projectPlugins: unknown, plugins: { package: string, inProject: boolean }[] }>('available_plugins')
 
     expect(data.projectPlugins).toContain('unknown')
-    expect(data.plugins.map((plugin: any) => [plugin.package, plugin.inProject])).toEqual([
+    expect(data.plugins.map(plugin => [plugin.package, plugin.inProject])).toEqual([
       ['@mavonengine/http-monitoring', null],
       ['@mavonengine/chat', null],
       ['bare', null],
@@ -997,12 +1005,12 @@ describe('database tools', () => {
   it('lists the tables of the database plugin, filtered by name', async () => {
     const { call } = await connect({ '/api/game/database': overview })
 
-    const all = (await call('database_overview')).data
+    const all = (await call<{ tables: { name: string }[] } & Record<string, unknown>>('database_overview')).data
     expect(all.provider).toBe('@mavonengine/sqlite')
     expect(all.tables.map((t: { name: string }) => t.name)).toEqual(['auth_accounts', 'chat_mutes'])
     expect(all.migrations).toHaveLength(1)
 
-    expect((await call('database_overview', { table: 'CHAT' })).data.tables.map((t: { name: string }) => t.name)).toEqual(['chat_mutes'])
+    expect((await call<{ tables: { name: string }[] }>('database_overview', { table: 'CHAT' })).data.tables.map(t => t.name)).toEqual(['chat_mutes'])
   })
 
   it('says how to get a database when the project has no database plugin', async () => {
@@ -1154,7 +1162,7 @@ describe('writeMcpConfig', () => {
     const file = setup()
 
     expect(writeMcpConfig(dir)).toBe(true)
-    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+    expect(readJson(file)).toEqual({
       mcpServers: {
         mavonengine: {
           command: 'npx',
@@ -1173,7 +1181,7 @@ describe('writeMcpConfig', () => {
     }))
 
     expect(writeMcpConfig(dir)).toBe(true)
-    expect(Object.keys(JSON.parse(readFileSync(file, 'utf8')).mcpServers)).toEqual(['other', 'mavonengine'])
+    expect(Object.keys(readJson(file).mcpServers!)).toEqual(['other', 'mavonengine'])
 
     writeFileSync(file, JSON.stringify({
       mcpServers: {
@@ -1181,7 +1189,7 @@ describe('writeMcpConfig', () => {
       },
     }))
     expect(writeMcpConfig(dir)).toBe(false)
-    expect(JSON.parse(readFileSync(file, 'utf8')).mcpServers.mavonengine.command).toBe('custom')
+    expect(readJson(file).mcpServers!.mavonengine!.command).toBe('custom')
   })
 
   it('leaves a file it cannot read alone', () => {

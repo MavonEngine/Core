@@ -1,4 +1,5 @@
 import type { ReleaseAsset } from '@mavonengine/core/Plugins/ProjectConfig'
+import type { PackageJson } from '@mavonengine/core/Utils/json'
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -84,7 +85,7 @@ export async function runBuildCommand(options: BuildOptions): Promise<number> {
   if (!root)
     throw new UsageError(`no MavonEngine project found in ${options.cwd} or its parents (looking for a package.json with @mavonengine/core and a dev script)`)
 
-  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as PackageJson
   if (typeof pkg.scripts?.build !== 'string')
     throw new UsageError(`${join(root, 'package.json')} has no build script`)
 

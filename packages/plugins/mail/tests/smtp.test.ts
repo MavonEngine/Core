@@ -86,7 +86,7 @@ class Reset extends Mailable {
     return 'Reset your password'
   }
 
-  text() {
+  override text() {
     return 'Use code 123456'
   }
 }

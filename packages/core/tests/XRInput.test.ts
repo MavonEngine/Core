@@ -48,7 +48,7 @@ function setup(options?: ConstructorParameters<typeof XRInput>[2]) {
     getControllerGrip: vi.fn((i: number) => grips[i]),
   }
   const rig = new Group()
-  const input = new XRInput(xr as any, rig, options)
+  const input = new XRInput(xr as never, rig, options)
   return { input, rays, grips, rig }
 }
 
@@ -82,7 +82,7 @@ describe('xr input', () => {
     ctx.rays[1].dispatchEvent({
       type: 'connected',
       data: inputSource('left'),
-    } as any)
+    } as never)
 
     expect(ctx.input.left.connected).toBe(true)
     expect(ctx.input.right.connected).toBe(false)
@@ -95,14 +95,14 @@ describe('xr input', () => {
     ctx.rays[0].dispatchEvent({
       type: 'connected',
       data: inputSource('none'),
-    } as any)
+    } as never)
     expect(ctx.input.left.connected).toBe(false)
     expect(ctx.input.right.connected).toBe(false)
   })
 
   it('tracks buttons and the thumbstick, with Y positive pushed forward', () => {
     const source = inputSource('right', [0, 0, 0, 0, 1], [0, 0, 0.5, -1])
-    ctx.rays[0].dispatchEvent({ type: 'connected', data: source } as any)
+    ctx.rays[0].dispatchEvent({ type: 'connected', data: source } as never)
     const down = vi.fn()
     ctx.input.on('buttondown', down)
 
@@ -117,7 +117,7 @@ describe('xr input', () => {
     expect(right.stick.x).toBeGreaterThan(0)
 
     // The trigger is analog and counts as pressed past the threshold
-    ;(source.gamepad!.buttons as any)[0] = button(0.6)
+    ;(source.gamepad!.buttons as GamepadButton[])[0] = button(0.6)
     ctx.input.poll()
     expect(right.justPressed(XRControllerButton.A)).toBe(false)
     expect(right.isPressed(XRControllerButton.Trigger)).toBe(true)
@@ -128,14 +128,14 @@ describe('xr input', () => {
     ctx.rays[0].dispatchEvent({
       type: 'connected',
       data: inputSource('right', [1]),
-    } as any)
+    } as never)
     ctx.input.poll()
     const up = vi.fn()
     const disconnected = vi.fn()
     ctx.input.on('buttonup', up)
     ctx.input.on('disconnected', disconnected)
 
-    ctx.rays[0].dispatchEvent({ type: 'disconnected', data: {} } as any)
+    ctx.rays[0].dispatchEvent({ type: 'disconnected', data: {} } as never)
     ctx.input.poll()
 
     expect(disconnected).toHaveBeenCalledWith(ctx.input.right)
@@ -147,14 +147,14 @@ describe('xr input', () => {
     ctx.rays[0].dispatchEvent({
       type: 'connected',
       data: inputSource('left'),
-    } as any)
+    } as never)
     const select = vi.fn()
     const squeeze = vi.fn()
     ctx.input.on('selectstart', select)
     ctx.input.on('squeezeend', squeeze)
 
-    ctx.rays[0].dispatchEvent({ type: 'selectstart' } as any)
-    ctx.rays[0].dispatchEvent({ type: 'squeezeend' } as any)
+    ctx.rays[0].dispatchEvent({ type: 'selectstart' } as never)
+    ctx.rays[0].dispatchEvent({ type: 'squeezeend' } as never)
 
     expect(select).toHaveBeenCalledWith({ controller: ctx.input.left })
     expect(squeeze).toHaveBeenCalledWith({ controller: ctx.input.left })
@@ -164,7 +164,7 @@ describe('xr input', () => {
     ctx.rays[0].dispatchEvent({
       type: 'connected',
       data: inputSource('right'),
-    } as any)
+    } as never)
     // The player stands 10m along X, pointing forward (-Z)
     ctx.rig.position.set(10, 0, 0)
     ctx.rays[0].position.set(0, 1, 0)
@@ -186,10 +186,10 @@ describe('xr input', () => {
 
   it('vibrates through the haptic actuator', async () => {
     const source = inputSource('right')
-    ctx.rays[0].dispatchEvent({ type: 'connected', data: source } as any)
+    ctx.rays[0].dispatchEvent({ type: 'connected', data: source } as never)
 
     await expect(ctx.input.right.vibrate(0.5, 50)).resolves.toBe(true)
-    expect((source.gamepad!.hapticActuators as any)[0].pulse).toHaveBeenCalledWith(0.5, 50)
+    expect((source.gamepad!.hapticActuators as unknown as { pulse: unknown }[])[0].pulse).toHaveBeenCalledWith(0.5, 50)
     await expect(ctx.input.left.vibrate()).resolves.toBe(false)
   })
 })

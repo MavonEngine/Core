@@ -1,4 +1,5 @@
 import type { Node } from 'three/webgpu'
+import type { Vec2 } from '../../Shaders/Nodes/types'
 import type Water from './Water'
 import * as tsl from 'three/tsl'
 import { Color, Matrix4, Vector3, Vector4 } from 'three/webgpu'
@@ -7,7 +8,6 @@ import { valueNoise2D } from '../../Shaders/Nodes/noise'
 import { skyState } from '../Sky/skyState'
 import { WAVE_COUNT } from './waterMaterial'
 
-// TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
 const {
   abs,
   convertToTexture,
@@ -35,8 +35,7 @@ const {
   vec2,
   vec3,
   vec4,
-} = tsl as any
-type N = any
+} = tsl
 
 /*
  * The camera and the water: what a camera sees going into water and coming out of it, as a post effect in the
@@ -92,7 +91,7 @@ const u = {
 }
 
 /** The surface's height at world (x, z): the waves and small ripples on them */
-function surfaceAt(xz: N) {
+function surfaceAt(xz: Vec2) {
   const h = u.level.toVar()
   u.waves.forEach((wave, i) => {
     h.addAssign(wave.z.mul(sin(wave.w.mul(dot(wave.xy, xz)).sub(u.phases[i]))))
@@ -106,7 +105,7 @@ function surfaceAt(xz: N) {
  * some columns, sliding down for a few seconds. Where this is over the drying threshold there's water; the further
  * over, the thicker
  */
-function wetness(p: N) {
+function wetness(p: Vec2) {
   const warp = vec2(valueNoise2D(p.mul(5).add(3.1)), valueNoise2D(p.mul(5).add(8.7))).sub(0.5).mul(0.09)
   const q = p.add(warp)
   const beads = valueNoise2D(q.mul(13)).mul(0.62).add(valueNoise2D(q.mul(29).add(5.3)).mul(0.38))
@@ -155,7 +154,7 @@ function lensEffect(input: Node<'vec4'>): Node<'vec4'> {
     const front = since.mul(DRAIN_SPEED).sub(0.12).add(fingers.mul(min(since.mul(1.5), 1))).toVar()
     const sheet = smoothstep(front, front.add(0.025), uv0.y).mul(step(since, 3)).toVar()
     // Its thickness rippling, bending what's seen through it
-    const thick = (p: N) => valueNoise2D(vec2(p.x.mul(6), p.y.mul(3.5).sub(since.mul(1.6))))
+    const thick = (p: Vec2) => valueNoise2D(vec2(p.x.mul(6), p.y.mul(3.5).sub(since.mul(1.6))))
     const e = 0.01
     const slope = vec2(thick(vec2(x.add(e), uv0.y)).sub(thick(vec2(x, uv0.y))), thick(vec2(x, uv0.y.add(e))).sub(thick(vec2(x, uv0.y)))).div(e)
     const sheetBend = slope.mul(0.006).mul(sheet)
@@ -212,7 +211,7 @@ function lensEffect(input: Node<'vec4'>): Node<'vec4'> {
     color.mulAssign(float(1).sub(dark.mul(0.65)))
     color.addAssign(vec3(rim.mul(0.6).mul(u.light)))
     return vec4(color, 1)
-  })() as N
+  })()
 }
 
 const waters = new Set<Water>()

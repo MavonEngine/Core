@@ -8,6 +8,9 @@ import { DEFAULT_DOCS_URL, DocsClient } from '../src/mcp/docs'
 import GameServerClient from '../src/mcp/GameServerClient'
 import { createMcpServer } from '../src/mcp/server'
 
+/** What an MCP tool answered */
+interface ToolResult { isError?: boolean, content: { type?: string, text?: string, data?: string, mimeType?: string }[] }
+
 const pages = [
   { path: '/networking/state-sync', title: 'State Sync' },
 ]
@@ -52,7 +55,7 @@ async function fakeDocsSite(): Promise<Client> {
 async function connect(docs?: DocsClient) {
   const server = createMcpServer(new GameServerClient({
     url: 'http://localhost:8050',
-    fetch: (async () => new Response('', { status: 404 })) as any,
+    fetch: (async () => new Response('', { status: 404 })) as never,
   }), docs)
   const client = new Client({ name: 'test', version: '0' })
   const [a, b] = InMemoryTransport.createLinkedPair()
@@ -67,19 +70,19 @@ describe('docs tools', () => {
   it('pass the docs site\'s answers through', async () => {
     const client = await connect(new DocsClient(DEFAULT_DOCS_URL, fakeDocsSite))
 
-    const list = await client.callTool({ name: 'docs_list_pages', arguments: {} }) as any
-    expect(JSON.parse(list.content[0].text)).toEqual(pages)
+    const list = await client.callTool({ name: 'docs_list_pages', arguments: {} }) as ToolResult
+    expect(JSON.parse(list.content[0]!.text!) as unknown).toEqual(pages)
 
     const page = await client.callTool({
       name: 'docs_get_page',
       arguments: { path: '/networking/state-sync' },
-    }) as any
+    }) as ToolResult
     expect(page.content[0].text).toContain('# State Sync')
 
     const missing = await client.callTool({
       name: 'docs_get_page',
       arguments: { path: '/nope' },
-    }) as any
+    }) as ToolResult
     expect(missing.isError).toBe(true)
     expect(missing.content[0].text).toBe('Page not found: /nope')
   })
@@ -102,11 +105,11 @@ describe('docs tools', () => {
       .mockImplementation(fakeDocsSite)
     const client = await connect(new DocsClient('https://docs.example.com/mcp', connectDocs))
 
-    const failed = await client.callTool({ name: 'docs_list_pages', arguments: {} }) as any
+    const failed = await client.callTool({ name: 'docs_list_pages', arguments: {} }) as ToolResult
     expect(failed.isError).toBe(true)
     expect(failed.content[0].text).toBe('Could not read the MavonEngine docs at https://docs.example.com/mcp: fetch failed')
 
-    const retried = await client.callTool({ name: 'docs_list_pages', arguments: {} }) as any
+    const retried = await client.callTool({ name: 'docs_list_pages', arguments: {} }) as ToolResult
     expect(retried.isError).toBeUndefined()
     expect(connectDocs).toHaveBeenCalledTimes(2)
   })

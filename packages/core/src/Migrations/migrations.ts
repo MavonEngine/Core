@@ -1,3 +1,5 @@
+import type { MavonEngineConfig } from '../Plugins/ProjectConfig.js'
+import type { PackageJson } from '../Utils/json.js'
 import type { ProjectFiles } from './ProjectFiles.js'
 
 /**
@@ -52,14 +54,14 @@ const devScript: Migration = {
   description: '`npm run dev` starts `mavonengine dev`, the old dev script becomes `dev:server`',
 
   applies({ files }) {
-    const scripts = files.readJson('package.json')?.scripts
+    const scripts = files.readJson<PackageJson>('package.json')?.scripts
     return typeof scripts?.dev === 'string' && scripts['dev:server'] === undefined && !RUNS_MAVONENGINE_DEV_RE.test(scripts.dev)
   },
 
   run({ files, versions }) {
-    const pkg = files.readJson('package.json')!
+    const pkg = files.readJson<PackageJson>('package.json')!
     // dev:server right after dev, the rest in their order
-    pkg.scripts = Object.fromEntries(Object.entries(pkg.scripts as Record<string, string>).flatMap(([name, script]) =>
+    pkg.scripts = Object.fromEntries(Object.entries(pkg.scripts ?? {}).flatMap(([name, script]) =>
       name === 'dev'
         ? [
             ['dev', 'mavonengine dev'],
@@ -108,7 +110,7 @@ const appNameTitle: Migration = {
     for (const { path, html } of found)
       files.write(path, html.replace(TITLE_RE, `$1${APP_NAME_PLACEHOLDER}$3`))
 
-    const config = files.readJson(CONFIG) ?? { plugins: {} }
+    const config = files.readJson<MavonEngineConfig>(CONFIG) ?? { plugins: {} }
     const title = found[0].title.replace(ENTITY_RE, (_, entity: string) => ENTITIES[entity]).trim()
     if (config.appName === undefined && title) {
       config.appName = title
@@ -133,19 +135,20 @@ const dropThreePerf: Migration = {
 
   applies({ files }) {
     return PACKAGE_JSONS.some((path) => {
-      const pkg = files.readJson(path)
+      const pkg = files.readJson<PackageJson>(path)
       return !!(pkg?.dependencies?.[THREE_PERF] || pkg?.devDependencies?.[THREE_PERF])
     })
   },
 
   run({ files }) {
     for (const path of PACKAGE_JSONS) {
-      const pkg = files.readJson(path)
+      const pkg = files.readJson<PackageJson>(path)
       if (!pkg?.dependencies?.[THREE_PERF] && !pkg?.devDependencies?.[THREE_PERF])
         continue
       for (const field of ['dependencies', 'devDependencies'] as const) {
-        if (pkg[field]?.[THREE_PERF])
-          delete pkg[field][THREE_PERF]
+        const deps = pkg[field]
+        if (deps?.[THREE_PERF])
+          delete deps[THREE_PERF]
       }
       files.writeJson(path, pkg)
     }

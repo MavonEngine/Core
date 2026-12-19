@@ -71,7 +71,7 @@ async function start({ database = true, options = {} as Record<string, unknown> 
   let requests = 0
   const connect = async (id: string, identity: Record<string, unknown> = {}) => {
     const handlers = new Map<string, (data: unknown) => void>()
-    const emit = vi.fn()
+    const emit = vi.fn<(event: string, body?: unknown) => void>()
     const sent = (event: string) => emit.mock.calls.filter(([name]) => name === event).map(([, body]) => body)
     const channel = {
       id: `ch-${Math.random()}`,

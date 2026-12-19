@@ -7,6 +7,7 @@ import type { OrderRecord, SubscriptionRecord } from './store'
 import type { LooseSubscription, Stripe } from './stripe'
 import { Buffer } from 'node:buffer'
 import process from 'node:process'
+import { describeError } from '@mavonengine/core/Utils/describeError'
 import { mountAdminPages } from './admin'
 import { registerStripeNodes } from './nodes'
 import { activeSubscription, boughtCount, DEFAULT_PATH, ERROR_MESSAGES, ORDERS_MESSAGE, PLAN_ID_RE, RESULT_PARAM, safeReturnTo, SESSION_PARAM, SUBSCRIPTIONS_MESSAGE } from './protocol'
@@ -551,7 +552,7 @@ function fire(state: StripeState, type: SubscriptionServerEvent['type'], record:
       listener(event)
     }
     catch (err) {
-      ctx.logger?.error(`Stripe: a listener failed on ${type}: ${(err as Error)?.stack ?? err}`)
+      ctx.logger?.error(`Stripe: a listener failed on ${type}: ${describeError(err)}`)
     }
   }
   // Cores before 0.0.32 have no events for plugins
@@ -561,7 +562,7 @@ function fire(state: StripeState, type: SubscriptionServerEvent['type'], record:
     ctx.triggerGraphEvent(type, { player: record.account, plan: record.plan ?? '', status: record.status })
   }
   catch (err) {
-    ctx.logger?.error(`Stripe: a logic graph failed on ${type}: ${(err as Error)?.stack ?? err}`)
+    ctx.logger?.error(`Stripe: a logic graph failed on ${type}: ${describeError(err)}`)
   }
 }
 
@@ -621,7 +622,7 @@ function fireOrder(state: StripeState, type: OrderEvent, record: OrderRecord) {
       listener(event)
     }
     catch (err) {
-      ctx.logger?.error(`Stripe: a listener failed on ${type}: ${(err as Error)?.stack ?? err}`)
+      ctx.logger?.error(`Stripe: a listener failed on ${type}: ${describeError(err)}`)
     }
   }
   // Cores before 0.0.32 have no events for plugins
@@ -631,7 +632,7 @@ function fireOrder(state: StripeState, type: OrderEvent, record: OrderRecord) {
     ctx.triggerGraphEvent(type, { player: record.account, product: record.product ?? '', quantity: record.quantity })
   }
   catch (err) {
-    ctx.logger?.error(`Stripe: a logic graph failed on ${type}: ${(err as Error)?.stack ?? err}`)
+    ctx.logger?.error(`Stripe: a logic graph failed on ${type}: ${describeError(err)}`)
   }
 }
 
@@ -847,7 +848,10 @@ async function handleEvent(state: StripeState, event: Stripe.Event): Promise<voi
           ? object.currency
           : '',
       })
+      break
     }
+    default:
+      // The plugin has no use for it: taken and left
   }
 }
 
@@ -1366,7 +1370,7 @@ function route(state: StripeState, handle: (req: Request, res: Response) => Prom
         refuse(502, 'stripe')
         return
       }
-      state.ctx.logger?.error(`Stripe: ${req.method} ${req.path} failed: ${(err as Error)?.stack ?? err}`)
+      state.ctx.logger?.error(`Stripe: ${req.method} ${req.path} failed: ${describeError(err)}`)
       refuse(500, 'failed')
     })
   }
@@ -1669,7 +1673,7 @@ export function mountStripeApi(app: Express, state: StripeState) {
       })
       res.json({ received: true })
     })().catch((err: unknown) => {
-      log()?.error(`Stripe: a webhook could not be handled, Stripe will send it again: ${(err as Error)?.stack ?? err}`)
+      log()?.error(`Stripe: a webhook could not be handled, Stripe will send it again: ${describeError(err)}`)
       if (!res.headersSent)
         res.status(500).json({ error: 'The webhook could not be handled' })
     })

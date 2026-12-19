@@ -9,7 +9,7 @@ import { registerParticle } from '../System/ParticlePreviewRegistry'
 const FALL_SPEED = 7
 
 export class RainEmitter extends Emitter {
-  static preview = {
+  static override preview = {
     cameraPosition: [0, 5, 10] as [number, number, number],
     cameraTarget: [0, 0, 0] as [number, number, number],
     create: () => new RainEmitter(),
@@ -55,15 +55,15 @@ export class RainEmitter extends Emitter {
     this.material.colorNode = vec4(1, 1, 1, this.uniforms.uFade.mul(0.8))
   }
 
-  get alive(): boolean {
+  override get alive(): boolean {
     return this.uniforms.uFade.value > 0
   }
 
-  clear(): void {
+  override clear(): void {
     this.uniforms.uFade.value = 0
   }
 
-  update(delta: number): void {
+  override update(delta: number): void {
     this.uniforms.uTime.value += delta
     this.windVelocity(this.uniforms.uWind.value)
     this.cameraOffset(this.uniforms.uCenter.value)

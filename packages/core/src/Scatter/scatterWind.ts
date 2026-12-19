@@ -1,11 +1,12 @@
 import type { Material, Matrix4 } from 'three'
+import type { Node } from 'three/webgpu'
 import * as tsl from 'three/tsl'
 import Game from '../Game'
 import { windFieldTexture } from '../Prefab/Sky/windFieldNode'
 
 // TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
-const { attribute, clamp, float, Fn, length, max, min, modelWorldMatrix, positionLocal, select, sin, uniform, vec2, vec3, vec4 } = tsl as any
-type N = any
+const { attribute, clamp, float, Fn, length, max, min, modelWorldMatrix, positionLocal, select, sin, uniform, vec2, vec3, vec4 } = tsl
+type N = Node
 
 /** Where a model sits in itself, so its vertices know how high up it they are */
 export interface SwayShape {

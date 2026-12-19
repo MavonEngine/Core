@@ -1,3 +1,4 @@
+import type { PackageJson } from '@mavonengine/core/Utils/json'
 import type { Bump, UpgradePlan } from '../upgrade/plan'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -183,7 +184,7 @@ export async function runUpgradeCommand(options: UpgradeOptions, io: UpgradeIO =
 
   const pm = detectPackageManager(root)
   const npm = new NpmRegistry({ url: options.registry, fetch: io.fetch })
-  const readPackageJson = () => JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+  const readPackageJson = () => JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as PackageJson
   io.write(`mavonengine upgrade in ${root} (${pm}${options.dryRun ? ', dry run' : ''})\n\n`)
 
   if (!options.dryRun && !options.allowDirty) {

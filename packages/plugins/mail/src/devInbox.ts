@@ -151,7 +151,7 @@ catch {}
 document.documentElement.classList.add('dark')
 `
 
-const HEAD_RE = /<head(\s[^>]*)?>/i
+const HEAD_RE = /<head(?:\s[^>]*)?>/i
 
 /** Headers of MailDev's answers that the proxy doesn't pass on: its own framing rules and CORS, and hop-by-hop ones */
 const DROPPED_RESPONSE_HEADERS = new Set([

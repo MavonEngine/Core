@@ -14,9 +14,10 @@ import { PRIMITIVE_REGISTRY } from '@mavonengine/core/Prefab/Primitives/index'
 import AssetRenderer from '@mavonengine/core/Renderer/AssetRenderer'
 import { lightType, MODEL_TYPE, prefabType, primitiveType } from '@mavonengine/core/Scene/builtinSceneObjects'
 import { useEffect, useRef, useState } from 'react'
-import { Mesh, Plane, Texture, Vector2, Vector3 } from 'three'
+import { Plane, Texture, Vector2, Vector3 } from 'three'
 import { registerBuiltinPrefabs } from '../../builtinPrefabs'
 import { recordPrefabUsage } from '../../recordPrefabUsage'
+import { isMesh } from '../../three'
 import Window from '../Window'
 import styles from './Assets.module.css'
 import AudioPlayer from './AudioPlayer'
@@ -192,7 +193,7 @@ export default () => {
           window.Game.editor?.trigger('assetDropped')
           window.Game.logger?.info(`Spawned ${prefab.label} prefab${prefab.plugin
             ? ` from ${prefab.plugin}`
-            : ''} at ${dropPos.toArray()}`)
+            : ''} at ${dropPos.toArray().join(',')}`)
           if (prefab.plugin)
             void recordPrefabUsage(prefab.plugin, prefab.name)
         }
@@ -210,7 +211,7 @@ export default () => {
         window.Game.editor?.trigger('assetDropped')
         window.Game.logger?.info(`Spawned ${prefab.label} prefab${prefab.plugin
           ? ` from ${prefab.plugin}`
-          : ''} at ${dropPos.toArray()}`)
+          : ''} at ${dropPos.toArray().join(',')}`)
 
         if (prefab.plugin)
           void recordPrefabUsage(prefab.plugin, prefab.name)
@@ -235,7 +236,7 @@ export default () => {
       if (window.Game.activeScene) {
         if (placeInScene(PARTICLE_EFFECT_TYPE, dropPos, { effect: particleName })) {
           window.Game.editor?.trigger('assetDropped')
-          window.Game.logger?.info(`Placed ${particleName} particle effect at ${dropPos.toArray()}`)
+          window.Game.logger?.info(`Placed ${particleName} particle effect at ${dropPos.toArray().join(',')}`)
         }
         return
       }
@@ -244,7 +245,7 @@ export default () => {
       if (effect) {
         window.Game.world.add({ [`particle_${particleName.toLowerCase()}_${Date.now()}`]: effect })
         window.Game.editor?.trigger('assetDropped')
-        window.Game.logger?.info(`Spawned ${particleName} particle effect at ${dropPos.toArray()}`)
+        window.Game.logger?.info(`Spawned ${particleName} particle effect at ${dropPos.toArray().join(',')}`)
       }
       return
     }
@@ -267,14 +268,14 @@ export default () => {
         // Dropped shapes stand on the ground instead of sinking halfway into it
         if (placeInScene(primitiveType(primitiveName), dropPos, { castShadow: true, receiveShadow: true, pivot: 'base' })) {
           window.Game.editor?.trigger('assetDropped')
-          window.Game.logger?.info(`Spawned ${primitiveName} primitive at ${dropPos.toArray()}`)
+          window.Game.logger?.info(`Spawned ${primitiveName} primitive at ${dropPos.toArray().join(',')}`)
           return
         }
 
         const primitive = new PrimitiveClass(dropPos, undefined, { pivot: 'base' })
         window.Game.world.add({ [`primitive_${primitiveName.toLowerCase()}_${Date.now()}`]: primitive })
         window.Game.editor?.trigger('assetDropped')
-        window.Game.logger?.info(`Spawned ${primitiveName} primitive at ${dropPos.toArray()}`)
+        window.Game.logger?.info(`Spawned ${primitiveName} primitive at ${dropPos.toArray().join(',')}`)
       }
       return
     }
@@ -296,14 +297,14 @@ export default () => {
 
         if (placeInScene(lightType(lightName), dropPos)) {
           window.Game.editor?.trigger('assetDropped')
-          window.Game.logger?.info(`Spawned ${lightName} at ${dropPos.toArray()}`)
+          window.Game.logger?.info(`Spawned ${lightName} at ${dropPos.toArray().join(',')}`)
           return
         }
 
         const light = new LightClass(dropPos)
         window.Game.world.add({ [`light_${lightName.toLowerCase()}_${Date.now()}`]: light })
         window.Game.editor?.trigger('assetDropped')
-        window.Game.logger?.info(`Spawned ${lightName} at ${dropPos.toArray()}`)
+        window.Game.logger?.info(`Spawned ${lightName} at ${dropPos.toArray().join(',')}`)
       }
       return
     }
@@ -328,8 +329,8 @@ export default () => {
       )
       window.Game.rayCaster.setFromCamera(coords, window.Game.camera.instance)
       const intersects = window.Game.rayCaster.intersectObjects(window.Game.scene.children, true)
-      const hit = intersects.find(i => i.object instanceof Mesh)
-      if (hit && hit.object instanceof Mesh) {
+      const hit = intersects.find(i => isMesh(i.object))
+      if (hit && isMesh(hit.object)) {
         const mesh = hit.object
         const material = Array.isArray(mesh.material)
           ? mesh.material[0]

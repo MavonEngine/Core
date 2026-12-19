@@ -42,11 +42,11 @@ class LevelUp extends Notification {
     return this.channels
   }
 
-  toGame() {
+  override toGame() {
     return { level: this.level }
   }
 
-  toMail() {
+  override toMail() {
     return { subject: `Level ${this.level}!`, text: `You reached level ${this.level}.` }
   }
 }
@@ -109,7 +109,7 @@ async function start({ options = {}, withMail = true, withAuth = true, extra = [
       userData: accountId
         ? { id: accountId }
         : undefined,
-      emit: vi.fn(),
+      emit: vi.fn<(event: string, data?: { id?: string, type?: string }) => void>(),
       on: vi.fn((event: string, callback: (data: unknown) => void) => void handlers.set(event, callback)),
       /** A message from the player's game */
       send: (event: string, data: unknown) => handlers.get(event)?.(data),
@@ -132,8 +132,8 @@ class BaseGuild {
 }
 
 class Guild extends notifiable(BaseGuild) {
-  readonly notifiableType = 'guild'
-  notifiableId() {
+  override readonly notifiableType = 'guild'
+  override notifiableId() {
     return 'guild-7'
   }
 
@@ -174,7 +174,7 @@ describe('notifications plugin', () => {
       }),
     ])
     // One notification: the same id on every channel
-    expect(tab1.emit.mock.calls[0][1].id).toBe(tab2.emit.mock.calls[0][1].id)
+    expect(tab1.emit.mock.calls[0]![1]!.id).toBe(tab2.emit.mock.calls[0]![1]!.id)
   })
 
   it('stops sending to a connection once it disconnected', async () => {
@@ -246,7 +246,7 @@ describe('notifications plugin', () => {
     await vi.waitFor(() => expect(memory.sent).toHaveLength(1))
 
     class Urgent extends LevelUp {
-      queued = false
+      override queued = false
     }
     const before = memory.sent.length
     await notify(account('acc-1'), new Urgent(4, ['mail']))
@@ -263,7 +263,7 @@ describe('notifications plugin', () => {
         return ['game', 'sms']
       }
 
-      toGame() {
+      override toGame() {
         return {}
       }
     }
@@ -274,7 +274,7 @@ describe('notifications plugin', () => {
         return ['game', 'mail']
       }
 
-      toGame() {
+      override toGame() {
         return {}
       }
     }
@@ -357,10 +357,10 @@ describe('notifications plugin', () => {
     const { connect } = await start()
     const tab = connect('acc-1')
     class Named extends LevelUp {
-      static notificationType = 'level-up'
+      static override notificationType = 'level-up'
     }
     await notify(account('acc-1'), new Named(1, ['game']))
-    expect(tab.emit.mock.calls[0][1].type).toBe('level-up')
+    expect(tab.emit.mock.calls[0]![1]!.type).toBe('level-up')
   })
 
   it('is the server\'s notifications plugin', async () => {

@@ -1,3 +1,4 @@
+import type { PackageJson } from '@mavonengine/core/Utils/json'
 import type { DoctorContext, Finding, Level } from '../doctor/checks'
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -95,7 +96,7 @@ export async function runDoctor(root: string, options: Pick<DoctorOptions, 'offl
   const ctx: DoctorContext = {
     root,
     packageManager: detectPackageManager(root),
-    packageJson: JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')),
+    packageJson: JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as PackageJson,
     nodeVersion: io.nodeVersion ?? process.versions.node,
     npm: options.offline
       ? undefined

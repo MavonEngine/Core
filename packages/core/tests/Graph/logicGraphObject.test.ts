@@ -107,7 +107,7 @@ describe('logicGraphObject', () => {
           }
         : undefined,
     }
-    const object = new LogicGraphObject(data({ graph: 'spinner', target: 'door' }), scene as any, 'server')
+    const object = new LogicGraphObject(data({ graph: 'spinner', target: 'door' }), scene as never, 'server')
     await flush()
 
     object.update(2)
@@ -175,7 +175,7 @@ describe('logicGraphObject', () => {
   it('is built on the server only when its side includes the server, and saves its props', async () => {
     registerLogicGraphServerObject()
     const definition = getSceneObject('LogicGraph')!
-    const ctx = { scene: undefined as any, side: 'server' as const }
+    const ctx = { scene: undefined as never, side: 'server' as const }
 
     expect(definition.server!(data({ graph: 'spinner' }), ctx)).toBeUndefined()
     const object = definition.server!(data({ graph: 'spinner', side: 'both' }), ctx) as LogicGraphObject

@@ -1,4 +1,4 @@
-import type { Node } from 'three/webgpu'
+import type { SunlightFactor } from '../../src/Prefab/Sky/sunShadow'
 import { float } from 'three/tsl'
 import { DirectionalLight } from 'three/webgpu'
 import { describe, expect, it, vi } from 'vitest'
@@ -41,7 +41,7 @@ describe('cascadeEnds', () => {
 })
 
 describe('sunShadow with the clouds\' shade', () => {
-  const shade = () => float(0.5) as unknown as Node
+  const shade: SunlightFactor = () => float(0.5)
   const shadowNode = (light: DirectionalLight) => (light.shadow as { shadowNode?: unknown }).shadowNode
 
   function setup() {
@@ -75,7 +75,7 @@ describe('sunShadow with the clouds\' shade', () => {
     const { rebuild, light, sun } = setup()
     sun.setFactor(shade, light)
     const node = shadowNode(light)
-    sun.setFactor(() => float(0.25) as unknown as Node, light)
+    sun.setFactor(() => float(0.25), light)
     expect(shadowNode(light)).toBeDefined()
     expect(shadowNode(light)).not.toBe(node)
     expect(rebuild).toHaveBeenCalledTimes(2)

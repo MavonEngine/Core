@@ -55,8 +55,8 @@ export class ProjectFiles {
       this.staged.set(path, content)
   }
 
-  /** The parsed file, or undefined when it doesn't exist. Throws when it isn't JSON */
-  readJson<T = Record<string, any>>(path: string): T | undefined {
+  /** The parsed file, or undefined when it doesn't exist. Throws when it isn't JSON. `T` describes it: nothing checks it */
+  readJson<T = Record<string, unknown>>(path: string): T | undefined {
     const text = this.read(path)
     if (text === undefined)
       return undefined

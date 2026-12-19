@@ -62,7 +62,7 @@ export default ({ particleName }: { particleName: string }) => {
       observer.disconnect()
       effect.destroy()
       previewScene.clear()
-      renderer.dispose()
+      void renderer.dispose()
     }
   }, [particleName])
 

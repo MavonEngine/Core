@@ -22,7 +22,10 @@ function withTime<T extends { timestamp: number }>({ timestamp, ...record }: T) 
   }
 }
 
-function listing(list: { enabled?: boolean, latestId: number, matched: number, records: NetRecord[] }) {
+/** A page of recorded packets, from the server or a tab */
+interface NetList { enabled?: boolean, latestId: number, matched: number, records: NetRecord[] }
+
+function listing(list: NetList) {
   return {
     latestId: list.latestId,
     matched: list.matched,
@@ -60,7 +63,7 @@ export function registerNetworkTools(server: McpServer, client: GameServerClient
       peer: z.string().optional().describe('Only one client: its player id (list_players, or playerId from list_clients)'),
     },
     annotations: READ_ONLY,
-  }, ({ afterId, ...query }) => run(async () => listing(await client.packets({ ...query, after: afterId }))))
+  }, ({ afterId, ...query }) => run(async () => listing(await client.packets({ ...query, after: afterId }) as NetList)))
 
   server.registerTool('network_packet', {
     title: 'One packet on the server',
@@ -123,7 +126,7 @@ export function registerNetworkTools(server: McpServer, client: GameServerClient
       + 'state_out_of_order), in the same shape as network_packets. Recorded since the tab loaded, the last 2000.',
     inputSchema: { clientId, ...packetFilters },
     annotations: READ_ONLY,
-  }, ({ clientId, afterId, ...query }) => run(async () => listing(await client.client('packets', { ...query, after: afterId }, clientId))))
+  }, ({ clientId, afterId, ...query }) => run(async () => listing(await client.client<NetList>('packets', { ...query, after: afterId }, clientId))))
 
   server.registerTool('client_packet', {
     title: 'One packet on a client',
@@ -134,7 +137,7 @@ export function registerNetworkTools(server: McpServer, client: GameServerClient
     },
     annotations: READ_ONLY,
   }, ({ id, clientId }) => run(async () => {
-    const { record } = await client.client('packet', { id }, clientId)
+    const { record } = await client.client<{ record: NetRecord | null }>('packet', { id }, clientId)
     if (!record)
       throw new Error(`No record ${id}: it is older than the 2000 the tab keeps, or was never recorded`)
     return withTime(record)
@@ -155,14 +158,14 @@ export function registerNetworkTools(server: McpServer, client: GameServerClient
     },
     annotations: READ_ONLY,
   }, ({ clientId, sinceMs, includePings, eventsOnly, limit }) => run(async () => {
-    const { network } = await client.client('network', {}, clientId)
+    const { network } = await client.client<{ network: { playerId?: string, pingMs?: number } | null }>('network', {}, clientId)
     if (!network?.playerId)
       throw new Error('This tab is not connected to the game server, so the server has no records for it')
 
     const kind = eventsOnly ? 'event' as const : undefined
     const [onServer, onClient] = await Promise.all([
-      client.packets({ peer: network.playerId, kind, limit: 2000 }),
-      client.client('packets', { kind, limit: 2000 }, clientId),
+      client.packets({ peer: network.playerId, kind, limit: 2000 }) as Promise<NetList>,
+      client.client<NetList>('packets', { kind, limit: 2000 }, clientId),
     ])
 
     const from = Date.now() - sinceMs

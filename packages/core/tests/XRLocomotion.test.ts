@@ -36,7 +36,7 @@ describe('xr locomotion', () => {
 
   beforeEach(() => {
     mockGame.scene = new Scene()
-    camera = new Camera(new Object3D() as any)
+    camera = new Camera(new Object3D() as never)
     // Standing at the rig's center, looking forward (-Z)
     camera.instance.position.set(0, 1.6, 0)
     camera.instance.quaternion.identity()
@@ -51,7 +51,7 @@ describe('xr locomotion', () => {
   })
 
   function locomotion(options?: ConstructorParameters<typeof XRLocomotion>[2]) {
-    return new XRLocomotion(camera, input as any, options)
+    return new XRLocomotion(camera, input as never, options)
   }
 
   it('walks where the head looks, level with the ground', () => {

@@ -19,8 +19,12 @@ vi.mock('@geckos.io/server', () => ({
 }))
 
 class TestPlayer extends Player {
-  update(_delta: number): void { }
-  updateFromNetwork(_data: object): void { }
+  health = 100
+  maxHealth = 100
+  takeDamage(_amount: number): void { }
+  heal(_amount: number): void { }
+  override update(_delta: number): void { }
+  override updateFromNetwork(_data: object): void { }
 }
 
 class TestServer extends Server<TestPlayer> {
@@ -28,7 +32,7 @@ class TestServer extends Server<TestPlayer> {
     return 0
   }
 
-  protected onCommand(_command: any, _delta: number): void { }
+  protected onCommand(_command: unknown, _delta: number): void { }
 
   protected onConnection(channel: ServerChannel): TestPlayer {
     return new TestPlayer(channel.id)

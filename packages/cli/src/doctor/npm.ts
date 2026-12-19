@@ -1,3 +1,4 @@
+import type { PackageJson } from '@mavonengine/core/Utils/json'
 /**
  * What the npm registry knows about a package: its versions and the package.json of each, so `doctor` can tell
  * which version of a plugin supports the project's @mavonengine/core.
@@ -10,7 +11,7 @@ export interface Packument {
   /** The `latest` dist-tag */
   latest?: string
   /** The package.json of every published version */
-  versions: Record<string, Record<string, any>>
+  versions: Record<string, PackageJson>
 }
 
 export interface NpmRegistryOptions {
@@ -72,7 +73,7 @@ export class NpmRegistry {
     }
 
     try {
-      const doc = await res.json() as { 'name'?: string, 'dist-tags'?: Record<string, string>, 'versions'?: Record<string, Record<string, any>> }
+      const doc = await res.json() as { 'name'?: string, 'dist-tags'?: Record<string, string>, 'versions'?: Record<string, PackageJson> }
       return { name: doc.name ?? pkg, latest: doc['dist-tags']?.latest, versions: doc.versions ?? {} }
     }
     catch (err) {

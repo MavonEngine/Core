@@ -15,6 +15,9 @@ import { devInboxTransport, loadMailDev, startDevInbox } from '../src/devInbox'
 import plugin from '../src/index'
 import { logTransport } from '../src/transports'
 
+/** A mail as the dev inbox's API lists it */
+interface InboxMail { id: string, subject: string, html?: string, [key: string]: unknown }
+
 const cleanups: (() => Promise<void> | void)[] = []
 
 afterEach(async () => {
@@ -29,8 +32,8 @@ function tempDir() {
   return dir
 }
 
-async function inboxMails(port: number, basePath = ''): Promise<any[]> {
-  return (await fetch(`http://127.0.0.1:${port}${basePath}/api/email`)).json()
+async function inboxMails(port: number, basePath = ''): Promise<InboxMail[]> {
+  return await (await fetch(`http://127.0.0.1:${port}${basePath}/api/email`)).json() as InboxMail[]
 }
 
 const message = {
@@ -185,7 +188,7 @@ describe('dev inbox in the admin panel', () => {
     expect(ui.headers.get('content-security-policy')).toContain('frame-ancestors \'self\'')
     expect(ui.headers.get('content-security-policy')).toContain('base-uri \'self\'')
 
-    const mails = await (await get('/admin/mail/inbox/api/email')).json() as any[]
+    const mails = await (await get('/admin/mail/inbox/api/email')).json() as InboxMail[]
     expect(mails.map(mail => mail.subject)).toEqual(['Welcome'])
     expect(mails[0].html).toContain('Hello Ada')
     // The mail's html is left as it is

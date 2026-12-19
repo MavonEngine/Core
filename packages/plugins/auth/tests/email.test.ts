@@ -9,6 +9,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import plugin, { MAILS_PER_ADDRESS_PER_HOUR, parseOptions } from '../src/server'
 import { memoryDb } from './memoryDb'
 
+/** What the auth API answers: the fields these tests read */
+interface AuthAnswer {
+  token: string
+  account: { id: string, name: string, email: string | null, emailVerified: boolean, guest?: boolean }
+  accounts: { id: string, [key: string]: unknown }[]
+  total: number
+  error: string
+  expiresAt: string
+}
+
 const PKG = '@mavonengine/auth'
 const LINK_RE = /https?:\/\/\S+token=([\w%-]+)/
 const closers: (() => Promise<void>)[] = []
@@ -77,10 +87,10 @@ async function started(options: Record<string, unknown> = {}, { mail = true, app
       ? path.slice(origin.length)
       : path}`, { method, headers, body: payload })
     const text = await res.text()
-    let json: any
+    let json: AuthAnswer | undefined
     try {
       json = text
-        ? JSON.parse(text)
+        ? JSON.parse(text) as AuthAnswer
         : undefined
     }
     catch {
@@ -89,7 +99,8 @@ async function started(options: Record<string, unknown> = {}, { mail = true, app
     return {
       status: res.status,
       headers: res.headers,
-      json,
+      // What the test expects the route to answer
+      json: json as AuthAnswer,
       text,
     }
   }

@@ -4,7 +4,7 @@ import NetworkedEntityFactory from '../../src/Networking/NetworkedEntityFactory'
 
 class TestActor extends NetworkedActor {
   $typeName = 'testActor'
-  updateFromNetwork = (_data: object) => { }
+  override updateFromNetwork = (_data: object) => { }
   update(_delta: number): void { }
 }
 
@@ -58,21 +58,21 @@ describe('networkedEntityFactory', () => {
       return a
     })
 
-    const actor = factory.create('testActor', 'id-1', {}) as TestActor
+    const actor = factory.create('testActor', { id: 'id-1' }) as TestActor
     expect(actor.$typeName).toBe('second')
   })
 
   it('handles multiple registered types independently', () => {
     class OtherActor extends NetworkedActor {
       $typeName = 'otherActor'
-      updateFromNetwork = (_data: object) => { }
+      override updateFromNetwork = (_data: object) => { }
       update(_delta: number): void { }
     }
 
     factory.register('testActor', () => new TestActor())
     factory.register('otherActor', () => new OtherActor())
 
-    expect(factory.create('testActor', 'id-1', {})).toBeInstanceOf(TestActor)
-    expect(factory.create('otherActor', 'id-2', {})).toBeInstanceOf(OtherActor)
+    expect(factory.create('testActor', { id: 'id-1' })).toBeInstanceOf(TestActor)
+    expect(factory.create('otherActor', { id: 'id-2' })).toBeInstanceOf(OtherActor)
   })
 })

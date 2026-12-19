@@ -81,7 +81,7 @@ export default class TreeField extends GameObject {
 
   update(_delta: number): void {}
 
-  destroy(): void {
+  override destroy(): void {
     this.trees.forEach(tree => tree.destroy())
     this.trees = []
     super.destroy()

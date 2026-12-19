@@ -42,7 +42,7 @@ export default class PlayerLabel extends ObjectLabel {
   }
 
   /** In VR (drawn in the scene, see ObjectLabel): the chat bubble while it shows, over the name */
-  protected xrText() {
+  protected override xrText() {
     const chat = this.chatDiv && !this.chatDiv.classList.contains('hidden')
       ? this.chatDiv.textContent
       : ''
@@ -71,7 +71,7 @@ export default class PlayerLabel extends ObjectLabel {
     }
   }
 
-  destroy(): void {
+  override destroy(): void {
     if (this.chatTimeout) {
       clearTimeout(this.chatTimeout)
     }

@@ -18,8 +18,12 @@ vi.mock('@geckos.io/server', () => ({
 }))
 
 class TestClient extends Player {
-  update(_delta: number): void { }
-  updateFromNetwork(_data: object): void { }
+  health = 100
+  maxHealth = 100
+  takeDamage(_amount: number): void { }
+  heal(_amount: number): void { }
+  override update(_delta: number): void { }
+  override updateFromNetwork(_data: object): void { }
 }
 
 class TestServer extends Server<TestClient> {
@@ -27,7 +31,7 @@ class TestServer extends Server<TestClient> {
     return 0
   }
 
-  protected onCommand(_command: any, _delta: number): void { }
+  protected onCommand(_command: unknown, _delta: number): void { }
 
   protected onConnection(channel: ServerChannel): TestClient {
     return new TestClient(channel.id)
@@ -37,7 +41,7 @@ class TestServer extends Server<TestClient> {
 class Capture extends Transport {
   lines: { level: string, message: string }[] = []
 
-  log(info: { level: string, message: string }, next: () => void) {
+  override log(info: { level: string, message: string }, next: () => void) {
     this.lines.push({ level: info.level, message: info.message })
     next()
   }

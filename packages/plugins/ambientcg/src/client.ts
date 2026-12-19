@@ -21,14 +21,14 @@ export function prepareTextures(game: Pick<Game, 'resources'>, imported: Importe
   for (const entry of imported) {
     for (const map of Object.keys(MATERIAL_MAPS) as MaterialMap[]) {
       const item = game.resources.items[textureResource(entry.id, map)] as unknown
-      if (!(item instanceof Texture) || prepared.has(item))
+      if (!(item instanceof Texture) || prepared.has(item as Texture))
         continue
       item.wrapS = RepeatWrapping
       item.wrapT = RepeatWrapping
       if (SRGB_MAPS.includes(map))
         item.colorSpace = SRGBColorSpace
       item.needsUpdate = true
-      prepared.add(item)
+      prepared.add(item as Texture)
     }
   }
 }

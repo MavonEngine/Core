@@ -424,10 +424,10 @@ describe('devPluginHost', () => {
       headers: {},
       socket: { remoteAddress: '127.0.0.1' },
     }
-    expect(devHost.handle(req as any, res as any)).toBe(true)
+    expect(devHost.handle(req as never, res as never)).toBe(true)
     await new Promise(resolve => setTimeout(resolve, 10))
     expect(res.statusCode).toBe(404)
-    expect(JSON.parse(res.body).error).toBe('Its dev entry is not running: its dev entry failed to start: no network')
+    expect((JSON.parse(res.body) as { error: string }).error).toBe('Its dev entry is not running: its dev entry failed to start: no network')
 
     await devHost.close()
   })
@@ -439,7 +439,7 @@ describe('devPluginHost', () => {
       headers: {},
       socket: { remoteAddress: '127.0.0.1' },
     }
-    expect(host().handle(req as any, {} as any)).toBe(false)
+    expect(host().handle(req as never, {} as never)).toBe(false)
   })
 
   it('keeps a plugin\'s files under .mavonengine/plugins', () => {
@@ -532,7 +532,7 @@ export default {
   })
 
   it('lists the tools under the plugin\'s name, leaving out the ones described wrong', async () => {
-    const { tools } = await (await fetch(`${base}${DEV_TOOLS_PATH}`)).json() as { tools: any[] }
+    const { tools } = await (await fetch(`${base}${DEV_TOOLS_PATH}`)).json() as { tools: unknown[] }
 
     expect(tools).toEqual([
       {

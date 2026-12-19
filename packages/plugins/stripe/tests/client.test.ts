@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { Mock } from 'vitest'
 import type { OrderInfo, SubscriptionInfo } from '../src/client'
 import { AUTH_EVENT, STORAGE_KEY } from '@mavonengine/auth/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -28,7 +29,7 @@ const gems: OrderInfo = {
   createdAt: '2027-01-15T00:00:00.000Z',
 }
 
-let fetchMock: ReturnType<typeof vi.fn>
+let fetchMock: Mock<(url: string, init: { headers: Record<string, string>, body: string }) => Promise<Response>>
 
 function answer(status: number, body: unknown) {
   fetchMock.mockResolvedValueOnce(Response.json(body, { status }))
@@ -39,7 +40,7 @@ function logIn() {
 }
 
 function setup(ctx: Record<string, unknown> = {}) {
-  plugin.setup({ options: {}, ...ctx } as any)
+  plugin.setup({ options: {}, ...ctx } as never)
 }
 
 beforeEach(() => {
@@ -308,7 +309,7 @@ describe('buying once', () => {
 
     const [url, init] = fetchMock.mock.calls.at(-1)!
     expect(url).toBe('/api/stripe/buy')
-    expect(JSON.parse(init.body)).toEqual({ product: 'gems', quantity: 2, returnTo: '/shop?tab=gems' })
+    expect(JSON.parse(init.body) as unknown).toEqual({ product: 'gems', quantity: 2, returnTo: '/shop?tab=gems' })
   })
 
   it('says why a product can\'t be bought', async () => {
@@ -319,7 +320,7 @@ describe('buying once', () => {
 
     await expect(buyUrl('skin')).rejects.toMatchObject({ code: 'alreadyBought', status: 409 })
     answer(409, { code: 'alreadyBought', error: 'You have this already' })
-    await expect(buyUrl('skin').catch(err => err)).resolves.toBeInstanceOf(StripeError)
+    await expect(buyUrl('skin').catch((err: unknown) => err)).resolves.toBeInstanceOf(StripeError)
   })
 
   it('knows what the player bought, and tells who listens', async () => {
@@ -403,7 +404,7 @@ describe('the game\'s connection', () => {
         network: { socket },
       },
       ...ctx,
-    } as any
+    } as never
     plugin.setup(context)
     plugin.update(0, context)
     plugin.update(0, context)

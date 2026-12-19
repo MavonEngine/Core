@@ -1,4 +1,8 @@
+import type { ServerPluginContext } from '@mavonengine/core/Plugins/types'
+import type { Express, Request, RequestHandler, Response } from 'express'
 import type { AddressInfo } from 'node:net'
+import type { Mock } from 'vitest'
+import type { ChatMessage } from '../src/protocol'
 import { identityOf } from '@mavonengine/core/Networking/identity'
 import { runPluginMigrations } from '@mavonengine/core/Plugins/Database/migrate'
 import { tableName } from '@mavonengine/core/Plugins/Database/tables'
@@ -6,6 +10,13 @@ import express from 'express'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import plugin, { announce, chat, chatRoom, JOIN_NAME_WAIT_MS, migrations, mutesSaved } from '../src/server'
 import { memoryDb } from './memoryDb'
+
+/** Express's routes, as its router keeps them (not in its types) */
+interface Layer { route?: { path: string, methods: Record<string, boolean>, stack: { handle: RequestHandler }[] } }
+const routes = (app: Express) => (app.router as unknown as { stack: Layer[] }).stack
+
+/** A player's entity, as far as the chat reads it */
+interface Entity { id: string, name?: string, displayName?: string, position: Position }
 
 class Position {
   constructor(public x = 0) {}
@@ -28,7 +39,7 @@ interface FakeChannel {
 /** A game server as far as the chat sees it: connections, the entities of the players, a logger */
 function world(options: object = {}, extra: { server?: object, ctx?: object } = {}) {
   const connections = new Map<string, { channel: FakeChannel }>()
-  const entities = new Map<string, any>()
+  const entities = new Map<string, Entity>()
   const server = {
     gameSocket: {
       connectionsManager: { connections },
@@ -49,13 +60,13 @@ function world(options: object = {}, extra: { server?: object, ctx?: object } = 
     options,
     package: '@mavonengine/chat',
     ...extra.ctx,
-  } as any
+  } as unknown as ServerPluginContext & { logger: { info: Mock, error: Mock } }
 
   plugin.setup!(ctx)
 
   function connect(id: string, { name, x = 0, player = true, account }: { name?: string, x?: number, player?: boolean, account?: string } = {}) {
     const handlers = new Map<string, (data: unknown) => void>()
-    const emit = vi.fn()
+    const emit = vi.fn<(event: string, data?: unknown) => void>()
     const channel: FakeChannel = {
       id,
       // What core keeps from the auth plugin, read back with ctx.identity()
@@ -75,13 +86,13 @@ function world(options: object = {}, extra: { server?: object, ctx?: object } = 
         position: new Position(x),
       })
     }
-    plugin.onConnection!(channel as any, entities.get(id), ctx)
+    plugin.onConnection!(channel as never, entities.get(id) as never, ctx)
     return channel
   }
 
   function disconnect(channel: FakeChannel) {
     connections.delete(channel.id)
-    plugin.onDisconnect!(channel as any, ctx)
+    plugin.onDisconnect!(channel as never, ctx)
     entities.delete(channel.id)
   }
 
@@ -127,15 +138,15 @@ describe('chat server plugin', () => {
     const ada = connect('a1')
 
     ada.receive('chat:send', { text: 'one' })
-    entities.get('a1').name = 'Ada'
+    entities.get('a1')!.name = 'Ada'
     ada.receive('chat:send', { text: 'two' })
-    entities.get('a1').displayName = 'Countess Ada'
+    entities.get('a1')!.displayName = 'Countess Ada'
     ada.receive('chat:send', { text: 'three' })
     // A display name that is just the id, like the engine's default, is no name
-    entities.get('a1').displayName = 'a1'
+    entities.get('a1')!.displayName = 'a1'
     ada.receive('chat:send', { text: 'four' })
 
-    expect((ada.got('chat:message') as any[]).map(message => message.from.name)).toEqual(['a1', 'Ada', 'Countess Ada', 'Ada'])
+    expect((ada.got('chat:message') as ChatMessage[]).map(message => message.from?.name)).toEqual(['a1', 'Ada', 'Countess Ada', 'Ada'])
   })
 
   it('tells only the sender when its message is not passed on', () => {
@@ -196,7 +207,7 @@ describe('chat server plugin', () => {
       const seen: unknown[] = []
 
       chat(ctx.server).intercept((message, tools) => {
-        seen.push([message.from, message.text, (tools.player as any).id])
+        seen.push([message.from, message.text, (tools.player as Entity).id])
         return message.text.replace('darn', '****')
       })
       // An object does the same
@@ -396,7 +407,7 @@ describe('chat server plugin', () => {
       expect(hooks.mute('a1')).toBeUndefined()
       expect(hooks.unmute('a1')).toBe(false)
 
-      const entities = new Map<string, any>([
+      const entities = new Map<string, Entity>([
         [
           'a1',
           {
@@ -418,7 +429,7 @@ describe('chat server plugin', () => {
           error: vi.fn(),
         },
         options: { announce: false },
-      } as any
+      } as unknown as ServerPluginContext & { logger: { info: Mock, error: Mock } }
       plugin.setup!(ctx)
       const handlers = new Map<string, (data: unknown) => void>()
       const channel = {
@@ -427,16 +438,16 @@ describe('chat server plugin', () => {
         on: (event: string, callback: (data: unknown) => void) => void handlers.set(event, callback),
       }
       server.gameSocket.connectionsManager.connections.set('a1', { channel })
-      plugin.onConnection!(channel as any, entities.get('a1'), ctx)
+      plugin.onConnection!(channel as never, entities.get('a1') as never, ctx)
 
       handlers.get('chat:send')!({ text: 'hello' })
       expect(interceptor).toHaveBeenCalledTimes(1)
       expect(chat(server)).toBe(hooks)
 
-      plugin.destroy!(ctx)
+      void plugin.destroy!(ctx)
       expect(hooks.room).toBeUndefined()
       plugin.setup!(ctx)
-      plugin.onConnection!(channel as any, entities.get('a1'), ctx)
+      plugin.onConnection!(channel as never, entities.get('a1') as never, ctx)
       handlers.get('chat:send')!({ text: 'again' })
       expect(interceptor).toHaveBeenCalledTimes(2)
     })
@@ -484,7 +495,7 @@ describe('chat server plugin', () => {
       tick()
       expect(ada.got('chat:message')).toEqual([])
 
-      entities.get('a1').name = 'Ada'
+      entities.get('a1')!.name = 'Ada'
       tick()
       tick()
 
@@ -520,7 +531,7 @@ describe('chat server plugin', () => {
       const bob = connect('b2', { name: 'Bob' })
       tick()
 
-      entities.get('b2').name = 'Robert'
+      entities.get('b2')!.name = 'Robert'
       bob.receive('chat:send', { text: 'new name' })
       disconnect(bob)
 
@@ -576,7 +587,7 @@ describe('chat server plugin', () => {
     again.receive('chat:send', { text: 'two' })
     expect(texts(again.got('chat:message'))).toEqual(['two'])
 
-    plugin.destroy!(ctx)
+    void plugin.destroy!(ctx)
     expect(chatRoom(ctx)).toBeUndefined()
     expect(announce(ctx, 'anyone?')).toBeUndefined()
   })
@@ -676,7 +687,7 @@ describe('chat server plugin', () => {
 
     it('is guarded by the server\'s admin guard, which the plugin gets from the engine', async () => {
       // What core hands every plugin: asks for the server's admin token
-      const requireAdmin = vi.fn((req: any, res: any, next: () => void) => {
+      const requireAdmin = vi.fn((req: Request, res: Response, next: () => void) => {
         if (req.headers.authorization === 'Bearer server-admin-token')
           next()
         else
@@ -712,20 +723,20 @@ describe('chat server plugin', () => {
         json: vi.fn(),
       }
       const next = vi.fn()
-      const layer = (app as any).router.stack.find((entry: any) => entry.route?.path === '/api/chat/mutes' && entry.route.methods.get)
-      const guard = layer.route.stack[1].handle
+      const layer = routes(app).find(entry => entry.route?.path === '/api/chat/mutes' && entry.route.methods.get)
+      const guard = layer!.route!.stack[1]!.handle
 
       guard({
         headers: {},
         socket: { remoteAddress: '203.0.113.9' },
-      }, res, next)
+      } as never, res as never, next)
       expect(res.status).toHaveBeenCalledWith(403)
       expect(next).not.toHaveBeenCalled()
 
       guard({
         headers: {},
         socket: { remoteAddress: '::1' },
-      }, res, next)
+      } as never, res as never, next)
       expect(next).toHaveBeenCalledTimes(1)
     })
 
@@ -736,7 +747,7 @@ describe('chat server plugin', () => {
       expect((await request('/api/chat/messages')).status).toBe(404)
 
       // What the engine's endpoint list reads
-      const docs = (app as any).router.stack.filter((entry: any) => entry.route).map((entry: any) => [Object.keys(entry.route.methods)[0], entry.route.path, entry.route.stack[0].handle[Symbol.for('mavonengine.routeDoc')]?.summary])
+      const docs = routes(app).filter(entry => entry.route).map(entry => [Object.keys(entry.route!.methods)[0], entry.route!.path, (entry.route!.stack[0]!.handle as unknown as Record<symbol, { summary?: string } | undefined>)[Symbol.for('mavonengine.routeDoc')]?.summary])
       expect(docs).toEqual([
         ['get', '/admin/talk/messages', 'The recent chat messages'],
         ['post', '/admin/talk/messages', 'Announce something in the chat'],

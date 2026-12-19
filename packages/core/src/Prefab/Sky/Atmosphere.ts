@@ -128,7 +128,7 @@ export default class Atmosphere extends WithEditorHelper(GameObject) implements 
 
   update(_delta: number): void {}
 
-  destroy(): void {
+  override destroy(): void {
     this.setAerial(false)
     skySystem.remove('atmosphere', this)
     setAir({ ...AIR_DEFAULTS })

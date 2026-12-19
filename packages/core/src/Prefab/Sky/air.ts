@@ -1,9 +1,9 @@
 import type { Camera, Node, PerspectiveCamera, TextureNode, WebGPURenderer } from 'three/webgpu'
+import type { Float, Vec2, Vec3, Vec4 } from '../../Shaders/Nodes/types'
 import * as tsl from 'three/tsl'
 import { Color, ColorManagement, HalfFloatType, LinearFilter, Matrix4, NodeMaterial, RenderTarget, Texture, Vector3 } from 'three/webgpu'
 import { drawQuad } from './quad'
 
-// TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
 const {
   abs,
   acos,
@@ -36,9 +36,8 @@ const {
   vec2,
   vec3,
   vec4,
-} = tsl as any
+} = tsl
 // TSL expressions
-type N = any
 
 /*
  * The air: a physically based sky and aerial perspective, after Hillaire, "A Scalable and Production Ready Sky and
@@ -149,7 +148,7 @@ export const aerialUniforms = {
 }
 
 /** the air at distance r from the planet's centre */
-function medium(r: N) {
+function medium(r: Float) {
   const h = max(r.sub(air.bottom), 0).toVar()
   const mie = exp(h.negate().div(air.mieHeight)).toVar()
   const rayleigh = air.rayleigh.mul(exp(h.negate().div(air.rayleighHeight))).toVar()
@@ -166,7 +165,7 @@ function medium(r: N) {
 }
 
 /** distance along the ray to a sphere around the planet's centre: the nearest ahead, -1 if none */
-export const raySphere = Fn(([ro, rd, radius]: [N, N, N]) => {
+export const raySphere = Fn(([ro, rd, radius]: [Vec3, Vec3, Float]) => {
   const b = dot(ro, rd).toVar()
   const c = dot(ro, ro).sub(radius.mul(radius))
   const d = b.mul(b).sub(c).toVar()
@@ -185,14 +184,14 @@ export const raySphere = Fn(([ro, rd, radius]: [N, N, N]) => {
 })
 
 /** a 0..1 coordinate onto the centres of a texture's first and last texels, and back */
-const toTexels = (x: N, size: N) => x.mul(size.sub(1)).add(0.5).div(size)
-const fromTexels = (u: N, size: N) => u.mul(size).sub(0.5).div(size.sub(1))
+const toTexels = (x: Vec2, size: Vec2) => x.mul(size.sub(1)).add(0.5).div(size)
+const fromTexels = (u: Vec2, size: Vec2) => u.mul(size).sub(0.5).div(size.sub(1))
 const transmittanceSize = vec2(TRANSMITTANCE.width, TRANSMITTANCE.height)
 const multiScatteringSize = vec2(MULTI_SCATTERING, MULTI_SCATTERING)
 const skyViewSize = vec2(SKY_VIEW.width, SKY_VIEW.height)
 
 /** light let through from height r to the top of the atmosphere, towards zenith cosine mu (Bruneton's parametrisation) */
-export const transmittance = Fn(([rIn, mu]: [N, N]) => {
+export const transmittance = Fn(([rIn, mu]: [Float, Float]) => {
   const r = clamp(rIn, air.bottom, air.top).toVar()
   const H = sqrt(air.top.mul(air.top).sub(air.bottom.mul(air.bottom))).toVar()
   const rho = sqrt(max(r.mul(r).sub(air.bottom.mul(air.bottom)), 0)).toVar()
@@ -204,16 +203,16 @@ export const transmittance = Fn(([rIn, mu]: [N, N]) => {
 })
 
 /** 0 where the planet stands between p and the sun */
-const sunVisible = (p: N, sun: N) => select(raySphere(p, sun, air.bottom).greaterThan(0), float(0), float(1))
+const sunVisible = (p: Vec3, sun: Vec3) => select(raySphere(p, sun, air.bottom).greaterThan(0), float(0), float(1))
 
 /** sunlit ground at the end of a ray, per unit of sun illuminance (Lambertian) */
-function groundLight(p: N, sun: N) {
+function groundLight(p: Vec3, sun: Vec3) {
   const cosSun = dot(normalize(p), sun).toVar()
   return transmittance(air.bottom, cosSun).mul(max(cosSun, 0)).mul(air.albedo).div(Math.PI)
 }
 
 /** a LUT pass's material: `fragment` built in a function, so it may declare variables and loops */
-function lutMaterial(fragment: () => N) {
+function lutMaterial(fragment: () => Vec4) {
   const material = new NodeMaterial()
   material.fragmentNode = Fn(fragment)()
   material.depthTest = false
@@ -235,7 +234,7 @@ function transmittancePass() {
     const rd = vec3(sqrt(float(1).sub(mu.mul(mu))), mu, 0).toVar()
     const dt = max(raySphere(ro, rd, air.top), 0).div(40).toVar()
     const depth = vec3(0).toVar()
-    Loop(40, ({ i }: { i: N }) => {
+    Loop(40, ({ i }) => {
       depth.addAssign(medium(length(ro.add(rd.mul(float(i).add(0.5).mul(dt))))).extinction.mul(dt))
     })
     return vec4(exp(depth.negate()), 1)
@@ -256,8 +255,8 @@ function multiScatteringPass() {
     const sun = vec3(sqrt(float(1).sub(cosSun.mul(cosSun))), cosSun, 0).toVar()
     const light = vec3(0).toVar()
     const share = vec3(0).toVar()
-    Loop(8, ({ i }: { i: N }) => {
-      Loop(8, ({ i: j }: { i: N }) => {
+    Loop(8, ({ i }) => {
+      Loop(8, ({ i: j }) => {
         const azimuth = float(2 * Math.PI).mul(float(i).add(0.5)).div(8)
         const cosZenith = float(1).sub(float(j).add(0.5).mul(2).div(8)).toVar() // uniform over the sphere
         const sinZenith = sqrt(float(1).sub(cosZenith.mul(cosZenith)))
@@ -266,7 +265,7 @@ function multiScatteringPass() {
         const tMax = select(tGround.greaterThan(0), tGround, raySphere(ro, rd, air.top))
         const dt = tMax.div(20).toVar()
         const T = vec3(1).toVar()
-        Loop(20, ({ i: s }: { i: N }) => {
+        Loop(20, ({ i: s }) => {
           const p = ro.add(rd.mul(float(s).add(0.5).mul(dt))).toVar()
           const pr = length(p).toVar()
           const m = medium(pr)
@@ -286,9 +285,9 @@ function multiScatteringPass() {
   })
 }
 
-const rayleighPhase = (c: N) => float(3 / (16 * Math.PI)).mul(float(1).add(c.mul(c)))
+const rayleighPhase = (c: Float) => float(3 / (16 * Math.PI)).mul(float(1).add(c.mul(c)))
 /** Cornette-Shanks */
-function miePhase(c: N) {
+function miePhase(c: Float) {
   const g = air.mieG
   const g2 = g.mul(g)
   return float(3 / (8 * Math.PI)).mul(float(1).sub(g2)).mul(float(1).add(c.mul(c))).div(float(2).add(g2).mul(pow(float(1).add(g2).sub(g.mul(2).mul(c)), 1.5)))
@@ -298,14 +297,14 @@ function miePhase(c: N) {
  * single scattering with the multiple-scattering LUT on top, along a ray (sky view, aerial perspective): the light scattered towards ro along rd over tMax km
  * (per unit sun illuminance), and the share let through
  */
-function integrate(ro: N, rd: N, tMax: N, sun: N, steps: N) {
+function integrate(ro: Vec3, rd: Vec3, tMax: Float, sun: Vec3, steps: Float) {
   const c = dot(rd, sun).toVar()
   const pR = rayleighPhase(c).toVar()
   const pM = miePhase(c).toVar()
   const dt = tMax.div(steps).toVar()
   const L = vec3(0).toVar()
   const T = vec3(1).toVar()
-  Loop(64, ({ i }: { i: N }) => {
+  Loop(64, ({ i }) => {
     If(float(i).greaterThanEqual(steps), () => {
       Break()
     })
@@ -324,7 +323,7 @@ function integrate(ro: N, rd: N, tMax: N, sun: N, steps: N) {
 }
 
 /** Hillaire's sky-view mapping: the horizon's zenith angle and the angle it dips by, seen from height r */
-function horizon(r: N) {
+function horizon(r: Float) {
   const beta = acos(clamp(sqrt(max(r.mul(r).sub(air.bottom.mul(air.bottom)), 0)).div(r), -1, 1)).toVar()
   return vec2(float(Math.PI).sub(beta), beta)
 }
@@ -358,7 +357,7 @@ function skyViewPass() {
 }
 
 /** screen uv (y down, three's) to NDC xy (y up) */
-const toNdc = (u: N) => vec2(u.x, float(1).sub(u.y)).mul(2).sub(1)
+const toNdc = (u: Vec2) => vec2(u.x, float(1).sub(u.y)).mul(2).sub(1)
 
 function aerialPass() {
   return lutMaterial(() => {
@@ -378,7 +377,7 @@ function aerialPass() {
 }
 
 /** the light the air scatters in (rgb) and the share of the light it lets through (a), camera to `world` */
-export const aerialPerspective = Fn(([world]: [N]) => {
+export const aerialPerspective = Fn(([world]: [Vec3]) => {
   const { tAerial, uAerialViewProj, uAerialCamera, uAerialDistance } = aerialUniforms
   const SIZE = AERIAL.size
   const SLICES = AERIAL.slices
@@ -409,7 +408,7 @@ export function aerialFog(): Node {
 }
 
 /** Sky-view mapping in reverse: the sky's light in direction `rd` (world, unit), per the sun's illuminance and sky brightness */
-export const skyRadiance = Fn(([rd]: [N]) => {
+export const skyRadiance = Fn(([rd]: [Vec3]) => {
   const h = horizon(air.cameraR).toVar()
   const zenith = acos(clamp(rd.y, -1, 1)).toVar()
   const y = select(zenith.lessThan(h.x), float(0.5).mul(float(1).sub(sqrt(float(1).sub(zenith.div(h.x))))), float(0.5).add(float(0.5).mul(sqrt(zenith.sub(h.x).div(h.y)))))
@@ -420,7 +419,7 @@ export const skyRadiance = Fn(([rd]: [N]) => {
 })
 
 /** Light let through from the camera to space in direction `rd`, 0 where the planet hides it: the sun's and moon's discs */
-export const transmittanceFromCamera = Fn(([rd]: [N]) => {
+export const transmittanceFromCamera = Fn(([rd]: [Vec3]) => {
   const ro = vec3(0, air.cameraR, 0)
   return transmittance(air.cameraR, rd.y).mul(select(raySphere(ro, rd, air.bottom).lessThan(0), float(1), float(0)))
 })

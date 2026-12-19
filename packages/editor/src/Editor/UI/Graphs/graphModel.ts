@@ -242,7 +242,14 @@ export function defaultValue(type: PinType): GraphValue {
     case 'string':
     case 'texture':
       return ''
+    case 'float':
+    case 'int':
+    case 'entity':
+    case 'exec':
+      return 0
     default:
+      // A type a broken file names. A new pin type has to be handled above
+      ;(type satisfies never)
       return 0
   }
 }

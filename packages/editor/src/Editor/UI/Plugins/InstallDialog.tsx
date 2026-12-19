@@ -54,7 +54,7 @@ export default function InstallDialog({ request, onClose, fetchFn }: { request: 
     if (!job || (phase !== 'installing' && phase !== 'restarting'))
       return
 
-    const timer = setInterval(async () => {
+    const poll = async () => {
       const status = await fetchInstallStatus(fetchFn)
       const current = status.job?.id === job.id
         ? status.job
@@ -70,7 +70,8 @@ export default function InstallDialog({ request, onClose, fetchFn }: { request: 
       if (current.status === 'failed')
         setError(current.error ?? 'The install failed')
       setPhase(current.status)
-    }, INSTALL_POLL_MS)
+    }
+    const timer = setInterval(() => void poll(), INSTALL_POLL_MS)
 
     return () => clearInterval(timer)
   }, [job, phase, fetchFn])

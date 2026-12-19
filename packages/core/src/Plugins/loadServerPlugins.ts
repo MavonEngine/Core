@@ -12,8 +12,8 @@ export async function loadServerPlugins(root: string): Promise<{ plugins: Loaded
 
   for (const plugin of enabled) {
     try {
-      const module = await import(pathToFileURL(plugin.entry).href)
-      const exported: ServerPlugin | undefined = module.default
+      const module = await import(pathToFileURL(plugin.entry).href) as { default?: ServerPlugin }
+      const exported = module.default
       if (!exported || typeof exported !== 'object') {
         warnings.push(`${plugin.package}: server entry has no default export`)
         continue

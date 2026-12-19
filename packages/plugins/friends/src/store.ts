@@ -1,5 +1,4 @@
-import type { PluginMigration } from '@mavonengine/core/Plugins/types'
-import type { Kysely } from 'kysely'
+import type { PluginDatabase, PluginMigration, PluginTable } from '@mavonengine/core/Plugins/types'
 import type { FriendAction, FriendEntry, FriendError, Relation } from './protocol'
 
 /*
@@ -67,6 +66,9 @@ interface PlayerRow {
   seen_at: string
 }
 
+/** The database with `Row` rows in its tables, as core's `pluginTable()` has it (not imported: older cores lack it) */
+const rowsOf = <Row>(db: PluginDatabase) => db as unknown as PluginTable<Row>
+
 /** An account the server saw connect */
 export interface KnownPlayer {
   id: string
@@ -113,7 +115,7 @@ const RELATIONS: Record<Kind, Relation> = {
 }
 
 export default class FriendStore {
-  constructor(private db: Kysely<any>, private relations: string, private players: string) {}
+  constructor(private db: PluginDatabase, private relations: string, private players: string) {}
 
   /** Remember the name an account connected with */
   async seen(id: string, name: string, guest: boolean): Promise<void> {
@@ -123,28 +125,28 @@ export default class FriendStore {
       guest: Number(guest),
       seen_at: new Date().toISOString(),
     }
-    const updated = await this.db.updateTable(this.players).set(values).where('id', '=', id).executeTakeFirst()
+    const updated = await rowsOf<PlayerRow>(this.db).updateTable(this.players).set(values).where('id', '=', id).executeTakeFirst()
     if (Number(updated.numUpdatedRows) === 0)
-      await this.db.insertInto(this.players).values({ id, ...values }).execute()
+      await rowsOf<PlayerRow>(this.db).insertInto(this.players).values({ id, ...values }).execute()
   }
 
   async player(id: string): Promise<KnownPlayer | undefined> {
-    const row = await this.db.selectFrom(this.players).selectAll().where('id', '=', id).executeTakeFirst()
-    return row && player(row as PlayerRow)
+    const row = await rowsOf<PlayerRow>(this.db).selectFrom(this.players).selectAll().where('id', '=', id).executeTakeFirst()
+    return row && player(row)
   }
 
   /** The accounts that go by `name`, whatever its case: at most two, which is enough to tell the name isn't one account's */
   async playersNamed(name: string): Promise<KnownPlayer[]> {
-    const rows = await this.db.selectFrom(this.players).selectAll().where('name_key', '=', nameKey(name)).limit(2).execute()
-    return (rows as PlayerRow[]).map(player)
+    const rows = await rowsOf<PlayerRow>(this.db).selectFrom(this.players).selectAll().where('name_key', '=', nameKey(name)).limit(2).execute()
+    return rows.map(player)
   }
 
   private async names(ids: string[]): Promise<Map<string, string>> {
     const names = new Map<string, string>()
     // In parts, so a long list stays within the parameters one query may have
     for (let at = 0; at < ids.length; at += 200) {
-      const rows = await this.db.selectFrom(this.players).select(['id', 'name']).where('id', 'in', ids.slice(at, at + 200)).execute()
-      for (const row of rows as Pick<PlayerRow, 'id' | 'name'>[])
+      const rows = await rowsOf<PlayerRow>(this.db).selectFrom(this.players).select(['id', 'name']).where('id', 'in', ids.slice(at, at + 200)).execute()
+      for (const row of rows)
         names.set(row.id, row.name)
     }
     return names
@@ -152,8 +154,8 @@ export default class FriendStore {
 
   /** What every other account is to `account`: its friends, the requests to and from it, and who it blocked */
   async entries(account: string): Promise<FriendEntry[]> {
-    const own = await this.db.selectFrom(this.relations).selectAll().where('account', '=', account).execute() as RelationRow[]
-    const incoming = await this.db.selectFrom(this.relations).selectAll().where('other', '=', account).where('kind', '=', 'request').execute() as RelationRow[]
+    const own = await rowsOf<RelationRow>(this.db).selectFrom(this.relations).selectAll().where('account', '=', account).execute()
+    const incoming = await rowsOf<RelationRow>(this.db).selectFrom(this.relations).selectAll().where('other', '=', account).where('kind', '=', 'request').execute()
     const names = await this.names([
       ...own.map(row => row.other),
       ...incoming.map(row => row.account),
@@ -215,8 +217,8 @@ export default class FriendStore {
   }
 
   async friendsOf(account: string): Promise<string[]> {
-    const rows = await this.db.selectFrom(this.relations).select('other').where('account', '=', account).where('kind', '=', 'friend').execute()
-    return (rows as Pick<RelationRow, 'other'>[]).map(row => row.other)
+    const rows = await rowsOf<RelationRow>(this.db).selectFrom(this.relations).select('other').where('account', '=', account).where('kind', '=', 'friend').execute()
+    return rows.map(row => row.other)
   }
 
   /**
@@ -240,7 +242,7 @@ export default class FriendStore {
         await this.remove(tx, other, account)
         await this.remove(tx, account, other)
         const created_at = new Date().toISOString()
-        await tx.insertInto(this.relations).values([
+        await rowsOf<RelationRow>(tx).insertInto(this.relations).values([
           {
             account,
             other,
@@ -322,15 +324,15 @@ export default class FriendStore {
   /** Delete everything about an account, e.g. when it is deleted. Returns the accounts it was something to */
   async forget(account: string): Promise<string[]> {
     return this.db.transaction().execute(async (tx) => {
-      const rows = await tx.selectFrom(this.relations).select(['account', 'other']).where(eb => eb.or([
-        eb('account', '=', account),
-        eb('other', '=', account),
-      ])).execute() as Pick<RelationRow, 'account' | 'other'>[]
-      await tx.deleteFrom(this.relations).where(eb => eb.or([
+      const rows = await rowsOf<RelationRow>(tx).selectFrom(this.relations).select(['account', 'other']).where(eb => eb.or([
         eb('account', '=', account),
         eb('other', '=', account),
       ])).execute()
-      await tx.deleteFrom(this.players).where('id', '=', account).execute()
+      await rowsOf<RelationRow>(tx).deleteFrom(this.relations).where(eb => eb.or([
+        eb('account', '=', account),
+        eb('other', '=', account),
+      ])).execute()
+      await rowsOf<PlayerRow>(tx).deleteFrom(this.players).where('id', '=', account).execute()
       return [
         ...new Set(rows.map(row => row.account === account
           ? row.other
@@ -339,8 +341,8 @@ export default class FriendStore {
     })
   }
 
-  private async pair(db: Kysely<any>, a: string, b: string): Promise<RelationRow[]> {
-    return await db.selectFrom(this.relations).selectAll().where(eb => eb.or([
+  private async pair(db: PluginDatabase, a: string, b: string): Promise<RelationRow[]> {
+    return await rowsOf<RelationRow>(db).selectFrom(this.relations).selectAll().where(eb => eb.or([
       eb.and([
         eb('account', '=', a),
         eb('other', '=', b),
@@ -349,21 +351,21 @@ export default class FriendStore {
         eb('account', '=', b),
         eb('other', '=', a),
       ]),
-    ])).execute() as RelationRow[]
+    ])).execute()
   }
 
-  private async kind(db: Kysely<any>, account: string, other: string): Promise<Kind | undefined> {
-    const row = await db.selectFrom(this.relations).select('kind').where('account', '=', account).where('other', '=', other).executeTakeFirst()
-    return (row as Pick<RelationRow, 'kind'> | undefined)?.kind
+  private async kind(db: PluginDatabase, account: string, other: string): Promise<Kind | undefined> {
+    const row = await rowsOf<RelationRow>(db).selectFrom(this.relations).select('kind').where('account', '=', account).where('other', '=', other).executeTakeFirst()
+    return row?.kind
   }
 
-  private async count(db: Kysely<any>, column: 'account' | 'other', id: string, kind: Kind): Promise<number> {
-    const row = await db.selectFrom(this.relations).select(eb => eb.fn.countAll().as('count')).where(column, '=', id).where('kind', '=', kind).executeTakeFirst()
-    return Number((row as { count?: unknown } | undefined)?.count ?? 0)
+  private async count(db: PluginDatabase, column: 'account' | 'other', id: string, kind: Kind): Promise<number> {
+    const row = await rowsOf<RelationRow>(db).selectFrom(this.relations).select(eb => eb.fn.countAll().as('count')).where(column, '=', id).where('kind', '=', kind).executeTakeFirst()
+    return Number(row?.count ?? 0)
   }
 
-  private async insert(db: Kysely<any>, account: string, other: string, kind: Kind): Promise<void> {
-    await db.insertInto(this.relations).values({
+  private async insert(db: PluginDatabase, account: string, other: string, kind: Kind): Promise<void> {
+    await rowsOf<RelationRow>(db).insertInto(this.relations).values({
       account,
       other,
       kind,
@@ -371,7 +373,7 @@ export default class FriendStore {
     }).execute()
   }
 
-  private async remove(db: Kysely<any>, account: string, other: string): Promise<void> {
-    await db.deleteFrom(this.relations).where('account', '=', account).where('other', '=', other).execute()
+  private async remove(db: PluginDatabase, account: string, other: string): Promise<void> {
+    await rowsOf<RelationRow>(db).deleteFrom(this.relations).where('account', '=', account).where('other', '=', other).execute()
   }
 }

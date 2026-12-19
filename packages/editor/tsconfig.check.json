@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "composite": false,
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "emitDeclarationOnly": false,
+    "noEmit": true
+  },
+  "include": [
+    "src",
+    "tests",
+    "Global.d.ts"
+  ]
+}

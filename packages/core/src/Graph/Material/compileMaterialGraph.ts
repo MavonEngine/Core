@@ -1,3 +1,5 @@
+/* eslint-disable ts/no-unsafe-assignment, ts/no-unsafe-return --
+ * Material graph nodes are typed when the graph is compiled, not before: see TslNode */
 import type { Texture } from 'three'
 import type { GraphData, GraphNodeData, GraphParameter, GraphValue, PinType } from '../types'
 import type { GraphAnalysis, GraphIssue } from '../validate'
@@ -37,6 +39,11 @@ export class MaterialGraphError extends Error {
   }
 }
 
+/** A number in the parameter's range, when it has one */
+function clamped(parameter: GraphParameter, value: number | undefined): number {
+  return Math.min(parameter.max ?? Infinity, Math.max(parameter.min ?? -Infinity, value ?? 0))
+}
+
 /** A parameter's value as its uniform takes it: a number, a vector or a color */
 export function parameterValue(parameter: GraphParameter, value: GraphValue): ParameterUniform['value'] {
   const v = Array.isArray(value)
@@ -55,9 +62,17 @@ export function parameterValue(parameter: GraphParameter, value: GraphValue): Pa
         : new Color(v[0], v[1], v[2])
     case 'bool':
       return !!value
+    case 'float':
+    case 'int':
+    case 'texture':
+    case 'string':
+    case 'entity':
+    case 'exec':
+      return clamped(parameter, v[0])
     default:
-      // Kept in the parameter's range, when it has one
-      return Math.min(parameter.max ?? Infinity, Math.max(parameter.min ?? -Infinity, v[0] ?? 0))
+      // A type a broken file names: as a number. A new pin type has to be handled above
+      parameter.type satisfies never
+      return clamped(parameter, v[0])
   }
 }
 

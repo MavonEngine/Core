@@ -66,9 +66,10 @@ export default interface IEditor {
   readonly toggles: readonly EditorToggle[]
   /** Add an overlay toggle to the toolbar. Returns a function that removes it */
   addToggle(toggle: EditorToggle): () => void
-  on(event: string, callback: (event?: any) => void): void
-  off(event: string, callback: (event?: any) => void): void
-  trigger(name: string, event?: any): void
+  /** `T` is what the listener expects `event` to carry: nothing checks it */
+  on<T = unknown>(event: string, callback: (event: T) => void): void
+  off<T = unknown>(event: string, callback: (event: T) => void): void
+  trigger(name: string, event?: unknown): void
   availableAssetCategories: string[]
   activeAssetCategory: 'Object' | '_texture' | 'CubeTexture' | 'AudioBuffer' | 'Font'
   setActiveAssetCategory(value: 'Object' | '_texture' | 'CubeTexture' | 'AudioBuffer' | 'Font'): void

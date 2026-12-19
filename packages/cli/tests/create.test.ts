@@ -1,11 +1,14 @@
+import type { CreateCommandOptions } from '../src/commands/create'
+import type { DashboardOptions } from '../src/commands/dashboard'
 import { Buffer } from 'node:buffer'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import AdmZip from 'adm-zip'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { gatedSource, parseCreateArgs } from '../src/commands/create'
 import { appNameFor, createProject, extractTemplate, TEMPLATE_SUBPATH } from '../src/create/project'
+import { readJson } from './json'
 
 let dir: string
 
@@ -54,15 +57,15 @@ describe('parseCreateArgs', () => {
       '9000',
       '--cwd',
       'games',
-    ], '/home') as any
+    ], '/home') as CreateCommandOptions
 
     expect(options.projectName).toBe('my-game')
     expect(options.cwd).toBe(resolve('/home/games'))
-    expect(options.dashboard.source.label).toContain(':9000')
+    expect((options.dashboard as DashboardOptions).source.label).toContain(':9000')
   })
 
   it('leaves the name to the prompt when missing', () => {
-    expect((parseCreateArgs(['--no-dashboard'], '/home') as any).projectName).toBeUndefined()
+    expect((parseCreateArgs(['--no-dashboard'], '/home') as CreateCommandOptions).projectName).toBeUndefined()
   })
 
   it('rejects bad names and extra positionals', () => {
@@ -108,14 +111,14 @@ describe('createProject', () => {
     })
 
     expect(projectDir).toBe(join(dir, 'my-game'))
-    expect(JSON.parse(readFileSync(join(projectDir, 'package.json'), 'utf8')).name).toBe('my-game')
+    expect(readJson(join(projectDir, 'package.json')).name).toBe('my-game')
     // The game's name, for mails and the like
-    expect(JSON.parse(readFileSync(join(projectDir, 'mavonengine.json'), 'utf8')).appName).toBe('My Game')
+    expect(readJson(join(projectDir, 'mavonengine.json')).appName).toBe('My Game')
     expect(steps[0]).toBe('Downloading the template…')
     expect(steps.some(s => s.includes(' B'))).toBe(true)
     expect(steps.at(-1)).toBe('Extracting the template…')
     expect(output()).toContain('Extracted 2 files')
-    expect(JSON.parse(readFileSync(join(projectDir, '.mcp.json'), 'utf8')).mcpServers.mavonengine.args).toEqual(['-y', '@mavonengine/cli', 'mcp'])
+    expect(readJson(join(projectDir, '.mcp.json')).mcpServers!.mavonengine!.args).toEqual(['-y', '@mavonengine/cli', 'mcp'])
   })
 
   it('names the game in the template\'s mavonengine.json, keeping the rest, and a name it sets', async () => {
@@ -133,7 +136,7 @@ describe('createProject', () => {
       }),
       install: false,
     })
-    expect(JSON.parse(readFileSync(join(named, 'mavonengine.json'), 'utf8'))).toEqual({
+    expect(readJson(join(named, 'mavonengine.json'))).toEqual({
       plugins: { '@acme/hud': {} },
       appName: 'Tower Defense',
     })
@@ -145,7 +148,7 @@ describe('createProject', () => {
       fetch: config({ plugins: {}, appName: 'Set By Template' }),
       install: false,
     })
-    expect(JSON.parse(readFileSync(join(kept, 'mavonengine.json'), 'utf8')).appName).toBe('Set By Template')
+    expect(readJson(join(kept, 'mavonengine.json')).appName).toBe('Set By Template')
   })
 
   it('refuses an existing directory', async () => {

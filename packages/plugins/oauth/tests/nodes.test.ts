@@ -3,6 +3,7 @@
 import type { NodeDefinition, NodeEvalContext, NodeRunContext } from '@mavonengine/core/Graph/NodeRegistry'
 import type { GraphValue } from '@mavonengine/core/Graph/types'
 import type { ClientPluginContext } from '@mavonengine/core/Plugins/types'
+import type { Mock } from 'vitest'
 import { currentAccount } from '@mavonengine/auth/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import plugin, { completeLogin } from '../src/client'
@@ -14,7 +15,7 @@ const PKG = '@mavonengine/oauth'
 const ada = { id: 'acc-1', name: 'Ada' }
 const session = { token: 'tok-1', account: ada, expiresAt: '2027-01-15T00:00:00.000Z' }
 
-let fetchMock: ReturnType<typeof vi.fn>
+let fetchMock: Mock<(url: string, init: { headers: Record<string, string>, body: string }) => Promise<Response>>
 
 /** The plugin set up in a game: the nodes it registered, and the graph events it fired */
 function setUp() {

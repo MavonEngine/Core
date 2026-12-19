@@ -21,8 +21,12 @@ vi.mock('@geckos.io/server', () => ({
 }))
 
 class TestClient extends Player {
-  update(_delta: number): void { }
-  updateFromNetwork(_data: object): void { }
+  health = 100
+  maxHealth = 100
+  takeDamage(_amount: number): void { }
+  heal(_amount: number): void { }
+  override update(_delta: number): void { }
+  override updateFromNetwork(_data: object): void { }
 }
 
 class TestServer extends Server<TestClient> {
@@ -30,7 +34,7 @@ class TestServer extends Server<TestClient> {
     return 0
   }
 
-  protected onCommand(_command: any, _delta: number): void { }
+  protected onCommand(_command: unknown, _delta: number): void { }
 
   protected onConnection(channel: ServerChannel): TestClient {
     return new TestClient(channel.id)
@@ -51,7 +55,7 @@ function authPlugin(pkg: string, authorize: (header: string | undefined, req: In
 
 /** Accepts `Bearer letmein` as alice */
 const tokenAuth = authPlugin('@mavonengine/auth', (header, _req, ctx) =>
-  header === `Bearer ${ctx.options.secret}`
+  header === `Bearer ${String(ctx.options.secret)}`
     ? { id: 'acc-1', name: 'alice' }
     : false)
 

@@ -139,7 +139,7 @@ export default class RequestLog {
       })
     }
 
-    socket.write = function (this: Duplex, chunk: any, ...rest: any[]) {
+    socket.write = function (this: Duplex, chunk: unknown, ...rest: unknown[]) {
       const head = typeof chunk === 'string'
         ? chunk
         : Buffer.isBuffer(chunk)
@@ -150,7 +150,9 @@ export default class RequestLog {
         ? Number(status)
         : null, typeof chunk === 'string'
         ? Buffer.byteLength(chunk)
-        : chunk?.length ?? 0)
+        : chunk instanceof Uint8Array
+          ? chunk.length
+          : 0)
       return write.apply(this, [chunk, ...rest] as Parameters<Duplex['write']>)
     } as Duplex['write']
 

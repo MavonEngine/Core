@@ -171,7 +171,7 @@ export default class Translations {
     const into = this.layers[layer]
     let existing = into.get(tag)
     if (!existing)
-      into.set(tag, existing = new Map())
+      into.set(tag, existing = new Map<string, Message>())
     for (const [key, message] of flattenMessages(messages, prefix))
       existing.set(key, message)
     this.reported.clear()

@@ -7,6 +7,7 @@ import type { EventStore } from './store'
 import type { AnalyticsApi, AnalyticsEvent, AnalyticsProvider, StatsRange } from './types'
 import { randomUUID } from 'node:crypto'
 import Job from '@mavonengine/core/Queue/Job'
+import { describeError } from '@mavonengine/core/Utils/describeError'
 import { mountAdminPage } from './admin'
 import MemoryStore, { MEMORY_EVENTS } from './memoryStore'
 import { registerAnalyticsNodes } from './nodes'
@@ -159,8 +160,8 @@ interface DeliverData {
 /** A queued provider's batch. Made per server, as it hands over to that server's providers */
 function deliverJob(state: AnalyticsState) {
   return class DeliverAnalytics extends Job<DeliverData> {
-    static jobName = DELIVER_JOB
-    queue = 'default'
+    static override jobName = DELIVER_JOB
+    override queue = 'default'
 
     constructor(data: DeliverData) {
       super(data)
@@ -177,7 +178,7 @@ function deliverJob(state: AnalyticsState) {
       await handOver(registered.provider, this.data.events)
     }
 
-    async failed(_error: Error, ctx: JobContext) {
+    override async failed(_error: Error, ctx: JobContext) {
       // The events don't stay in the database beyond the plugin's own retention, unless asked for
       if (!state.options.keepFailed)
         await state.ctx.queue.forget(ctx.id)
@@ -244,7 +245,7 @@ function sanitizeData(raw: unknown): EventData | undefined {
     return undefined
   const data: EventData = {}
   let keys = 0
-  for (const [key, value] of Object.entries(raw)) {
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     if (keys >= MAX_DATA_KEYS)
       break
     const name = key.slice(0, MAX_DATA_VALUE)
@@ -559,7 +560,7 @@ export default {
       response: '204, whatever was kept',
     }), (req, res) => {
       collect(state, req, res).catch((err: unknown) => {
-        ctx.logger?.error(`Analytics: could not take events: ${(err as Error)?.stack ?? err}`)
+        ctx.logger?.error(`Analytics: could not take events: ${describeError(err)}`)
         if (!res.headersSent)
           res.status(204).end()
       })

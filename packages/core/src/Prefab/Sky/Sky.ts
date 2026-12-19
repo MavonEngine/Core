@@ -1,5 +1,6 @@
 import type { Camera, RenderTarget, Texture } from 'three/webgpu'
 import type { PropertyField } from '../../Editor/EditorHelper'
+import type { Vec3 } from '../../Shaders/Nodes/types'
 import type { SkyPart } from './skySystem'
 import * as tsl from 'three/tsl'
 import { ACESFilmicToneMapping, BackSide, BoxGeometry, Mesh, NodeMaterial, NoToneMapping, PMREMGenerator, Scene, Vector3 } from 'three/webgpu'
@@ -10,7 +11,6 @@ import { skyRadiance, sunIlluminanceNode, transmittanceFromCamera } from './air'
 import { readProps, slider } from './props'
 import { skySystem } from './skySystem'
 
-// TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
 const {
   acos,
   cameraPosition,
@@ -38,8 +38,7 @@ const {
   uniform,
   vec3,
   vec4,
-} = tsl as any
-type N = any
+} = tsl
 
 export interface SkyProps {
   /**
@@ -83,10 +82,10 @@ const EXPOSURE_TIMES_SUN = 1.8
 const RECAPTURE = { angle: 0.4 * Math.PI / 180, daylight: 0.02, every: 0.2 }
 
 /** Pseudo-random 0..1 for a cell of the star field */
-const hash = (p: N, k: N) => fract(sin(dot(p, k)).mul(43758.5453))
+const hash = (p: Vec3, k: Vec3) => fract(sin(dot(p, k)).mul(43758.5453))
 
 /** The star field in direction `s` (the stars' own frame): points of light in a few thousand cells, a few bright */
-function starField(s: N) {
+function starField(s: Vec3) {
   const p = s.mul(180).toVar()
   const cell = floor(p).toVar()
   const h = vec3(hash(cell, vec3(127.1, 311.7, 74.7)), hash(cell, vec3(269.5, 183.3, 246.1)), hash(cell, vec3(113.5, 271.9, 124.6))).toVar()
@@ -190,7 +189,7 @@ export default class Sky extends WithEditorHelper(GameObject) implements SkyPart
     })()
 
     const { discSize, stars, showDiscs } = this.uniforms
-    const { sunDirection, moonDirection, daylight, starRotation } = skySystem.uniforms as N
+    const { sunDirection, moonDirection, daylight, starRotation } = skySystem.uniforms
     material.fragmentNode = Fn(() => {
       const rd = normalize(positionWorld.sub(cameraPosition)).toVar()
       // Below the horizon the air's model shows the planet's ground, one flat colour out to a hard line, past the
@@ -354,7 +353,7 @@ export default class Sky extends WithEditorHelper(GameObject) implements SkyPart
 
   update(_delta: number): void {}
 
-  destroy(): void {
+  override destroy(): void {
     this.setLightScene(false)
     skySystem.remove('sky', this)
     this.dome.removeFromParent()

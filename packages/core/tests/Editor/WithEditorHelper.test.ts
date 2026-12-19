@@ -15,7 +15,7 @@ vi.mock('../../src/Editor/EditorHelper', () => ({
       position,
       label,
       attachment,
-      owner: undefined as any,
+      owner: undefined as never,
       dispose: vi.fn(),
     }
   }),
@@ -57,7 +57,7 @@ describe('withEditorHelper', () => {
   beforeEach(() => {
     mockEditor = createMockEditor()
     mockGame = createMockGame(mockEditor)
-    vi.mocked(Game.instance).mockReturnValue(mockGame as any)
+    vi.mocked(Game.instance).mockReturnValue(mockGame as never)
   })
 
   describe('registerEditorHelper', () => {
@@ -92,7 +92,7 @@ describe('withEditorHelper', () => {
 
     it('is a no-op when no editor is active', () => {
       mockGame = createMockGame(undefined)
-      vi.mocked(Game.instance).mockReturnValue(mockGame as any)
+      vi.mocked(Game.instance).mockReturnValue(mockGame as never)
       const obj = new TestObject()
 
       obj.registerEditorHelper(new Vector3(), 'NoEditor')

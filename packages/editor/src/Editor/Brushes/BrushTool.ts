@@ -16,11 +16,11 @@ import {
   BufferGeometry,
   Line,
   LineBasicMaterial,
-  Mesh,
   Raycaster,
   Vector2,
   Vector3,
 } from 'three'
+import { engineUserData, isMesh } from '../three'
 import { loadVegetationGroups } from './vegetationFiles'
 
 /*
@@ -58,7 +58,8 @@ const DEFAULTS: BrushSettings = {
 
 function loadSettings(): BrushSettings {
   try {
-    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}')
+    // Saved by this tool: its settings, or whatever an older version kept
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<BrushSettings> | null
     return {
       ...DEFAULTS,
       ...saved,
@@ -331,7 +332,7 @@ export default class BrushTool extends EventEmitter {
     const visit = (o: Object3D) => {
       if (!o.visible || o.userData.isEditorInternal || o.userData[SCATTER_MESH_FLAG] || terrains.has(o))
         return
-      if (o instanceof Mesh && o.userData.editorHelper?.mesh !== o)
+      if (isMesh(o) && engineUserData(o).editorHelper?.mesh !== o)
         out.push(o)
       o.children.forEach(visit)
     }

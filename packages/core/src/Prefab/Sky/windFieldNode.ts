@@ -1,3 +1,4 @@
+import type { Float, Uint, Vec2, Vec3 } from '../../Shaders/Nodes/types'
 import * as tsl from 'three/tsl'
 import { HalfFloatType, LinearFilter, RenderTarget, Vector2 } from 'three/webgpu'
 import Game from '../../Game'
@@ -5,9 +6,7 @@ import { drawQuad, quadMaterial } from './quad'
 import { skyState } from './skyState'
 import { LATTICE_SHIFT, WIND_FIELD } from './windField'
 
-// TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
-const { clamp, cos, float, floor, Fn, int, mix, select, sin, texture, uint, uniform, uv, vec2, vec3, vec4 } = tsl as any
-type N = any
+const { clamp, cos, float, floor, Fn, int, mix, select, sin, texture, uint, uniform, uv, vec2, vec3, vec4 } = tsl
 
 /** What the shaders need of the wind field, copied from skyState each frame (Grass) */
 export function createWindFieldUniforms() {
@@ -25,17 +24,17 @@ export function createWindFieldUniforms() {
 export type WindFieldUniforms = ReturnType<typeof createWindFieldUniforms>
 
 /** latticeHash (windField.ts) in the shaders: integer maths, so the same on every GPU and the CPU */
-function latticeHash(ix: N, iy: N, iz: N) {
+function latticeHash(ix: Uint, iy: Uint, iz: Uint) {
   const h = ix.mul(uint(0x8DA6B343)).bitXor(iy.mul(uint(0xD8163841))).bitXor(iz.mul(uint(0xCB1AB31F))).toVar()
   h.assign(h.bitXor(h.shiftRight(uint(16))).mul(uint(0x7FEB352D)))
   h.assign(h.bitXor(h.shiftRight(uint(15))).mul(uint(0x846CA68B)))
   return h.bitXor(h.shiftRight(uint(16)))
 }
 
-const fade = (t: N) => t.mul(t).mul(t).mul(t.mul(t.mul(6).sub(15)).add(10))
+const fade = (t: Float) => t.mul(t).mul(t).mul(t.mul(t.mul(6).sub(15)).add(10))
 
 /** perlin3 (windField.ts) in the shaders */
-const gradientNoise3 = Fn(([p]: [N]) => {
+const gradientNoise3 = Fn(([p]: [Vec3]) => {
   const cell = floor(p).toVar()
   const f = p.sub(cell).toVar()
   const base = vec3(int(cell.x).add(LATTICE_SHIFT), int(cell.y).add(LATTICE_SHIFT), int(cell.z).add(LATTICE_SHIFT))
@@ -54,9 +53,9 @@ const gradientNoise3 = Fn(([p]: [N]) => {
   return mix(mix(x00, x10, v), mix(x01, x11, v), w).mul(0.7)
 })
 
-function fbm(px: N, pz: N, t: N, seed: number) {
+function fbm(px: Float, pz: Float, t: Float, seed: number) {
   const weight = WIND_FIELD.octaves.reduce((sum, [, w]) => sum + w, 0)
-  let sum: N = float(0)
+  let sum: Float = float(0)
   for (const [frequency, w] of WIND_FIELD.octaves)
     sum = sum.add(gradientNoise3(vec3(px.mul(frequency).add(seed), pz.mul(frequency).sub(seed), t.add(seed * 1.7))).mul(w))
   return sum.div(weight)
@@ -66,7 +65,7 @@ function fbm(px: N, pz: N, t: N, seed: number) {
  * The wind's velocity (x, z) at world `xz`: `velocity` (the Wind's) scaled and turned by the field, as windFieldAt
  * (windField.ts) has it on the CPU
  */
-export function windFieldNode(u: WindFieldUniforms, xz: N, velocity: N): N {
+export function windFieldNode(u: WindFieldUniforms, xz: Vec2, velocity: Vec2): Vec2 {
   const px = xz.x.add(u.drift.x.mul(WIND_FIELD.travel)).div(WIND_FIELD.size)
   const pz = xz.y.add(u.drift.y.mul(WIND_FIELD.travel)).div(WIND_FIELD.size)
   const t = u.time.mul(WIND_FIELD.evolve)
@@ -130,7 +129,7 @@ export class WindFieldTexture {
    * The wind (x, z) at world `xz`, as a node: from the texture where it covers, the Wind's velocity scaled by `scale`
    * (e.g. an eased version of it) relative to the texture's elsewhere. Read in vertex shaders too (level 0)
    */
-  sample(xz: N): N {
+  sample(xz: Vec2): Vec2 {
     const at = xz.sub(this.origin).div(this.extent).toVar()
     const inside = at.x.greaterThan(0).and(at.y.greaterThan(0)).and(at.x.lessThan(1)).and(at.y.lessThan(1))
     return select(inside, this.textureNode.sample(at).level(float(0)).xy, this.velocity)
@@ -155,7 +154,7 @@ export function windFieldTexture(): WindFieldTexture {
  * (blue at half of it or less, green as the Wind, yellow to red at 1.5 times it or more), with faint streaks moving
  * along its direction
  */
-export function windHeatmap(xz: N, time: N): N {
+export function windHeatmap(xz: Vec2, time: Float): Vec3 {
   const wind = windFieldTexture()
   const local = wind.sample(xz).toVar()
   const mean = wind.velocity.length().max(0.01)

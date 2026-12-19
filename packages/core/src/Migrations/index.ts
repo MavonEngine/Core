@@ -1,3 +1,4 @@
+import type { MavonEngineConfig } from '../Plugins/ProjectConfig.js'
 import type { Migration, MigrationContext } from './migrations.js'
 import type { FileChange } from './ProjectFiles.js'
 import { compareVersions, parseVersion } from '../Plugins/compat.js'
@@ -32,7 +33,7 @@ export function migrationsFor(coreVersion: string, migrations: Migration[] = MIG
 
 /** The ids in `migrations` of the project's mavonengine.json */
 export function recordedMigrations(files: ProjectFiles): string[] {
-  const recorded = files.readJson(CONFIG)?.migrations
+  const recorded = files.readJson<MavonEngineConfig>(CONFIG)?.migrations
   return Array.isArray(recorded)
     ? recorded.filter(id => typeof id === 'string')
     : []
@@ -55,7 +56,7 @@ export function applyMigrations(ctx: MigrationContext, pending: Migration[], mig
   for (const migration of pending)
     migration.run(ctx)
 
-  const config = ctx.files.readJson(CONFIG) ?? { plugins: {} }
+  const config = ctx.files.readJson<MavonEngineConfig>(CONFIG) ?? { plugins: {} }
   const recorded = new Set(recordedMigrations(ctx.files))
   const ids = migrationsFor(ctx.versions.core, migrations).map(migration => migration.id)
   if (ids.some(id => !recorded.has(id))) {

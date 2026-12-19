@@ -33,7 +33,7 @@ class SkyStateObject extends GameObject {
 
   update(_delta: number): void {}
 
-  destroy(): void {
+  override destroy(): void {
     if (this.part === 'clock')
       skyState.useClock(undefined)
     else if (this.part === 'wind')

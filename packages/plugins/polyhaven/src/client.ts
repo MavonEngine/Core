@@ -26,14 +26,14 @@ export function prepareTextures(game: Pick<Game, 'resources'>, imported: Importe
       continue
     for (const map of Object.keys(TEXTURE_MAPS) as (keyof typeof TEXTURE_MAPS)[]) {
       const item = game.resources.items[textureResource(entry.id, map)] as unknown
-      if (!(item instanceof Texture) || prepared.has(item))
+      if (!(item instanceof Texture) || prepared.has(item as Texture))
         continue
       item.wrapS = RepeatWrapping
       item.wrapT = RepeatWrapping
       if (map === 'diff')
         item.colorSpace = SRGBColorSpace
       item.needsUpdate = true
-      prepared.add(item)
+      prepared.add(item as Texture)
     }
   }
 }

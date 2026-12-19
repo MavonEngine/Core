@@ -519,7 +519,7 @@ export default class Water extends WithEditorHelper(GameObject) {
 
   update(_delta: number): void {}
 
-  destroy(): void {
+  override destroy(): void {
     Game.instance().off('beforeRender', this.onFrame)
     this.stopUnderwater()
     this.stopShore()

@@ -41,7 +41,7 @@ class Welcome extends Mailable {
     return 'Welcome'
   }
 
-  text() {
+  override text() {
     return 'Hi'
   }
 }

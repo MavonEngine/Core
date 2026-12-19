@@ -16,7 +16,7 @@ export interface PanelOptions {
   /** Double-clicking a card opens a preview of it, once imported */
   preview?(entry: ImportedAsset): void
   /** Dropping a card on the viewport, when given */
-  drop?: DropHandler<any>
+  drop?: DropHandler<unknown>
   /** Call `listener` when an import comes in from elsewhere, e.g. a tool, to show it. Returns its removal */
   subscribe?(listener: () => void): () => void
   fetch?: typeof fetch

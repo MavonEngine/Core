@@ -3,6 +3,7 @@
 import type { NodeDefinition, NodeEvalContext, NodeRunContext } from '@mavonengine/core/Graph/NodeRegistry'
 import type { GraphValue } from '@mavonengine/core/Graph/types'
 import type { ClientPluginContext } from '@mavonengine/core/Plugins/types'
+import type { Mock } from 'vitest'
 import type { SubscriptionInfo } from '../src/protocol'
 import { STORAGE_KEY } from '@mavonengine/auth/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -163,7 +164,7 @@ describe('the stripe graph nodes', () => {
 })
 
 describe('the nodes in the browser', () => {
-  let fetchMock: ReturnType<typeof vi.fn>
+  let fetchMock: Mock<(url: string, init: { headers: Record<string, string>, body: string }) => Promise<Response>>
 
   function setUp() {
     const nodes = new Map<string, Node>()

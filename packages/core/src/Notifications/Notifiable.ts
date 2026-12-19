@@ -68,6 +68,8 @@ export function account(id: string): Notifiable {
   }
 }
 
+// A mixin's base class must take `...args: any[]` (TS2545), so the classes it mixes into keep their constructors
+// eslint-disable-next-line ts/no-explicit-any
 type AbstractConstructor<T = object> = abstract new (...args: any[]) => T
 
 /**

@@ -1,3 +1,4 @@
+import type { RequestListener } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { createServer, request as httpRequest } from 'node:http'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -5,7 +6,7 @@ import RequestLog from '../../../../src/Networking/Server/Stats/RequestLog'
 
 let server: ReturnType<typeof createServer> | undefined
 
-async function listen(handler: Parameters<typeof createServer>[0]) {
+async function listen(handler: RequestListener) {
   server = createServer(handler)
   const log = new RequestLog()
   log.attach(server)

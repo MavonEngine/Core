@@ -1,12 +1,13 @@
 import type { PushPoints } from '../../Shaders/Nodes/pushPoints'
+import type { Bool, Float, Vec2 } from '../../Shaders/Nodes/types'
 import * as tsl from 'three/tsl'
 import { Color, DoubleSide, MeshStandardNodeMaterial, Vector2, Vector3, Vector4 } from 'three/webgpu'
 import { valueNoise2D } from '../../Shaders/Nodes/noise'
+import { retype } from '../../Shaders/Nodes/types'
 import { cloudReflection } from '../Sky/Clouds'
 import { RING_GROWTH } from './waterGeometry'
 import { MAX_SHAPE_POINTS } from './waterShape'
 
-// TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
 const {
   abs,
   Discard,
@@ -48,8 +49,8 @@ const {
   viewportDepthTexture,
   viewportSharedTexture,
   modelWorldMatrix,
-} = tsl as any
-type N = any
+} = tsl
+type Reflector = ReturnType<typeof tsl.reflector>
 
 /** Waves summed for the surface */
 export const WAVE_COUNT = 4
@@ -107,7 +108,7 @@ export type WaterUniforms = ReturnType<typeof createWaterUniforms>
  * Evaluated at the vertices for the shape, and again per pixel for the light, so it looks as fine-grained as the
  * waves are whatever the mesh's resolution
  */
-function gerstner(u: WaterUniforms, xz: N, spacing?: N) {
+function gerstner(u: WaterUniforms, xz: Vec2, spacing?: Float) {
   const offset = vec3(0).toVar()
   const nx = float(0).toVar()
   const nz = float(0).toVar()
@@ -138,29 +139,29 @@ function gerstner(u: WaterUniforms, xz: N, spacing?: N) {
 }
 
 /** The outline's points as the shaders read them, one array per water's uniforms */
-const outlines = new WeakMap<WaterUniforms, N>()
+const outlines = new WeakMap<WaterUniforms, ReturnType<typeof uniformArray<'vec2'>>>()
 
 /**
  * Whether world (x, z) is in the water: inside its outline (even-odd: how many of its edges a ray along +x crosses),
  * or anywhere for an ocean
  */
-export function insideOutline(u: WaterUniforms, xz: N): N {
+export function insideOutline(u: WaterUniforms, xz: Vec2): Bool {
   let shape = outlines.get(u)
   if (!shape) {
-    shape = uniformArray(u.shapePoints, 'vec2')
+    shape = uniformArray<'vec2'>(u.shapePoints, 'vec2')
     outlines.set(u, shape)
   }
   const points = shape
   return Fn(() => {
     const p = vec2(xz).toVar()
     const inside = int(0).toVar()
-    Loop(MAX_SHAPE_POINTS, ({ i }: { i: N }) => {
-      If(i.greaterThanEqual(u.shapeCount), () => {
+    Loop(MAX_SHAPE_POINTS, ({ i }) => {
+      If(i.greaterThanEqual(retype<'int'>(u.shapeCount)), () => {
         tsl.Break()
       })
       const a = points.element(i).toVar()
       const b = points.element(select(i.equal(int(u.shapeCount).sub(1)), int(0), i.add(1))).toVar()
-      const crosses = a.y.greaterThan(p.y).notEqual(b.y.greaterThan(p.y))
+      const crosses = retype<'int'>(a.y.greaterThan(p.y)).notEqual(retype<'int'>(b.y.greaterThan(p.y)))
       If(crosses.and(p.x.lessThan(b.x.sub(a.x).mul(p.y.sub(a.y)).div(b.y.sub(a.y)).add(a.x))), () => {
         inside.assign(int(1).sub(inside))
       })
@@ -175,7 +176,7 @@ export function insideOutline(u: WaterUniforms, xz: N): N {
  * Behind it, the scene shows through bent by the waves and tinted by how deep the water is there (from the scene's
  * depth), fading to the deep colour; where it meets the ground or anything standing in it, foam
  */
-export function createWaterMaterial(u: WaterUniforms, push: PushPoints, reversedDepth: boolean, terrainReflection?: N): MeshStandardNodeMaterial {
+export function createWaterMaterial(u: WaterUniforms, push: PushPoints, reversedDepth: boolean, terrainReflection?: Reflector): MeshStandardNodeMaterial {
   // Both sides: from under the water its surface shows too
   const material = new MeshStandardNodeMaterial({
     transparent: true,
@@ -212,7 +213,7 @@ export function createWaterMaterial(u: WaterUniforms, push: PushPoints, reversed
     }
     const slope = ripple(0.9, 0.35, [1, 0.4]).add(ripple(2.3, 0.6, [-0.5, 1])).mul(u.ripples.mul(0.12))
     // Rings spreading from the push points
-    push.forEach(vec3(xz.x, 0, xz.y), (influence: N, dist: N, point: N) => {
+    push.forEach(vec3(xz.x, 0, xz.y), (influence, dist, point) => {
       const away = xz.sub(point.xz).div(max(dist, 0.001))
       slope.addAssign(away.mul(cos(dist.mul(8).sub(u.time.mul(4)))).mul(influence).mul(0.35))
     })
@@ -223,7 +224,7 @@ export function createWaterMaterial(u: WaterUniforms, push: PushPoints, reversed
   material.normalNode = transformNormalToView(surfaceNormal.mul(faceDirection))
 
   /** How much water lies between the surface and the scene behind it, along the view, at screen point `at` */
-  const thicknessAt = (at: N) => {
+  const thicknessAt = (at: Vec2) => {
     const raw = viewportDepthTexture(at).x
     const depth = reversedDepth
       ? float(1).sub(raw)
@@ -263,7 +264,7 @@ export function createWaterMaterial(u: WaterUniforms, push: PushPoints, reversed
   let mirrored = clouds.rgb
   let cover = clouds.a
   if (terrainReflection) {
-    terrainReflection.uvNode = terrainReflection.uvNode.add(calm.xz.mul(0.05))
+    terrainReflection.uvNode = terrainReflection.uvNode!.add(calm.xz.mul(0.05))
     mirrored = mix(clouds.rgb, terrainReflection.rgb, terrainReflection.a)
     cover = max(clouds.a, terrainReflection.a)
   }

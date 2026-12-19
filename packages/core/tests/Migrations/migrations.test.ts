@@ -1,4 +1,6 @@
 import type { Migration } from '../../src/Migrations'
+import type { MavonEngineConfig } from '../../src/Plugins/ProjectConfig'
+import type { PackageJson } from '../../src/Utils/json'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -15,7 +17,7 @@ function write(path: string, content: unknown) {
 }
 
 const read = (path: string) => readFileSync(join(root, path), 'utf8')
-const readJson = (path: string) => JSON.parse(read(path))
+const readJson = (path: string) => JSON.parse(read(path)) as PackageJson & MavonEngineConfig
 function ctx(core = '0.0.25', cli = '0.0.6') {
   return {
     files: new ProjectFiles(root),
@@ -105,7 +107,7 @@ describe('migrations', () => {
 
     const pkg = readJson('package.json')
     expect(pkg.scripts).toEqual({ 'dev': 'mavonengine dev', 'dev:server': 'npm run dev --prefix server', 'build': 'npm run build --workspaces' })
-    expect(Object.keys(pkg.scripts)).toEqual(['dev', 'dev:server', 'build'])
+    expect(Object.keys(pkg.scripts!)).toEqual(['dev', 'dev:server', 'build'])
     expect(pkg.devDependencies).toEqual({ '@mavonengine/cli': '0.0.6', '@mavonengine/editor': '0.0.8', 'eslint': '^10.1.0' })
     expect(read('client/index.html')).toContain('<title>%MAVONENGINE_APP_NAME%</title>')
     expect(readJson('mavonengine.json')).toEqual({
