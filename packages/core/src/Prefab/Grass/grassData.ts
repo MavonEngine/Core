@@ -28,6 +28,10 @@ export interface GrassProps {
   sway: number
   /** How far the Wind bends them, times the usual */
   windResponse: number
+  /** How rough the blades are, 0 – 1: smoother ones catch the sun, the moon and lamps in brighter, sharper glints */
+  roughness: number
+  /** How much light comes through a blade lit from behind, 0 – 1 */
+  translucency: number
   /** Full detail out to here (m), fewer and wider blades past it */
   lodDistance: number
   /** Drawn out to here (m), thinning out over its last fifth */
@@ -51,6 +55,8 @@ export const GRASS_DEFAULTS: GrassProps = {
   colorVariation: 0.3,
   sway: 0.25,
   windResponse: 1,
+  roughness: 0.45,
+  translucency: 0.5,
   lodDistance: 25,
   maxDistance: 70,
   castShadow: false,
@@ -63,6 +69,8 @@ export function grassPropsFrom(props?: Record<string, unknown>): GrassProps {
   out.size = Math.min(4096, Math.max(1, out.size))
   out.cellSize = Math.min(8, Math.max(0.1, out.cellSize))
   out.bladesPerSquareMeter = Math.min(1000, Math.max(0, out.bladesPerSquareMeter))
+  out.roughness = Math.min(1, Math.max(0.05, out.roughness))
+  out.translucency = Math.min(1, Math.max(0, out.translucency))
   out.height = [
     Math.max(0.01, Math.min(...out.height)),
     Math.max(0.01, ...out.height),

@@ -6,7 +6,7 @@ import type { VegetationLayer } from '../vegetation'
 import type { WaterSurface } from '../waterSurfaces'
 import type { BladeChunk } from './grassBlades'
 import type { GrassProps } from './grassData'
-import { Box3, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, Sphere, Vector3 } from 'three'
+import { Box3, Group, InstancedBufferAttribute, InstancedBufferGeometry, MathUtils, Mesh, Sphere, Vector3 } from 'three'
 import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
 import { collectPushPoints, PushPoints } from '../../Shaders/Nodes/pushPoints'
@@ -17,7 +17,7 @@ import { retainWindField } from '../Sky/windFieldNode'
 import { worldWaters } from '../waterSurfaces'
 import { buildBladeChunk, CHUNK_SIZE, chunksPerSide } from './grassBlades'
 import { DensityMap, densityResolution, GRASS_DEFAULTS, grassPropsFrom } from './grassData'
-import { bladeGeometry, createGrassMaterial, createGrassUniforms } from './grassMaterial'
+import { bladeGeometry, createGrassMaterial, createGrassUniforms, WAVE_LENGTH } from './grassMaterial'
 
 const MAX_PUSH_POINTS = 32
 /** Seconds the grass takes to feel (about two thirds of the way) a Wind coming or going */
@@ -84,7 +84,7 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
       this.map.paint(0, 0, this.props.size * 0.4, 1, 0.5, false)
 
     templates ??= {
-      near: bladeGeometry(4),
+      near: bladeGeometry(5),
       far: bladeGeometry(1),
     }
     this.nearMaterial = createGrassMaterial(this.uniforms, this.pushPoints, 1)
@@ -198,6 +198,9 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
     u.sway.value = p.sway
     u.windResponse.value = p.windResponse
     u.maxDistance.value = p.maxDistance
+    u.translucency.value = p.translucency
+    this.nearMaterial.roughness = p.roughness
+    this.farMaterial.roughness = p.roughness
     for (const chunk of this.chunks.values()) {
       if (chunk.mesh) {
         chunk.mesh.castShadow = p.castShadow
@@ -212,6 +215,14 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
     // The wind, place by place, drawn around the camera once a frame for every grass layer. The grass eases into a Wind
     // coming or going rather than snapping to it
     u.windShare.value += ((skyState.wind ? 1 : 0) - u.windShare.value) * (1 - Math.exp(-delta / WIND_EASE))
+    // The waves go the way the Wind is set to blow (not its wandering now: turning them would swing the waves far from
+    // the origin about it), as far as the air moved this frame
+    const wind = skyState.wind
+    if (wind) {
+      const from = MathUtils.degToRad(wind.from)
+      u.waveDirection.value.set(-Math.sin(from), Math.cos(from))
+    }
+    u.wavePhase.value = (u.wavePhase.value + skyState.windVelocity.length() * u.windShare.value * delta) % WAVE_LENGTH
     const world = Game.instance().world?.entities.items.values() ?? []
     this.pushPoints.set(collectPushPoints(world, this.extraPushPoints, MAX_PUSH_POINTS))
 
@@ -429,6 +440,8 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
       slider('colour variation', 0, 1, 0.01, () => p.colorVariation, v => look(() => p.colorVariation = v)),
       slider('sway', 0, 1, 0.01, () => p.sway, v => look(() => p.sway = v)),
       slider('wind response', 0, 3, 0.05, () => p.windResponse, v => look(() => p.windResponse = v)),
+      slider('roughness', 0.05, 1, 0.01, () => p.roughness, v => look(() => p.roughness = v)),
+      slider('translucency', 0, 1, 0.01, () => p.translucency, v => look(() => p.translucency = v)),
       slider('detail distance (m)', 5, 200, 1, () => p.lodDistance, v => look(() => p.lodDistance = v)),
       slider('max distance (m)', 10, 400, 1, () => p.maxDistance, v => look(() => p.maxDistance = v)),
       {
