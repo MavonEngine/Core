@@ -38,6 +38,7 @@
     "build": "vite build && tsc -p tsconfig.build.json",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
+    "typecheck": "tsc -p tsconfig.check.json",
     "test": "vitest",
     "test:ui": "vitest --ui --coverage.enabled true --coverage.reporter html",
     "test:coverage": "vitest --coverage.enabled true --coverage.reporter json-summary",

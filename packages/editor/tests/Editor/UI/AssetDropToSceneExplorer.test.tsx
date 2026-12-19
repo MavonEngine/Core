@@ -91,13 +91,13 @@ function makeGame(editor: MockEditor, scene: Scene) {
     canvas,
     editor,
     resources: {
-      items: {} as Record<string, any>,
-      sources: [] as any[],
+      items: {} as Record<string, unknown>,
+      sources: [] as never[],
       on: vi.fn(),
       off: vi.fn(),
     },
     world: {
-      add: vi.fn(),
+      add: vi.fn<(objects: Record<string, unknown>) => void>(),
     },
     rayCaster: {
       setFromCamera: vi.fn(),
@@ -136,8 +136,8 @@ describe('dropped assets appear in SceneExplorer', () => {
     editor = new MockEditor()
     scene = new Scene()
     game = makeGame(editor, scene)
-    ;(window as any).Game = game
-    vi.mocked(Game.instance).mockReturnValue(game as any)
+    window.Game = game as never
+    vi.mocked(Game.instance).mockReturnValue(game as never)
   })
 
   afterEach(() => {
@@ -354,7 +354,7 @@ describe('dropped assets appear in SceneExplorer', () => {
     })
 
     it('lists the built-in prefabs and the ones plugins registered', () => {
-      ;(editor as any).activeAssetCategory = 'Prefabs'
+      ;(editor as { activeAssetCategory: string }).activeAssetCategory = 'Prefabs'
       render(<Assets />)
 
       screen.getByText('Water')

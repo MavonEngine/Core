@@ -49,6 +49,7 @@
     "dev": "node scripts/generate-version.js && node scripts/clean-buildinfo.js && tsc -p tsconfig.build.json --watch",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
+    "typecheck": "tsc -p tsconfig.check.json",
     "bench": "vitest bench",
     "test": "vitest",
     "test:ui": "vitest --ui --coverage.enabled true --coverage.reporter html",

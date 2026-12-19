@@ -1,6 +1,6 @@
 import type { Material } from 'three'
+import { isMesh } from '@mavonengine/core/Utils/three'
 import { useEffect, useState } from 'react'
-import { Mesh } from 'three'
 
 interface SceneStats {
   fps: number
@@ -33,7 +33,7 @@ export function useSceneStats(intervalMs = 500): SceneStats {
       const materialSet = new Set<Material>()
       game.scene.traverse((obj) => {
         objectCount++
-        if (obj instanceof Mesh) {
+        if (isMesh(obj)) {
           if (Array.isArray(obj.material)) {
             obj.material.forEach(m => materialSet.add(m))
           }

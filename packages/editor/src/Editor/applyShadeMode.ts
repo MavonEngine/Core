@@ -1,7 +1,8 @@
 import type { Material, Object3D } from 'three'
 import type { ShadeMode } from '../Editor'
 import { isAutoLodMesh } from '@mavonengine/core/AutoLod/AutoLodMesh'
-import { Mesh, MeshBasicMaterial } from 'three'
+import { isMesh } from '@mavonengine/core/Utils/three'
+import { MeshBasicMaterial } from 'three'
 
 /** What meshes without Auto LOD show in the `lod` mode */
 const LOD_OTHER_COLOR = 0x6B6B6B
@@ -14,7 +15,7 @@ export function applyShadeMode(
   flatColors: Map<string, number>,
 ) {
   root.traverse((child) => {
-    if (!(child instanceof Mesh))
+    if (!isMesh(child))
       return
 
     // Auto LOD meshes show their levels themselves (see `setAutoLodView()`): with their own material underneath

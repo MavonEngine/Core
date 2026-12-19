@@ -1,8 +1,9 @@
 import type { AnimationAction, AnimationClip, Material, MeshBasicMaterial, Object3D } from 'three'
 import type { ShadeMode } from '../../../Editor'
 import Game from '@mavonengine/core/Game'
+import { isMesh } from '@mavonengine/core/Utils/three'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AmbientLight, AnimationMixer, Box3, DirectionalLight, LoopOnce, LoopRepeat, Mesh, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three'
+import { AmbientLight, AnimationMixer, Box3, DirectionalLight, LoopOnce, LoopRepeat, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { applyShadeMode } from '../../applyShadeMode'
@@ -54,7 +55,7 @@ export default ({ model, animations, resource }: { model: Object3D, animations?:
     const materials = new Set<string>()
 
     model.traverse((obj) => {
-      if (!(obj instanceof Mesh))
+      if (!isMesh(obj))
         return
       meshes++
       const geo = obj.geometry

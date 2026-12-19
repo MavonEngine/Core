@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { SyncSource, SyncState } from '../../../src/Editor/Network/SyncStore'
 import NetRecorder from '@mavonengine/core/Networking/Debug/NetRecorder'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,8 +9,8 @@ import { describeConnectError, describeRecord, filterRecords, formatBytes, forma
 import NetworkPanel from '../../../src/Editor/UI/Network/NetworkPanel'
 
 /** A server that sends `snapshot` once, when watched */
-function sends(snapshot: any) {
-  return (update: (state: { sync?: any }) => void) => {
+function sends(snapshot: SyncState['sync']): SyncSource {
+  return (update) => {
     update({ sync: snapshot })
     return () => {}
   }
@@ -86,12 +87,12 @@ beforeEach(() => {
     setOptions: vi.fn(),
     on: vi.fn(),
     off: vi.fn(),
-    sync: new SyncStore(sends(sync as any)),
+    sync: new SyncStore(sends(sync as never)),
   }
 
   fetchMock = vi.fn(async () => new Response('', { status: 404 }))
   vi.stubGlobal('fetch', fetchMock)
-  ;(window as any).Game = {
+  window.Game = {
     editor: { networkOverlay: overlay },
     network: {
       connected: true,
@@ -103,7 +104,7 @@ beforeEach(() => {
         missedStates: 1,
       },
     },
-  }
+  } as never
 })
 
 afterEach(() => {
@@ -227,7 +228,7 @@ describe('networkPanel', () => {
   })
 
   it('says when the tab has no game connection', async () => {
-    delete (window as any).Game.network
+    Reflect.deleteProperty(window.Game, 'network')
     render(<NetworkPanel />)
     fireEvent.change(screen.getByLabelText('Source'), {
       target: { value: 'client' },
@@ -253,7 +254,7 @@ describe('networkPanel', () => {
           account: { id: 'acc-2', name: 'Guest-4821', guest: true },
         },
       ],
-    } as any))
+    } as never))
     render(<NetworkPanel />)
     await settle()
 
@@ -272,7 +273,7 @@ describe('networkPanel', () => {
   })
 
   it('says why the server turned the tab away', async () => {
-    Object.assign((window as any).Game.network, {
+    Object.assign(window.Game.network!, {
       connected: false,
       connectError: { message: 'Connection failed with status code 401.', status: 401 },
     })

@@ -42,6 +42,15 @@ jobs:
     - name: Lint
       run: npm run lint
 
+    # Source and tests: the tests' types are checked too
+    - name: Typecheck core
+      run: npm run typecheck
+      working-directory: ./packages/core
+
+    - name: Typecheck editor
+      run: npm run typecheck
+      working-directory: ./packages/editor
+
     - name: Typecheck bootstrap
       run: npm run typecheck
       working-directory: ./packages/bootstrap

@@ -13,8 +13,9 @@ import { getPrefabs, spawnPrefab } from '@mavonengine/core/Prefab/PrefabRegistry
 import { PRIMITIVE_REGISTRY } from '@mavonengine/core/Prefab/Primitives/index'
 import AssetRenderer from '@mavonengine/core/Renderer/AssetRenderer'
 import { lightType, MODEL_TYPE, prefabType, primitiveType } from '@mavonengine/core/Scene/builtinSceneObjects'
+import { isMesh } from '@mavonengine/core/Utils/three'
 import { useEffect, useRef, useState } from 'react'
-import { Mesh, Plane, Texture, Vector2, Vector3 } from 'three'
+import { Plane, Texture, Vector2, Vector3 } from 'three'
 import { registerBuiltinPrefabs } from '../../builtinPrefabs'
 import { recordPrefabUsage } from '../../recordPrefabUsage'
 import Window from '../Window'
@@ -328,8 +329,8 @@ export default () => {
       )
       window.Game.rayCaster.setFromCamera(coords, window.Game.camera.instance)
       const intersects = window.Game.rayCaster.intersectObjects(window.Game.scene.children, true)
-      const hit = intersects.find(i => i.object instanceof Mesh)
-      if (hit && hit.object instanceof Mesh) {
+      const hit = intersects.find(i => isMesh(i.object))
+      if (hit && isMesh(hit.object)) {
         const mesh = hit.object
         const material = Array.isArray(mesh.material)
           ? mesh.material[0]
