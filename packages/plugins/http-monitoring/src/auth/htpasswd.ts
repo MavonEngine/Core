@@ -30,7 +30,7 @@ export function safeEqual(a: string, b: string): boolean {
 export function verifierFor(hash: string): PasswordVerifier | undefined {
   if (BCRYPT_RE.test(hash)) {
     // $2y$ is Apache's name for $2b$, which bcryptjs knows
-    const normalized = hash.replace(BCRYPT_2Y_RE, '$2b$')
+    const normalized = hash.replace(BCRYPT_2Y_RE, '$$2b$$')
     return password => bcrypt.compare(password, normalized)
   }
 

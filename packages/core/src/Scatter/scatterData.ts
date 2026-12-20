@@ -2,6 +2,7 @@ import type { Collider, World } from '@dimforge/rapier3d-compat'
 import RAPIER from '@dimforge/rapier3d-compat'
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { decodeFloat32, encodeFloat32 } from '../Terrain/codec'
+import { isRecord } from '../Utils/json'
 import { autoLodSettingsOf } from './scatterBrush'
 
 /*
@@ -59,8 +60,11 @@ export interface ScatterInstance {
 }
 
 function vec3(v: unknown, fallback: [number, number, number]): [number, number, number] {
-  return Array.isArray(v) && v.length === 3 && v.every(n => typeof n === 'number' && Number.isFinite(n))
-    ? [v[0], v[1], v[2]]
+  const items: unknown[] = Array.isArray(v)
+    ? v
+    : []
+  return items.length === 3 && items.every((n): n is number => typeof n === 'number' && Number.isFinite(n))
+    ? [items[0], items[1], items[2]]
     : fallback
 }
 
@@ -82,8 +86,8 @@ function colliderFrom(v: unknown): ScatterCollider | undefined {
 /** A scatter layer's props from its saved ones; broken groups are left out */
 export function scatterPropsFrom(props: Record<string, unknown> = {}): ScatterLayerProps {
   const groups = Array.isArray(props.groups)
-    ? props.groups.flatMap((g): ScatterGroup[] => {
-        if (!g || typeof g !== 'object' || typeof g.asset !== 'string' || !g.asset)
+    ? (props.groups as unknown[]).flatMap((g): ScatterGroup[] => {
+        if (!isRecord(g) || typeof g.asset !== 'string' || !g.asset)
           return []
         let instances: number[] = []
         try {
@@ -163,6 +167,14 @@ export function pushInstance(group: Pick<ScatterGroup, 'instances'>, instance: S
   group.instances.push(p.x, p.y, p.z, q.x, q.y, q.z, q.w, s.x, s.y, s.z)
 }
 
+function box(shape: ScatterColliderShape, center: [number, number, number], half: [number, number, number], fit: number): ScatterCollider {
+  return {
+    shape,
+    center,
+    halfSize: [half[0] * fit, half[1] * fit, half[2] * fit],
+  }
+}
+
 /**
  * The collider of an asset from its bounds: `fit` of the box (1 is the whole box). A cylinder stands on the bottom of
  * the bounds, so a fit of 0.2 is a tree's trunk
@@ -188,12 +200,13 @@ export function colliderFromBounds(shape: ScatterColliderShape, fit: number, min
         halfSize: [radius, radius, radius],
       }
     }
+    case 'box':
+    case 'none':
+      return box(shape, center, half, f)
     default:
-      return {
-        shape,
-        center,
-        halfSize: [half[0] * f, half[1] * f, half[2] * f],
-      }
+      // A shape saved data names that isn't one: a box. A new shape has to be handled above
+      shape satisfies never
+      return box(shape, center, half, f)
   }
 }
 
@@ -209,7 +222,11 @@ function colliderDesc(collider: ScatterCollider, scale: Vector3): RAPIER.Collide
       return RAPIER.ColliderDesc.cylinder(hy * sy, hx * Math.max(sx, sz))
     case 'sphere':
       return RAPIER.ColliderDesc.ball(hx * Math.max(sx, sy, sz))
+    case 'none':
+      return undefined
     default:
+      // A shape saved data names that isn't one: no collider. A new shape has to be handled above
+      collider.shape satisfies never
       return undefined
   }
 }

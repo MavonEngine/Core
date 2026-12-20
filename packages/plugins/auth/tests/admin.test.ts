@@ -77,7 +77,7 @@ async function started({ database = true } = {}) {
       userData: { id, name: 'x' },
       close: vi.fn(async () => {}),
     }
-    plugin.onConnection(channel as any, {}, ctx)
+    plugin.onConnection(channel as never, {}, ctx)
     return channel
   }
 
@@ -105,7 +105,7 @@ async function register(get: Awaited<ReturnType<typeof started>>['get'], usernam
         : {}),
     }),
   })
-  return (await res.json()).account as { id: string }
+  return (await res.json() as { account: { id: string } }).account
 }
 
 describe('admin pages', () => {

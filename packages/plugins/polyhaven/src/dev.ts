@@ -29,7 +29,9 @@ import {
  * The plugin's dev entry, in the client's Vite dev server. The editor's panel only ever talks to this, never to Poly
  * Haven: it fetches the asset lists, thumbnails and files once and keeps them in `.mavonengine/plugins/<package>/`,
  * and on import copies the files into the plugin's files directory (`.mavonengine/plugins/<package>/files/`, not
- * committed), which the dev server serves at `/plugins/<package>/`. The release fetches again those the scenes use.
+ * committed), which the dev server serves at `/plugins/<package>/`. The imports whose files aren't there, on a fresh
+ * clone or after a pull, are fetched again when the dev server starts and when mavonengine.json changes. The release
+ * fetches again those the scenes use.
  */
 
 /** How long the asset lists and file lists are used before asking Poly Haven again */
@@ -89,6 +91,14 @@ function writeAtomic(file: string, data: string | Uint8Array) {
 export class PolyHaven {
   /** Thumbnails and downloads under way, so the same file is fetched once however many ask for it */
   private pending = new Map<string, Promise<void>>()
+
+  /** Imports and restores, one after the other: two of the same asset would replace each other's files */
+  private queue: Promise<unknown> = Promise.resolve()
+  /** The restore under way, and whether the options changed since it started */
+  private restoring: Promise<ImportedAsset[]> | undefined
+  private restoreAgain = false
+  /** Imports a restore failed for, as `<id>@<resolution>`: not tried again until the dev server restarts */
+  private unrestorable = new Set<string>()
 
   constructor(private readonly ctx: PolyHavenContext, private readonly fetchImpl: typeof fetch = fetch) {}
 
@@ -216,7 +226,11 @@ export class PolyHaven {
     if (!listed)
       throw new HttpError(404, `Poly Haven has no ${kind.slice(0, -1)} ${id}`)
 
-    const entry = await this.fetchFiles(id, kind, wanted, listed.name)
+    return this.exclusive(() => this.importListed(id, kind, wanted, listed.name))
+  }
+
+  private async importListed(id: string, kind: AssetKind, wanted: Resolution, name: string): Promise<ImportedAsset & { graphCreated?: boolean }> {
+    const entry = await this.fetchFiles(id, kind, wanted, name)
 
     let graphCreated = false
     if (kind === 'textures') {
@@ -238,6 +252,73 @@ export class PolyHaven {
     return { ...entry, graphCreated }
   }
 
+  private exclusive<T>(run: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(run, run)
+    this.queue = result.catch(() => {})
+    return result
+  }
+
+  /** Whether the files an import was recorded with are in the files directory */
+  private present(entry: ImportedAsset): boolean {
+    return existsSync(resolveInside(this.ctx.filesDir, entry.id)!)
+      && Object.values(entry.files).every(path => existsSync(join(this.ctx.filesDir, path)))
+  }
+
+  /**
+   * Fetch again the imports whose files aren't here: they aren't committed, so the imports of a fresh clone, or the
+   * ones someone else made that a pull brought in, are only named in the options. Every import, used by a scene or
+   * not, since the game loads them all in dev. Tells the open pages which ones it restored, and resolves with them.
+   * One that can't be fetched is warned about once and left out. Asked again while it runs, it goes over the options
+   * once more when it is done
+   */
+  restore(): Promise<ImportedAsset[]> {
+    if (this.restoring) {
+      this.restoreAgain = true
+      return this.restoring
+    }
+    this.restoring = (async () => {
+      const restored: ImportedAsset[] = []
+      do {
+        this.restoreAgain = false
+        restored.push(...await this.restoreMissing())
+      } while (this.restoreAgain)
+      if (restored.length)
+        this.ctx.notify('restored', restored)
+      return restored
+    })().finally(() => {
+      this.restoring = undefined
+    })
+    return this.restoring
+  }
+
+  private async restoreMissing(): Promise<ImportedAsset[]> {
+    const restored: ImportedAsset[] = []
+    for (const { id } of importedAssets(this.ctx.options)) {
+      await this.exclusive(async () => {
+        // As the options have it now: an import may have replaced it while this waited
+        const entry = importedAssets(this.ctx.options).find(existing => existing.id === id)
+        // Imported before files moved out of the public directory: those are committed
+        if (!entry || Object.values(entry.files).some(path => path.startsWith('/')) || this.present(entry))
+          return
+        const key = `${entry.id}@${entry.resolution}`
+        if (this.unrestorable.has(key))
+          return
+        this.ctx.logger.info(`fetching ${entry.kind.slice(0, -1)} ${entry.id} at ${entry.resolution}, which the project imported but this machine doesn't have`)
+        try {
+          await this.fetchFiles(entry.id, entry.kind, entry.resolution, entry.name)
+          if (!this.present(entry))
+            throw new Error(`Poly Haven doesn't have the files it was imported with any more`)
+          restored.push(entry)
+        }
+        catch (err) {
+          this.unrestorable.add(key)
+          this.ctx.logger.warn(`could not fetch ${entry.id}: ${(err as Error).message}. Import it again from the Poly Haven panel`)
+        }
+      })
+    }
+    return restored
+  }
+
   /**
    * The files the release needs: those of the imports a scene uses, fetched again when they aren't here (they aren't
    * committed). Paths relative to the files directory
@@ -251,11 +332,10 @@ export class PolyHaven {
       if (!importedResources([entry], path => path).some(resource => usesResource(resource.name)))
         continue
       const dir = resolveInside(this.ctx.filesDir, entry.id)!
-      const present = () => existsSync(dir) && Object.values(entry.files).every(path => existsSync(join(this.ctx.filesDir, path)))
-      if (!present()) {
+      if (!this.present(entry)) {
         this.ctx.logger.info(`fetching ${entry.kind.slice(0, -1)} ${entry.id} at ${entry.resolution} for the release`)
         await this.fetchFiles(entry.id, entry.kind, entry.resolution, entry.name)
-        if (!present())
+        if (!this.present(entry))
           throw new Error(`${entry.id} doesn't have the files it was imported with any more: import it again`)
       }
       shipped.push(...listFiles(dir).map(file => `${entry.id}/${file}`))
@@ -408,7 +488,7 @@ export function polyHavenMiddleware(ctx: PolyHavenContext, polyHaven = new PolyH
       if (req.method === 'POST' && route === 'import' && !arg) {
         let body: { id?: unknown, kind?: unknown, resolution?: unknown }
         try {
-          body = JSON.parse(await readBody(req, 4096))
+          body = JSON.parse(await readBody(req, 4096)) as typeof body
         }
         catch {
           throw new HttpError(400, 'Send { id, kind, resolution } as JSON')
@@ -560,6 +640,9 @@ function polyHavenOf(ctx: PolyHavenContext): PolyHaven {
 
 export default defineDevPlugin({
   name: 'Poly Haven',
+  // The imports this machine doesn't have the files of yet: at the start, and when a pull brought more. Not waited for
+  setup: ctx => void polyHavenOf(ctx).restore(),
+  configChanged: ctx => void polyHavenOf(ctx).restore(),
   middleware: ctx => polyHavenMiddleware(ctx, polyHavenOf(ctx)),
   mcpTools: ctx => polyHavenTools(ctx, polyHavenOf(ctx)),
   release: ctx => new PolyHaven(ctx).release(ctx.usesResource),

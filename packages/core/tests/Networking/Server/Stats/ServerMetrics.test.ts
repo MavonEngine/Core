@@ -1,3 +1,4 @@
+import type { LatencySimulatorOptions } from '../../../../src/Networking/Server/LatencySimulator'
 import { describe, expect, it, vi } from 'vitest'
 import BaseGame from '../../../../src/BaseGame'
 import Player from '../../../../src/Networking/Entities/Player'
@@ -9,15 +10,15 @@ class TestPlayer extends Player {
   maxHealth = 100
   takeDamage(_amount: number): void { }
   heal(_amount: number): void { }
-  update(_delta: number): void { }
+  override update(_delta: number): void { }
 }
 
-function makeMetrics(latencySimulation?: any) {
+function makeMetrics(latencySimulation?: Required<LatencySimulatorOptions>) {
   const logger = {
     info: vi.fn(),
     debug: vi.fn(),
     warn: vi.fn(),
-  } as any
+  } as never
   const game = new BaseGame(null)
   game.world = new ServerWorld()
 
@@ -81,7 +82,7 @@ describe('serverMetrics', () => {
           }),
         },
       },
-    } as any
+    } as never
     addPlayer(game, 'bot')
 
     const [connected, bot] = metrics.snapshot().players
@@ -100,10 +101,10 @@ describe('serverMetrics', () => {
 
     addPlayer(game, 'p1').channel = {
       userData: { id: 'acc-1', name: 'Ada', session: 'abc123' },
-    } as any
+    } as never
     addPlayer(game, 'p2').channel = {
       userData: { id: 'acc-2', name: 'Guest-4821', guest: true },
-    } as any
+    } as never
     addPlayer(game, 'bot')
 
     expect(metrics.snapshot().players.map(player => player.account)).toEqual([

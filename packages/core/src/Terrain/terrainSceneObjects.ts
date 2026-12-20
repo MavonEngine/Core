@@ -33,7 +33,7 @@ export class TerrainBody extends GameObject {
 
   update(_delta: number): void {}
 
-  destroy(): void {
+  override destroy(): void {
     this.collider.destroy()
     super.destroy()
   }
@@ -56,7 +56,7 @@ export class ScatterBody extends GameObject {
 
   update(_delta: number): void {}
 
-  destroy(): void {
+  override destroy(): void {
     removeColliders(this.world, this.colliders)
     super.destroy()
   }

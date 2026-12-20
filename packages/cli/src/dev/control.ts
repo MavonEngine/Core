@@ -74,7 +74,7 @@ export function startDevControl(installer: PluginInstaller): Promise<DevControl>
     if (req.method === 'POST' && req.url === '/install') {
       let packages: unknown
       try {
-        ({ packages } = JSON.parse(await readBody(req)))
+        ({ packages } = JSON.parse(await readBody(req)) as Record<string, unknown>)
       }
       catch {
         reply(400, { error: 'Expected a JSON body' })

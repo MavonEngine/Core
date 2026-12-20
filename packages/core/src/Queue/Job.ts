@@ -60,7 +60,8 @@ export default abstract class Job<TData = unknown> {
 }
 
 /** A job class, as given to `queue.register()` */
-export type JobClass<T extends Job<any> = Job<any>> = (new (data: any) => T) & { readonly name: string, jobName?: string }
+// `never`: a job class takes the data of its own job, whatever that is
+export type JobClass<T extends Job = Job> = (new (data: never) => T) & { readonly name: string, jobName?: string }
 
 /** The name a job class is stored under */
 export function jobNameOf(job: JobClass): string {

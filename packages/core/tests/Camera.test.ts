@@ -36,7 +36,7 @@ describe('camera', () => {
   beforeEach(() => {
     mockGame.scene = new Scene()
     mockGame.renderer.xrPresenting = false
-    camera = new Camera(new Object3D() as any)
+    camera = new Camera(new Object3D() as never)
   })
 
   it('puts the camera in a rig in the scene, at the same spot as before', () => {

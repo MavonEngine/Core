@@ -1,3 +1,5 @@
+import type { EditorPluginContext } from '@mavonengine/core/Plugins/types'
+import type { Mock } from 'vitest'
 // @vitest-environment jsdom
 
 import type { ChatMessage } from '../src/protocol'
@@ -218,7 +220,7 @@ describe('chat client plugin', () => {
       on: vi.fn((event: string, callback: (data: unknown) => void) => void handlers.set(event, callback)),
       emit: vi.fn(),
     }
-    const instance: any = {
+    const instance: { trigger: Mock, network?: { socket: unknown } } = {
       trigger: vi.fn(),
     }
     const ctx = {
@@ -226,9 +228,9 @@ describe('chat client plugin', () => {
       options,
       package: '@mavonengine/chat',
       logger: null,
-    } as any
+    } as unknown as Omit<EditorPluginContext, 'logger'> & { logger: { error: Mock } | null }
 
-    plugin.setup!(ctx)
+    plugin.setup!(ctx as never)
 
     return {
       ctx,
@@ -236,7 +238,7 @@ describe('chat client plugin', () => {
       instance,
       connect: () => {
         instance.network = { socket }
-        plugin.update!(0.016, ctx)
+        plugin.update!(0.016, ctx as never)
       },
       receive: (event: string, data: unknown) => handlers.get(event)?.(data),
       log: () => Array.from(document.querySelectorAll('.mavonengine-chat-log li'), line => line.textContent),
@@ -248,7 +250,7 @@ describe('chat client plugin', () => {
     const { ctx, socket, connect } = game()
 
     expect(document.querySelector('.mavonengine-chat')).not.toBeNull()
-    plugin.update!(0.016, ctx)
+    plugin.update!(0.016, ctx as never)
     expect(socket.on).not.toHaveBeenCalled()
     expect(sendChat(ctx, 'too early')).toBe(false)
 
@@ -305,9 +307,9 @@ describe('chat client plugin', () => {
       const { connect, receive, instance } = game({ ui: false })
       const heard: unknown[] = []
       // Registered before the game connected
-      chat(instance).onMessage(message => heard.push(['message', message.text]))
-      chat(instance).onNotice(text => heard.push(['notice', text]))
-      const offHistory = chat(instance).onHistory(messages => heard.push([
+      chat(instance as never).onMessage(message => heard.push(['message', message.text]))
+      chat(instance as never).onNotice(text => heard.push(['notice', text]))
+      const offHistory = chat(instance as never).onHistory(messages => heard.push([
         'history',
         messages.map(message => message.text),
       ]))
@@ -340,16 +342,16 @@ describe('chat client plugin', () => {
     it('sends for the game, once it is connected', () => {
       const { connect, socket, instance } = game({ ui: false })
 
-      expect(chat(instance).send('too early')).toBe(false)
+      expect(chat(instance as never).send('too early')).toBe(false)
       connect()
 
-      expect(chat(instance).send('hello')).toBe(true)
+      expect(chat(instance as never).send('hello')).toBe(true)
       expect(socket.emit).toHaveBeenCalledWith('chat:send', { text: 'hello' }, { reliable: true })
     })
 
     it('hands out the chat box, to add lines to or hide', () => {
       const withBox = game()
-      const box = chat(withBox.instance).box!
+      const box = chat(withBox.instance as never).box!
 
       box.notice('Welcome to the server')
       expect(withBox.log()).toEqual(['Welcome to the server'])
@@ -364,8 +366,8 @@ describe('chat client plugin', () => {
       const first = game({ ui: false })
       const second = game({ ui: false })
 
-      expect(chat(first.instance)).toBe(chat(first.instance))
-      expect(chat(first.instance)).not.toBe(chat(second.instance))
+      expect(chat(first.instance as never)).toBe(chat(first.instance as never))
+      expect(chat(first.instance as never)).not.toBe(chat(second.instance as never))
     })
 
     it('keeps going when a listener throws', () => {
@@ -374,16 +376,16 @@ describe('chat client plugin', () => {
         error: vi.fn(),
       }
       const heard: string[] = []
-      chat(instance).onMessage(() => {
+      chat(instance as never).onMessage(() => {
         throw new Error('boom')
       })
-      chat(instance).onMessage(message => heard.push(message.text))
+      chat(instance as never).onMessage(message => heard.push(message.text))
       connect()
 
       receive('chat:message', said('still heard'))
 
       expect(heard).toEqual(['still heard'])
-      expect(ctx.logger.error).toHaveBeenCalledWith(expect.stringContaining('a listener threw'))
+      expect(ctx.logger!.error).toHaveBeenCalledWith(expect.stringContaining('a listener threw'))
     })
   })
 
@@ -425,7 +427,7 @@ describe('chat client plugin', () => {
   it('hides while the editor is open', () => {
     const { ctx } = game()
 
-    plugin.editor!(ctx)
+    plugin.editor!(ctx as never)
 
     expect(document.querySelector<HTMLElement>('.mavonengine-chat')!.hidden).toBe(true)
   })
@@ -439,7 +441,7 @@ describe('chat client plugin', () => {
     }
     instance.network = { socket: reconnected }
 
-    plugin.update!(0.016, ctx)
+    plugin.update!(0.016, ctx as never)
     sendChat(ctx, 'still here')
 
     expect(reconnected.on).toHaveBeenCalledTimes(3)

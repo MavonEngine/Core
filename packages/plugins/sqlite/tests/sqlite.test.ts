@@ -1,5 +1,4 @@
-import type { ServerPluginContext } from '@mavonengine/core/Plugins/types'
-import type { Kysely } from 'kysely'
+import type { PluginDatabase, ServerPluginContext } from '@mavonengine/core/Plugins/types'
 import { existsSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -31,8 +30,8 @@ function context(options: Record<string, unknown> = {}, projectRoot = tempDir())
   }
 }
 
-const open: Kysely<any>[] = []
-function track(db: Kysely<any>) {
+const open: PluginDatabase[] = []
+function track(db: PluginDatabase) {
   open.push(db)
   return db
 }
@@ -160,7 +159,7 @@ describe('the plugin', () => {
     const root = tempDir()
     const migrations = {
       '001_init': {
-        up: async (db: Kysely<any>, { table }: { table(name: string): string }) => {
+        up: async (db: PluginDatabase, { table }: { table(name: string): string }) => {
           await db.schema.createTable(table('mutes')).addColumn('player', 'text', c => c.primaryKey()).execute()
         },
       },

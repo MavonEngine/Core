@@ -14,7 +14,7 @@ import { recordTrace } from './trace'
  */
 export interface HotChannel {
   send(event: string, data?: unknown): void
-  on(event: string, cb: (data: any) => void): void
+  on(event: string, cb: (data: unknown) => void): void
 }
 
 export interface ClientLogEntry {
@@ -61,8 +61,9 @@ export function startDevBridge(hot: HotChannel) {
   hot.on('vite:ws:connect', hello)
   hello()
 
-  hot.on(BRIDGE_REQUEST, (request: BridgeRequest) => {
-    void answer(request).then(response => hot.send(BRIDGE_RESPONSE, response))
+  // From the engine's own bridge hub in the dev server (Plugins/devBridge), which sends this shape
+  hot.on(BRIDGE_REQUEST, (request) => {
+    void answer(request as BridgeRequest).then(response => hot.send(BRIDGE_RESPONSE, response))
   })
 }
 
@@ -385,7 +386,7 @@ function captureConsole() {
       : event.message}`)
   })
   window.addEventListener('unhandledrejection', (event) => {
-    const reason = event.reason
+    const reason: unknown = event.reason
     pushLog('error', `Unhandled rejection: ${reason instanceof Error
       ? (reason.stack ?? reason.message)
       : formatArgs([reason])}`)

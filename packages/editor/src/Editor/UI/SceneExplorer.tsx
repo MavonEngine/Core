@@ -1,5 +1,6 @@
 import type { Object3D } from 'three'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { engineUserData } from '../three'
 import Icon from './Icon'
 import { objectIcon } from './objectIcon'
 import styles from './SceneExplorer.module.css'
@@ -21,7 +22,7 @@ function buildTree(object: Object3D, parentInScene = false): SceneItem {
     type: object.type,
     inScene,
     children: object.children
-      .filter(c => !c.userData.isEditorInternal && c.userData.editorHelper?.mesh !== c)
+      .filter(c => !engineUserData(c).isEditorInternal && engineUserData(c).editorHelper?.mesh !== c)
       .map(c => buildTree(c, inScene)),
   }
 }
@@ -122,7 +123,7 @@ export default function SceneExplorer() {
     const scene = window.Game?.scene
     if (!scene)
       return
-    const filtered = scene.children.filter(c => !c.userData.isEditorInternal && c.userData.editorHelper?.mesh !== c)
+    const filtered = scene.children.filter(c => !engineUserData(c).isEditorInternal && engineUserData(c).editorHelper?.mesh !== c)
     setItems(filtered.map(c => buildTree(c)))
   }, [])
 

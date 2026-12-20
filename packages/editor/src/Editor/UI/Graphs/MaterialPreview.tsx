@@ -98,7 +98,7 @@ export default function MaterialPreview({ material, fill }: { material?: Materia
       controls.removeEventListener('start', takeOver)
       controls.dispose()
       geometry.dispose()
-      renderer.dispose()
+      void renderer.dispose()
       meshRef.current = null
     }
   }, [])

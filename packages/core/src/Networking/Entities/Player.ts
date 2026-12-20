@@ -46,6 +46,14 @@ export default abstract class Player extends NetworkedLivingActor implements Not
     return identityOf(this.channel)
   }
 
+  /**
+   * The language the player's game runs in, e.g. `de`: for texts the server sends them, as in
+   * `game.translations.t(key, params, player.locale)`. Set by the server when the client connects (the best the game
+   * has for its browser's languages) and when its game says which it uses. Undefined for bots and on the client (see
+   * `game.locale` there): `t()` then answers in the game's default locale
+   */
+  locale?: string
+
   /** The player's account, undefined without one (no auth plugin, or let in without an account) */
   notifiableId(): string | undefined {
     return this.identity?.id
@@ -117,14 +125,14 @@ export default abstract class Player extends NetworkedLivingActor implements Not
     this._lastProcessedSequenceId = sequenceId
   }
 
-  networkedFieldCallbacks(): Record<string, (value: unknown) => void> {
+  override networkedFieldCallbacks(): Record<string, (value: unknown) => void> {
     return {
       ...super.networkedFieldCallbacks(),
       lastProcessedSequenceId: sequenceId => this._lastProcessedSequenceId = sequenceId as number,
     }
   }
 
-  public serialize() {
+  public override serialize() {
     return {
       ...super.serialize(),
       $typeName: this.$typeName,

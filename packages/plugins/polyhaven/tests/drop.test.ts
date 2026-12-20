@@ -1,4 +1,5 @@
 import type Game from '@mavonengine/core/Game'
+import type { Object3D } from 'three'
 import type { ImportedAsset } from '../src/shared'
 import { BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Scene } from 'three'
 import { describe, expect, it, vi } from 'vitest'
@@ -27,10 +28,11 @@ function fakeScene() {
     })),
     setProps: vi.fn(),
     entryOfObject3D: vi.fn((object: { userData: { sceneObjectId?: string } } | null) => {
-      for (let o = object as any; o; o = o.parent) {
-        if (o.userData.sceneObjectId) {
+      for (let o = object as Object3D | null; o; o = o.parent) {
+        const data = o.userData as { sceneObjectId?: string, type?: string }
+        if (data.sceneObjectId) {
           return {
-            data: { id: o.userData.sceneObjectId, type: o.userData.type },
+            data: { id: data.sceneObjectId, type: data.type },
           }
         }
       }

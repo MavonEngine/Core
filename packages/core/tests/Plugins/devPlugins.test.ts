@@ -339,6 +339,54 @@ describe('devPluginHost', () => {
     expect(devHost.packages).toEqual([])
   })
 
+  it('tells the running dev entries when the config was written, with the options it has now', async () => {
+    const seen: unknown[] = []
+    const devHost = new DevPluginHost({
+      projectRoot: root,
+      clientRoot: join(root, 'client'),
+      publicDir: join(root, 'client', 'public'),
+      logger: {
+        info: m => logged.push(m),
+        warn: m => logged.push(m),
+        error: m => logged.push(m),
+      },
+      importEntry: async entry => ({
+        default: entry.includes('forest')
+          ? {
+              configChanged(ctx: { options: unknown }) {
+                seen.push(ctx.options)
+              },
+            }
+          : {
+              configChanged() {
+                throw new Error('it broke')
+              },
+            },
+      }),
+    })
+    await devHost.sync()
+    // Not when it starts: that is setup()
+    expect(seen).toEqual([])
+
+    writeConfig(root, {
+      plugins: {
+        'forest': {
+          options: { density: 3 },
+        },
+        '@kit/assets': {},
+        '@kit/assets-extra': {},
+      },
+    })
+    await devHost.sync()
+    expect(seen).toEqual([
+      { density: 3 },
+    ])
+    // One that throws doesn't stop the others, or its own entry
+    expect(logged.filter(m => m.includes('configChanged() failed: it broke'))).toHaveLength(2)
+    expect(devHost.packages).toEqual(['forest', '@kit/assets', '@kit/assets-extra'])
+    await devHost.close()
+  })
+
   it('keeps the other plugins running when one fails to load or start, and says why on its URL', async () => {
     installPlugin(root, 'broken', { target: 'client', client: './client.js', dev: './dev.js' }, {
       'client.js': '',
@@ -376,10 +424,10 @@ describe('devPluginHost', () => {
       headers: {},
       socket: { remoteAddress: '127.0.0.1' },
     }
-    expect(devHost.handle(req as any, res as any)).toBe(true)
+    expect(devHost.handle(req as never, res as never)).toBe(true)
     await new Promise(resolve => setTimeout(resolve, 10))
     expect(res.statusCode).toBe(404)
-    expect(JSON.parse(res.body).error).toBe('Its dev entry is not running: its dev entry failed to start: no network')
+    expect((JSON.parse(res.body) as { error: string }).error).toBe('Its dev entry is not running: its dev entry failed to start: no network')
 
     await devHost.close()
   })
@@ -391,7 +439,7 @@ describe('devPluginHost', () => {
       headers: {},
       socket: { remoteAddress: '127.0.0.1' },
     }
-    expect(host().handle(req as any, {} as any)).toBe(false)
+    expect(host().handle(req as never, {} as never)).toBe(false)
   })
 
   it('keeps a plugin\'s files under .mavonengine/plugins', () => {
@@ -484,7 +532,7 @@ export default {
   })
 
   it('lists the tools under the plugin\'s name, leaving out the ones described wrong', async () => {
-    const { tools } = await (await fetch(`${base}${DEV_TOOLS_PATH}`)).json() as { tools: any[] }
+    const { tools } = await (await fetch(`${base}${DEV_TOOLS_PATH}`)).json() as { tools: unknown[] }
 
     expect(tools).toEqual([
       {

@@ -711,6 +711,8 @@ The context has `package`, `options` (read from `mavonengine.json` on every acce
 - `dataDir`: `.mavonengine/plugins/<package>/` in the project, for downloads and caches. The project's `.gitignore` leaves out `.mavonengine`, so nothing there is committed or shipped.
 - `updateOptions(change)`: changes the plugin's `options` in `mavonengine.json`. Use it to record what should be committed with the project.
 
+`setup` runs once when the dev server starts. A change of the plugin's options doesn't restart the entry: add `configChanged(ctx)` to hear when `mavonengine.json` was written while it runs, for example when a `git pull` brought in options a teammate committed. It is also called for writes that don't touch the plugin's options, so make it cheap when there is nothing to do, and it isn't waited for.
+
 A dev entry can also give AI assistants tools, which [`mavonengine mcp`](#mavonengine-mcp) offers as `<plugin>_<tool>`: the package name without its scope, then the tool's name.
 
 ```ts

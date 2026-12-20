@@ -2,6 +2,8 @@ import type { Vector3Like } from 'three'
 import type NetworkedEntity from './NetworkedEntity'
 import GameObject from '../World/GameObject'
 
+// A mixin's base class must take `...args: any[]` (TS2545), so the classes it mixes into keep their constructors
+// eslint-disable-next-line ts/no-explicit-any
 type AbstractCtor<T = object> = abstract new (...args: any[]) => T
 
 export function NetworkedGameObjectMixin<TBase extends AbstractCtor<GameObject>>(Base: TBase) {
@@ -43,18 +45,31 @@ export function NetworkedGameObjectMixin<TBase extends AbstractCtor<GameObject>>
     markSyncd() {
       this.needsSync = false
     }
+
+    /**
+     * Set `needsSync` when what `serialize()` returns differs from the last time this looked. The server calls it for
+     * every networked entity each tick before it sends the states, so an entity is sent when it changed whoever
+     * changed it (its own update, a logic graph, a command) and whether or not its `update()` calls super
+     */
+    trackChanges() {
+      const stateHash = JSON.stringify(this.serialize())
+      if (stateHash !== this.previousStateHash) {
+        this.previousStateHash = stateHash
+        this.needsSync = true
+      }
+    }
   }
 
   return NetworkedGameObjectBase
 }
 
 export default abstract class NetworkedGameObject extends NetworkedGameObjectMixin(GameObject) {
-  abstract $typeName: string
+  abstract override $typeName: string
 
   /**
    * We need this so we can use instanceof on these instances
    */
-  static [Symbol.hasInstance](instance: unknown) {
+  static override [Symbol.hasInstance](instance: unknown) {
     if (!instance || typeof instance !== 'object')
       return false
 
@@ -64,6 +79,7 @@ export default abstract class NetworkedGameObject extends NetworkedGameObjectMix
       && typeof candidate.$typeName === 'string'
       && typeof candidate.updateFromNetwork === 'function'
       && typeof candidate.markSyncd === 'function'
+      && typeof candidate.trackChanges === 'function'
       && typeof candidate.needsSync === 'boolean'
       && typeof candidate.previousStateHash === 'string'
   }

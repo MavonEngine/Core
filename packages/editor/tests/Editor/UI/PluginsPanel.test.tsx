@@ -123,7 +123,7 @@ function servers({ plugins = PLUGINS, routes = ROUTES as HttpRouteInfo[] | null,
         return new Response(JSON.stringify({
           job: {
             id: 1,
-            packages: JSON.parse(String(init.body)).packages,
+            packages: (JSON.parse(String(init.body)) as { packages: unknown }).packages,
             status: 'installing',
             output: '',
           },
@@ -442,7 +442,7 @@ describe('pluginsPanel', () => {
 
     expect((await screen.findByRole('alert')).textContent).toContain('mavonEnginePlugins()')
 
-    fetchFn.mockImplementation(servers() as any)
+    fetchFn.mockImplementation(servers() as never)
     fireEvent.click(screen.getByText('Refresh'))
 
     await screen.findByText('Plugins (3)')

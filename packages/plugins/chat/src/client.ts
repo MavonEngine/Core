@@ -1,6 +1,7 @@
 import type { ClientPlugin, ClientPluginContext } from '@mavonengine/core/Plugins/types'
 import type { ChatPosition } from './ChatBox.js'
 import type { ChatHistory, ChatMessage, ChatNotice, ChatSend } from './protocol.js'
+import { describeError } from '@mavonengine/core/Utils/describeError'
 import ChatBox from './ChatBox.js'
 import { CHAT_HISTORY, CHAT_MESSAGE, CHAT_NOTICE, CHAT_SEND } from './protocol.js'
 
@@ -144,7 +145,7 @@ function tell<T>(listeners: Set<Listener<T>>, value: T, ctx: ClientPluginContext
       listener(value)
     }
     catch (err) {
-      ctx.logger?.error(`Chat: a listener threw: ${(err as Error)?.stack ?? err}`)
+      ctx.logger?.error(`Chat: a listener threw: ${describeError(err)}`)
     }
   }
 }

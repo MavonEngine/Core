@@ -21,7 +21,7 @@ It keeps its accounts in the server's database, so it needs a database plugin su
 - **Forgotten passwords**: with the mail plugin, a player resets theirs with a link mailed to their email. See [Email](#email).
 - **Login rate limit**: after 10 failed logins from one address for one username, that is refused for 15 minutes. An unknown username takes as long to refuse as a wrong password, so the answer doesn't tell which names exist.
 - **Admin API**: list accounts, disable them, log them out everywhere. Disabling or logging out closes the account's game connections right away.
-- **Other ways to log in**: plugins such as a Discord or GitHub login use `auth(server).signIn()` to log a player in to the same kind of account, linked to one they already have if they like. See [Login plugins](#login-plugins).
+- **Other ways to log in**: [`@mavonengine/oauth`](../oauth) adds logins with Google, Facebook and any OAuth 2 provider. It and plugins like it use `auth(server).signIn()` to log a player in to the same kind of account, linked to one they already have if they like. See [Login plugins](#login-plugins).
 
 ## Options
 
@@ -134,12 +134,12 @@ async function onLoginForm(username: string, password: string) {
   }
   catch (err) {
     if (err instanceof AuthRequestError)
-      showError(err.message) // "Wrong username or password", "Too many failed logins, …"
+      showError(err.message) // "Wrong username or password", "Too many failed logins, …", in the game's language
   }
 }
 ```
 
-- `register(username, password, email?)`, `login(username, password)` and `playAsGuest()` resolve with the account (`{ id, name, email }`, and `guest: true` for a guest) and keep the session in `localStorage`. They reject with an `AuthRequestError` carrying the server's `status` and message.
+- `register(username, password, email?)`, `login(username, password)` and `playAsGuest()` resolve with the account (`{ id, name, email }`, and `guest: true` for a guest) and keep the session in `localStorage`. They reject with an `AuthRequestError` carrying the server's `status`, its `message` to show the player and a `code` to check, see [Languages](#languages).
 - `logout()` forgets the session, on the server too when it can be reached. The server closes the game connection made with that session; the player's other devices stay in the game.
 - `changePassword(current, password)` changes it and logs out every other device, closing their game connections.
 - `changeEmail(email)` changes the email (`null` takes it away) and mails a link to confirm it. `resendVerification()` mails a new one.
@@ -177,6 +177,60 @@ const account = await auth(server).account(accountId)
 
 Other plugins get the same as `ctx.plugin('@mavonengine/auth')`, which is undefined when the project has no auth plugin, so they can do without accounts: `await ctx.plugin('@mavonengine/auth')?.account(id)`.
 
+## Logic graphs
+
+The plugin adds nodes to logic graphs, under Accounts in the editor. Graphs know the player's own account in the browser, and on the server which accounts come and go. They never get an email or a session.
+
+| Node | Runs | |
+| --- | --- | --- |
+| Get Account | Client | Logged In, Account Id, Name and Is Guest of the player, e.g. to show guests a hint to register. Read it on start for a session kept from an earlier visit |
+| On Login | Client | The player logged in, registered, started as a guest, or a guest became a full account. With the account |
+| On Logout | Client | The player logged out, or the server no longer takes the session. With the account it was |
+| Log Out | Client | Logs the player out |
+| Play as Guest | Client | Makes a guest account for a player who isn't logged in, when the server takes guests. On Login runs once it is there |
+| On Account Connected | Server | A player joined the game, with their Account Id, Name and Is Guest |
+| On Account Disconnected | Server | A player left the game |
+
+The plugin needs `@mavonengine/core` 0.0.32 or newer.
+
+## Languages
+
+What the plugin tells players is in the game's language when the game has it translated: the errors its routes answer with, its mails and the pages their links open. The browser functions above send the game's locale (`game.locale`) with every request, so an error and the mail a request leads to are in the language the player plays in. The pages are in the language of the browser that opens the link. Anything else gets the game's default locale.
+
+Every error a player can run into also has a `code`, the same in every language, next to its text: `{ "error": "Der Name ist schon vergeben", "code": "usernameTaken" }`, and `err.code` on an `AuthRequestError`. Check the code, show the message:
+
+```ts
+try {
+  await register(username, password)
+}
+catch (err) {
+  if (err instanceof AuthRequestError && err.code === 'usernameTaken')
+    suggestAnotherName()
+}
+```
+
+The plugin ships its texts in English. Reword one, or add a language, in the project's [`locales/<locale>.json`](https://github.com/MavonEngine/Core/tree/main/packages/core#translations) under `@mavonengine/auth:`:
+
+```json
+{
+  "@mavonengine/auth:": {
+    "error": {
+      "usernameTaken": "Der Name ist schon vergeben",
+      "tooManyLogins": {
+        "one": "Zu viele Versuche, probiere es in {count} Minute wieder",
+        "other": "Zu viele Versuche, probiere es in {count} Minuten wieder"
+      }
+    },
+    "mail": {
+      "greeting": "Hallo {name},",
+      "reset": { "subject": "Passwort zurücksetzen", "button": "Neues Passwort wählen" }
+    }
+  }
+}
+```
+
+What a language leaves out stays English. The keys are those of [`src/messages.ts`](src/messages.ts): `error.*` (the codes), `mail.verify.*` and `mail.reset.*` for the two mails, `page.verify.*` and `page.reset.*` for their pages. The same goes for English: put a key in `locales/en.json` to change the wording of a mail. Translations need `@mavonengine/core` 0.0.32 or newer; on an older one everything is in English.
+
 ## Routes
 
 | Route | |
@@ -195,6 +249,8 @@ Other plugins get the same as `ctx.plugin('@mavonengine/auth')`, which is undefi
 | `GET /api/auth/reset-password?token=` | The page a reset link opens |
 | `POST /api/auth/reset-password` | `{ token, password }` → `{ token, account, expiresAt }`, logged in, every other session ended. 400 for a link that doesn't work or a password that can't be used |
 
+An error is answered as `{ error, code }`: the text in the language of the request's `Accept-Language`, and its [code](#languages).
+
 The routes that mail answer 503 without a mail plugin, and in production without the game's `appUrl` in `mavonengine.json`.
 
 The admin routes ask for the server's admin token (`Authorization: Bearer <admin token>`) like every admin route of the server, and without one only answer on the server's own machine:
@@ -210,7 +266,7 @@ The tables are `auth_accounts`, `auth_identities`, `auth_sessions` and `auth_tok
 
 ## Login plugins
 
-A login through another service is a plugin of its own that does the service's part, such as the OAuth redirect, and then hands the user to this plugin:
+For Google, Facebook or any other OAuth 2 provider there is [`@mavonengine/oauth`](../oauth), which needs no code. For anything else, a login through another service is a plugin of its own that does the service's part and then hands the user to this plugin:
 
 ```ts
 import { auth } from '@mavonengine/auth/server'
@@ -223,5 +279,19 @@ app.get('/api/auth/discord/callback', async (req, res) => {
 ```
 
 `signIn(provider, externalId, profile, options)` logs in the account linked to that user, and makes one the first time the user is seen. A `profile.email` is kept on an account that has none, unless another account has it; pass `emailVerified: true` when the provider checked it. With `{ linkTo: accountId }`, a user seen the first time is linked to that account instead, so a player who has a password can log in with Discord too. It rejects with an `AuthError`: 403 for a disabled account, 409 when the user is already linked to another account.
+
+In the browser, the login plugin's client logs the player in with the session it got, and sends the player's session with its own requests, e.g. to link a login to the account that is logged in:
+
+```ts
+import { adoptSession, sessionToken } from '@mavonengine/auth/client'
+
+const account = adoptSession(session) // kept like login() keeps it, the game connects with it
+fetch('/api/my-login/start', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${sessionToken()}` }
+})
+```
+
+Keep the session's token out of addresses, where it ends up in histories and logs: have the page fetch it instead.
 
 A login plugin has no `authorize()` of its own: this plugin stays the one that checks connections, whichever way the player logged in.

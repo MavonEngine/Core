@@ -29,7 +29,7 @@ function tabInfo(id: string, extra: Partial<BridgeClientInfo> = {}): BridgeClien
 
 /** A Vite WebSocket server stand-in, with tabs that answer requests through `respond` */
 function fakeSocketServer() {
-  const listeners = new Map<string, (data: any, client: BridgeSocketClient) => void>()
+  const listeners = new Map<string, (data: unknown, client: BridgeSocketClient) => void>()
   const broadcasts: string[] = []
 
   const ws: BridgeSocketServer & { hello(info: BridgeClientInfo, client: BridgeSocketClient): void } = {
@@ -168,8 +168,8 @@ describe('handleBridgeRequest', () => {
     const { connect, request } = await serve()
     connect(tabInfo('a'), r => ({ query: r.query, params: r.params }))
 
-    const list = await (await request('/__mavonengine/clients')).json()
-    expect(list.clients.map((c: any) => c.id)).toEqual(['a'])
+    const list = await (await request('/__mavonengine/clients')).json() as { clients: { id: string }[] }
+    expect(list.clients.map(c => c.id)).toEqual(['a'])
 
     const res = await request('/__mavonengine/clients/auto/entities?type=Rock&near=1,2,3')
     expect(res.status).toBe(200)
@@ -185,7 +185,7 @@ describe('handleBridgeRequest', () => {
     expect((await request('/__mavonengine/clients/auto/status')).status).toBe(404)
     const unknown = await request('/__mavonengine/clients/a/bogus')
     expect(unknown.status).toBe(400)
-    expect((await unknown.json()).error).toContain('Unknown query bogus')
+    expect((await unknown.json() as { error: string }).error).toContain('Unknown query bogus')
   })
 
   it('leaves other paths alone', async () => {
@@ -306,7 +306,7 @@ describe('the vite plugin', () => {
     })
     const send = (event: string, data: unknown) => socket.send(JSON.stringify({ type: 'custom', event, data }))
     socket.addEventListener('message', (message) => {
-      const payload = JSON.parse(String(message.data))
+      const payload = JSON.parse(String(message.data)) as { type: string, event: string, data: unknown }
       if (payload.type === 'custom' && payload.event === BRIDGE_REQUEST) {
         const request = payload.data as BridgeRequest
         send(BRIDGE_RESPONSE, {
@@ -321,15 +321,15 @@ describe('the vite plugin', () => {
     send(BRIDGE_HELLO, tabInfo('tab-1'))
 
     await vi.waitFor(async () => {
-      const { clients } = await (await fetch(`http://${host}/__mavonengine/clients`)).json()
-      expect(clients.map((c: any) => c.id)).toEqual(['tab-1'])
+      const { clients } = await (await fetch(`http://${host}/__mavonengine/clients`)).json() as { clients: { id: string }[] }
+      expect(clients.map(c => c.id)).toEqual(['tab-1'])
     })
     expect(await (await fetch(`http://${host}/__mavonengine/clients/auto/status`)).json()).toEqual({ answered: 'status' })
 
     socket.close()
     await new Promise(resolve => socket.addEventListener('close', resolve))
     await vi.waitFor(async () => {
-      const { clients } = await (await fetch(`http://${host}/__mavonengine/clients`)).json()
+      const { clients } = await (await fetch(`http://${host}/__mavonengine/clients`)).json() as { clients: unknown[] }
       expect(clients).toEqual([])
     }, { timeout: 3000 })
     expect((await fetch(`http://${host}/__mavonengine/clients/auto/status`)).status).toBe(404)

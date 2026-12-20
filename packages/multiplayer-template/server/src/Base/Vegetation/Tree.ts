@@ -18,7 +18,7 @@ export default class Tree extends GameObject {
     this.collider.setTranslation({ x: position.x, y: position.y + 2, z: position.z })
   }
 
-  destroy(): void {
+  override destroy(): void {
     BaseGame.instance().physicsWorld!.removeCollider(this.collider!, false)
     super.destroy()
   }

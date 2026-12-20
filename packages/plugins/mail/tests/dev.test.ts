@@ -12,6 +12,10 @@ import { createDevPlugin, DevInboxClient, linksOf, mailTools } from '../src/dev'
 import { INBOX_FILE, mailDataDir, removeInboxLocation, writeInboxLocation } from '../src/inboxFile'
 import plugin from '../src/index'
 
+/** What the inbox tools answer */
+interface Inbox { inboxTotal: number, inboxUnread: number, matched: number, mail: { id: string, subject: string }[] }
+interface ReadMail { id: string, text: string, html?: string }
+
 const cleanups: (() => Promise<void> | void)[] = []
 
 afterEach(async () => {
@@ -92,7 +96,7 @@ describe('the dev entry\'s tools for AI assistants', () => {
   it('is a dev plugin with the mail_ tools', () => {
     const tools = createDevPlugin().mcpTools!({
       dataDir: tempDir(),
-    } as any)
+    } as never)
     expect(tools.map(tool => [tool.name, tool.readOnly === true, tool.destructive === true])).toEqual([
       ['inbox', true, false],
       ['read', true, false],
@@ -115,12 +119,12 @@ describe('the dev entry\'s tools for AI assistants', () => {
     await api.send({ to: 'bob@example.com', subject: 'Welcome', text: 'Hello Bob, see https://example.com/start.' }, { queued: false })
 
     const tools = toolsFor(dataDir)
-    const all = await tools.inbox.run({}) as any
+    const all = await tools.inbox.run({}) as Inbox
     expect(all).toMatchObject({ inboxTotal: 2, inboxUnread: 2, matched: 2 })
     // Newest first, by the mail's Date header, which counts whole seconds: these two may tie
-    expect(all.mail.map((mail: any) => mail.subject).sort()).toEqual(['Verify your address', 'Welcome'])
+    expect(all.mail.map(mail => mail.subject).sort()).toEqual(['Verify your address', 'Welcome'])
 
-    const forAda = await tools.inbox.run({ to: 'ADA@example.com' }) as any
+    const forAda = await tools.inbox.run({ to: 'ADA@example.com' }) as Inbox
     expect(forAda.mail).toEqual([
       expect.objectContaining({
         subject: 'Verify your address',
@@ -130,7 +134,7 @@ describe('the dev entry\'s tools for AI assistants', () => {
       }),
     ])
 
-    const verify = await tools.read.run({ to: 'ada@example.com' }) as any
+    const verify = await tools.read.run({ to: 'ada@example.com' }) as ReadMail
     expect(verify).toMatchObject({
       id: forAda.mail[0].id,
       subject: 'Verify your address',
@@ -140,20 +144,20 @@ describe('the dev entry\'s tools for AI assistants', () => {
     expect(verify.text).not.toContain('<')
     expect(verify).not.toHaveProperty('html')
 
-    const welcome = await tools.read.run({ subject: 'welcome', html: true }) as any
+    const welcome = await tools.read.run({ subject: 'welcome', html: true }) as ReadMail
     expect(welcome).toMatchObject({
       text: 'Hello Bob, see https://example.com/start.',
       links: ['https://example.com/start'],
     })
     expect(welcome).toHaveProperty('html')
-    expect((await tools.inbox.run({ unread: true }) as any).matched).toBe(0)
+    expect((await tools.inbox.run({ unread: true }) as Inbox).matched).toBe(0)
 
     expect(await tools.clear.run({ id: verify.id })).toEqual({
       deleted: [verify.id],
     })
     await expect(tools.read.run({ id: verify.id })).rejects.toThrow(`No mail ${verify.id} in the dev inbox`)
     expect(await tools.clear.run({})).toEqual({ deleted: 1 })
-    expect((await tools.inbox.run({}) as any).inboxTotal).toBe(0)
+    expect((await tools.inbox.run({}) as Inbox).inboxTotal).toBe(0)
   })
 
   it('waits for mail the game queued', async () => {
@@ -180,7 +184,7 @@ describe('the dev entry\'s tools for AI assistants', () => {
     expect(existsSync(join(dataDir, INBOX_FILE))).toBe(false)
 
     // A server that died without removing it
-    writeInboxLocation(dataDir, JSON.parse(location).api.split(':')[2].split('/')[0], '/admin/mail/inbox')
+    writeInboxLocation(dataDir, Number((JSON.parse(location) as { api: string }).api.split(':')[2]!.split('/')[0]), '/admin/mail/inbox')
     await expect(toolsFor(dataDir).inbox.run({})).rejects.toThrow('doesn\'t answer')
   })
 

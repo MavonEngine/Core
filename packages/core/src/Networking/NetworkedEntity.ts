@@ -5,4 +5,5 @@ export default interface NetworkedEntity {
   previousStateHash: string
   needsSync: boolean
   markSyncd(): void
+  trackChanges(): void
 }

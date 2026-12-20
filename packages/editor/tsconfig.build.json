@@ -6,13 +6,19 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "paths": {
-      "@mavonengine/core": ["../core/dist/index"],
-      "@mavonengine/core/*": ["../core/dist/*"]
+      "@mavonengine/core": [
+        "../core/dist/index"
+      ],
+      "@mavonengine/core/*": [
+        "../core/dist/*"
+      ]
     },
     "allowUmdGlobalAccess": true,
     "strict": true,
     "strictNullChecks": true,
     "noImplicitAny": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
     "declaration": true,
     "emitDeclarationOnly": true,
     "outDir": "./dist",
@@ -20,6 +26,12 @@
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true
   },
-  "include": ["src", "Global.d.ts"],
-  "exclude": ["tests", "**/*.test.ts"]
+  "include": [
+    "src",
+    "Global.d.ts"
+  ],
+  "exclude": [
+    "tests",
+    "**/*.test.ts"
+  ]
 }

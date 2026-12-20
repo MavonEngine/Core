@@ -362,7 +362,7 @@ export default class HttpServer {
         if (page)
           res.json(page)
         else
-          res.status(404).json({ error: `No table ${req.params.name}` })
+          res.status(404).json({ error: `No table ${String(req.params.name)}` })
       }, err => failed(res, err))
     })
   }

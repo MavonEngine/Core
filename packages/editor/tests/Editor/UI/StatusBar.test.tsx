@@ -25,9 +25,9 @@ vi.mock('../../../src/Editor/UI/Controllers/useGamepads', () => ({
 
 beforeEach(() => {
   vi.useFakeTimers()
-  ;(window as any).Game = {
+  window.Game = {
     network: { connected: false, connectError: null },
-  }
+  } as never
 })
 
 afterEach(() => {
@@ -40,7 +40,9 @@ describe('statusBar', () => {
     render(<StatusBar />)
     expect(screen.queryByRole('status')).toBeNull()
 
-    ;(window as any).Game.network.connectError = { message: 'Connection failed with status code 401.', status: 401 }
+    Object.assign(window.Game.network!, {
+      connectError: { message: 'Connection failed with status code 401.', status: 401 },
+    })
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000)
     })
@@ -48,7 +50,7 @@ describe('statusBar', () => {
     expect(warning.textContent).toBe('⚠ Server refused (401)')
     expect(warning.getAttribute('title')).toMatch(/log in to the game first/)
 
-    Object.assign((window as any).Game.network, { connected: true, connectError: null })
+    Object.assign(window.Game.network!, { connected: true, connectError: null })
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000)
     })

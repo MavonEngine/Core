@@ -80,7 +80,7 @@ function loadOptions(): NetworkOverlayOptions {
   try {
     return {
       ...defaults,
-      ...JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}'),
+      ...JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<NetworkOverlayOptions>,
       viewAs: null,
     }
   }

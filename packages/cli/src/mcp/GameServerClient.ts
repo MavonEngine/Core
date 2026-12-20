@@ -1,3 +1,10 @@
+import type { NetRecordDetail } from '@mavonengine/core/Networking/Debug/NetRecorder'
+import type { SyncSnapshot } from '@mavonengine/core/Networking/Debug/sync'
+import type { HttpRouteList } from '@mavonengine/core/Networking/Server/Http/RouteInfo'
+import type { LogsResponse } from '@mavonengine/core/Networking/Server/Stats/LogBuffer'
+import type { RequestLogResponse } from '@mavonengine/core/Networking/Server/Stats/RequestLog'
+import type { ServerHealth, ServerMetricsSnapshot } from '@mavonengine/core/Networking/Server/Stats/ServerMetrics'
+import type { EntityDetail, EntityList, ServerSceneInfo } from '@mavonengine/core/Networking/Server/Stats/WorldInspector'
 import type { PluginToolInfo } from '@mavonengine/core/Plugins/types'
 import { DEV_TOOLS_PATH } from '@mavonengine/core/Plugins/types'
 
@@ -86,27 +93,27 @@ export default class GameServerClient {
   }
 
   health() {
-    return this.get('api/game/health')
+    return this.get<ServerHealth>('api/game/health')
   }
 
   metrics() {
-    return this.get('api/game/metrics')
+    return this.get<ServerMetricsSnapshot>('api/game/metrics')
   }
 
   logs(afterId = 0) {
-    return this.get('api/game/logs', {
+    return this.get<LogsResponse>('api/game/logs', {
       after: String(afterId),
     }, 'The server does not keep logs (metrics.logBufferSize is 0)')
   }
 
   requests(afterId = 0) {
-    return this.get('api/game/requests', {
+    return this.get<RequestLogResponse>('api/game/requests', {
       after: String(afterId),
     }, 'The server does not record requests (metrics.requestLogSize is 0)')
   }
 
   scene() {
-    return this.get('api/game/dev/scene', {}, DEV_UNAVAILABLE)
+    return this.get<{ scene: ServerSceneInfo | null }>('api/game/dev/scene', {}, DEV_UNAVAILABLE)
   }
 
   entities(query: EntityQuery = {}) {
@@ -120,31 +127,31 @@ export default class GameServerClient {
         params[key] = String(query[key])
     }
 
-    return this.get('api/game/dev/entities', params, DEV_UNAVAILABLE)
+    return this.get<EntityList>('api/game/dev/entities', params, DEV_UNAVAILABLE)
   }
 
   entity(id: string) {
-    return this.get(`api/game/dev/entities/${encodeURIComponent(id)}`, {}, DEV_UNAVAILABLE)
+    return this.get<{ entity: EntityDetail | null }>(`api/game/dev/entities/${encodeURIComponent(id)}`, {}, DEV_UNAVAILABLE)
   }
 
   /** The plugins of the project and whether each runs on the server */
   plugins() {
-    return this.get('api/game/plugins', {}, 'The game server doesn\'t list its plugins: it runs a @mavonengine/core release without GET /api/game/plugins, or its metrics endpoints are off')
+    return this.get<unknown>('api/game/plugins', {}, 'The game server doesn\'t list its plugins: it runs a @mavonengine/core release without GET /api/game/plugins, or its metrics endpoints are off')
   }
 
   /** Every HTTP endpoint of the server, with who registered it */
   routes() {
-    return this.get('api/game/routes', {}, 'The game server doesn\'t list its endpoints: it runs a @mavonengine/core release without GET /api/game/routes, or its metrics endpoints are off')
+    return this.get<HttpRouteList>('api/game/routes', {}, 'The game server doesn\'t list its endpoints: it runs a @mavonengine/core release without GET /api/game/routes, or its metrics endpoints are off')
   }
 
   /** The database plugin, the tables with whose they are, their columns and row counts, and the migrations that ran */
   database() {
-    return this.get('api/game/database', {}, DATABASE_UNAVAILABLE, DATABASE_DENIED)
+    return this.get<unknown>('api/game/database', {}, DATABASE_UNAVAILABLE, DATABASE_DENIED)
   }
 
   /** A page of a table's rows */
   tableRows(table: string, offset = 0, limit = 50) {
-    return this.get(`api/game/database/tables/${encodeURIComponent(table)}`, {
+    return this.get<unknown>(`api/game/database/tables/${encodeURIComponent(table)}`, {
       offset: String(offset),
       limit: String(limit),
     }, `There is no table "${table}". database_overview lists them`, DATABASE_DENIED)
@@ -152,17 +159,17 @@ export default class GameServerClient {
 
   /** Packets and network events the server recorded, oldest first */
   packets(query: PacketQuery = {}) {
-    return this.get('api/game/dev/net/packets', packetParams(query), NET_UNAVAILABLE)
+    return this.get<unknown>('api/game/dev/net/packets', packetParams(query), NET_UNAVAILABLE)
   }
 
   /** One recorded packet with its payload */
   packet(id: number) {
-    return this.get(`api/game/dev/net/packets/${id}`, {}, NET_UNAVAILABLE)
+    return this.get<{ record: NetRecordDetail | null }>(`api/game/dev/net/packets/${id}`, {}, NET_UNAVAILABLE)
   }
 
   /** Who is sent which entities */
   sync() {
-    return this.get('api/game/dev/net/sync', {}, NET_UNAVAILABLE)
+    return this.get<SyncSnapshot>('api/game/dev/net/sync', {}, NET_UNAVAILABLE)
   }
 
   /**
@@ -209,16 +216,17 @@ export default class GameServerClient {
   }
 
   /** The game tabs open in a browser, through the dev bridge */
-  clients() {
+  clients<T = unknown>() {
     // The dev server asks every tab for its info and gives each 2.5s, after up to 300ms for tabs to announce
     // themselves: 5s left too little room on a slow machine (a Windows CI runner) busy compiling the editor
-    return this.bridge('__mavonengine/clients', {}, 10000)
+    return this.bridge<T>('__mavonengine/clients', {}, 10000)
   }
 
   /**
-   * Ask one tab. `clientId` defaults to the only open tab (or the only one not running the editor)
+   * Ask one tab. `clientId` defaults to the only open tab (or the only one not running the editor). `T` is what the
+   * tab answers the query with (Dev/DevBridge's `answer()`)
    */
-  client(query: ClientQuery, params: Record<string, string | number | undefined> = {}, clientId = 'auto') {
+  client<T = unknown>(query: ClientQuery, params: Record<string, string | number | undefined> = {}, clientId = 'auto') {
     const defined = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined).map(([k, v]) => [
       k,
       String(v),
@@ -231,10 +239,11 @@ export default class GameServerClient {
         : query === 'status'
           ? 10000
           : 8000
-    return this.bridge(`__mavonengine/clients/${encodeURIComponent(clientId)}/${query}`, defined, timeoutMs)
+    return this.bridge<T>(`__mavonengine/clients/${encodeURIComponent(clientId)}/${query}`, defined, timeoutMs)
   }
 
-  private async bridge(path: string, params: Record<string, string>, timeoutMs = 5000): Promise<any> {
+  /** What the dev bridge answered: a tab's data, which the tools pass on as it is */
+  private async bridge<T>(path: string, params: Record<string, string>, timeoutMs = 5000): Promise<T> {
     const target = new URL(path, this.clientBase)
     for (const [key, value] of Object.entries(params))
       target.searchParams.set(key, value)
@@ -255,7 +264,7 @@ export default class GameServerClient {
     // The bridge always answers JSON; anything else is a page, e.g. Vite's SPA fallback without the bridge
     const isJson = res.headers.get('content-type')?.includes('application/json')
     const body = isJson
-      ? await res.json().catch(() => null) as any
+      ? await res.json().catch(() => null) as { error?: string } | null
       : null
 
     if (!isJson || (res.status === 404 && !body?.error)) {
@@ -267,10 +276,14 @@ export default class GameServerClient {
     if (!res.ok)
       throw new GameServerError(body?.error ?? `Client dev server responded ${res.status} ${res.statusText}`)
 
-    return body
+    return body as T
   }
 
-  private async get(path: string, params: Record<string, string> = {}, notFound?: string, denied?: string): Promise<any> {
+  /**
+   * The JSON of a GET, typed as the server's @mavonengine/core answers it. Not checked: a server on an older core can
+   * leave fields out, so read them as optional where that matters
+   */
+  private async get<T>(path: string, params: Record<string, string> = {}, notFound?: string, denied?: string): Promise<T> {
     const target = new URL(path, this.base)
     for (const [key, value] of Object.entries(params))
       target.searchParams.set(key, value)
@@ -305,6 +318,6 @@ export default class GameServerClient {
     if (!res.ok)
       throw new GameServerError(`Game server responded ${res.status} ${res.statusText}`)
 
-    return res.json()
+    return await res.json() as T
   }
 }

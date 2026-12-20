@@ -15,7 +15,7 @@
       "name": "Chat",
       "description": "In-game text chat with rate limiting, mutes, proximity chat and an admin API",
       "target": "both",
-      "engine": ">=0.0.22",
+      "engine": ">=0.0.32",
       "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/chat",
       "readme": "https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/chat/README.md"
     },
@@ -33,9 +33,18 @@
       "name": "Auth",
       "description": "Player accounts with logins and sessions, so the game server knows who connects",
       "target": "both",
-      "engine": ">=0.0.25",
+      "engine": ">=0.0.32",
       "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/auth",
       "readme": "https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/auth/README.md"
+    },
+    {
+      "package": "@mavonengine/oauth",
+      "name": "OAuth",
+      "description": "Log in with Google, Facebook or any OAuth 2 provider, into the accounts of @mavonengine/auth. Needs @mavonengine/auth",
+      "target": "both",
+      "engine": ">=0.0.32",
+      "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/oauth",
+      "readme": "https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/oauth/README.md"
     },
     {
       "package": "@mavonengine/mail",
@@ -51,9 +60,27 @@
       "name": "Notifications",
       "description": "Notify players and anything else notifiable, in the game, by mail and kept to read later: player.notify(new LevelUp())",
       "target": "both",
-      "engine": ">=0.0.25",
+      "engine": ">=0.0.32",
       "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/notifications",
       "readme": "https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/notifications/README.md"
+    },
+    {
+      "package": "@mavonengine/friends",
+      "name": "Friends",
+      "description": "Friends for a multiplayer game: requests, blocks, who is online, a friends list on screen and logic graph nodes",
+      "target": "both",
+      "engine": ">=0.0.32",
+      "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/friends",
+      "readme": "https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/friends/README.md"
+    },
+    {
+      "package": "@mavonengine/stripe",
+      "name": "Stripe",
+      "description": "Subscriptions and one-off purchases by Stripe: Checkout, the customer portal and webhooks, with plans, products, orders and payments in the admin panel. Needs @mavonengine/auth",
+      "target": "both",
+      "engine": ">=0.0.32",
+      "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/stripe",
+      "readme": "https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/stripe/README.md"
     },
     {
       "package": "@mavonengine/polyhaven",
@@ -78,7 +105,7 @@
       "name": "Analytics",
       "description": "Cookieless, GDPR-friendly analytics of visits, pageviews and game events, with a dashboard in the admin panel and providers such as Umami",
       "target": "both",
-      "engine": ">=0.0.26",
+      "engine": ">=0.0.32",
       "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/analytics/analytics",
       "readme": "https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/analytics/analytics/README.md"
     },

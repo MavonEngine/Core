@@ -1,6 +1,8 @@
+import type { PackageJson } from '../Utils/json.js'
 import type { PluginInfo, PluginOptions, PluginTarget } from './types'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { parsePackageJson } from '../Utils/json.js'
 import { engineCompat } from './compat.js'
 
 /**
@@ -35,6 +37,11 @@ export interface MavonEngineConfig {
   appUrl?: string
   /** The game's name, e.g. in mails and their layout. Plugins get it as `ctx.appName` */
   appName?: string
+  /**
+   * The language the game is written in, which texts fall back to when a player's language has none: a locale like
+   * `en` or `pt-BR`, with its messages in `locales/<locale>.json`. Default `en`
+   */
+  defaultLocale?: string
   /** The `mavonengine upgrade` migrations the project has had, by id */
   migrations?: string[]
   [key: string]: unknown
@@ -245,7 +252,7 @@ export function installedPackageVersion(root: string, pkg: string): string | und
     return undefined
 
   try {
-    const version = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).version
+    const version = parsePackageJson(readFileSync(join(dir, 'package.json'), 'utf8')).version
     return typeof version === 'string'
       ? version
       : undefined
@@ -289,7 +296,7 @@ export function readPluginManifest(root: string, pkg: string): InstalledPlugin |
   if (!dir)
     return undefined
 
-  const packageJson = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+  const packageJson = parsePackageJson(readFileSync(join(dir, 'package.json'), 'utf8'))
   if (packageJson.mavonengine === undefined)
     return undefined
 
@@ -530,9 +537,9 @@ export function pluginInfos(root: string, { readme = true }: { readme?: boolean 
     if (!dir)
       return { ...info, problem: `Listed in ${CONFIG_FILE} but not installed` }
 
-    let packageJson: Record<string, unknown>
+    let packageJson: PackageJson
     try {
-      packageJson = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+      packageJson = parsePackageJson(readFileSync(join(dir, 'package.json'), 'utf8'))
     }
     catch (err) {
       return { ...info, problem: `Its package.json can't be read: ${(err as Error).message}` }

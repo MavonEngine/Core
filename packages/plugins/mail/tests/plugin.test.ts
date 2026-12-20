@@ -13,7 +13,7 @@ class Welcome extends Mailable {
     return `Welcome, ${this.name}`
   }
 
-  text() {
+  override text() {
     return `Good to have you, ${this.name}.`
   }
 }
@@ -87,7 +87,7 @@ describe('mail plugin', () => {
     expect(await api.to('a@example.com').sendNow(new Welcome('A'))).toEqual({ queued: false, transport: 'memory', messageId: 'memory-1' })
 
     class Receipt extends Welcome {
-      queued = false
+      override queued = false
     }
     await api.to('b@example.com').send(new Receipt('B'))
     await api.send({ to: 'c@example.com', subject: 'Hi', text: 'x' }, { queued: false })
@@ -118,17 +118,17 @@ describe('mail plugin', () => {
     api.useTransport(memory)
 
     class Report extends Mailable {
-      from = 'Reports <reports@example.com>'
-      replyTo = 'support@example.com'
+      override from = 'Reports <reports@example.com>'
+      override replyTo = 'support@example.com'
       subject() {
         return 'Report'
       }
 
-      html() {
+      override html() {
         return '<b>3 cheaters</b>'
       }
 
-      headers() {
+      override headers() {
         return { 'X-Report': 'weekly' }
       }
     }

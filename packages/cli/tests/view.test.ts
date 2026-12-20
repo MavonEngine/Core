@@ -1,6 +1,7 @@
+import type { InstallJob } from '@mavonengine/core/Plugins/install'
 import type { DashboardState } from '../src/dashboard/MetricsClient'
 import type { PacketDetail, PacketLine } from '../src/dashboard/snapshot'
-import type { StartupInfo, ViewState } from '../src/dashboard/view'
+import type { DashboardInstaller, StartupInfo, ViewState } from '../src/dashboard/view'
 import { DEFAULT_COLOR, renderToScreen } from '@profullstack/hqtui'
 import { describe, expect, it, vi } from 'vitest'
 import AvailablePlugins from '../src/dashboard/available'
@@ -1138,7 +1139,7 @@ describe('toLogRows', () => {
         return available
       }
 
-      function draw(state: DashboardState, view: ViewState, available: AvailablePlugins, installer?: { job: any, busy: boolean }) {
+      function draw(state: DashboardState, view: ViewState, available: AvailablePlugins, installer?: DashboardInstaller) {
         return renderToScreen(({ ui, theme }) => renderDashboard(ui, theme, state, view, { available, installer }), { width: 150, height: 46 })
       }
 
@@ -1250,7 +1251,7 @@ describe('toLogRows', () => {
         const state = await liveState()
         const view = viewState({ tab: 6 })
         const available = await loaded()
-        const job = {
+        const job: InstallJob = {
           id: 1,
           packages: ['@acme/weather'],
           status: 'installing',

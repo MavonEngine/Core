@@ -15,7 +15,7 @@ export function readProps<T extends object>(defaults: T, props?: Record<string, 
     else if (typeof fallback === typeof value && typeof value !== 'number' && !Array.isArray(fallback))
       out[key] = value
     else if (Array.isArray(fallback) && Array.isArray(value) && value.length === fallback.length && value.every(v => typeof v === typeof fallback[0]))
-      out[key] = [...value]
+      out[key] = [...value as unknown[]]
   }
   return out as T
 }

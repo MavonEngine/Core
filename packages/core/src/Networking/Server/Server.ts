@@ -1,11 +1,11 @@
 import type RAPIER from '@dimforge/rapier3d-compat'
 import type { Data, GeckosServer, ServerChannel } from '@geckos.io/server'
 import type { Express } from 'express'
-import type { Kysely } from 'kysely'
 import type { FSWatcher } from 'node:fs'
 import type { IncomingMessage } from 'node:http'
 import type winston from 'winston'
 import type { Notifiable, NotificationLike, Notifier } from '../../Notifications/Notifiable'
+import type { PluginDatabase } from '../../Plugins/Database/migrate'
 import type { LoadedPlugin, ServerPlugin, ServerPluginContext, ServerPluginInfo } from '../../Plugins/types'
 import type { QueueOptions } from '../../Queue/Queue'
 import type GameScene from '../../Scene/GameScene'
@@ -28,9 +28,12 @@ import process from 'node:process'
 import geckos from '@geckos.io/server'
 import BaseGame from '../../BaseGame'
 import { readGraph } from '../../Graph/loadGraphFile'
-import { logicGraphUsers, registerLogicGraphServerObject, reloadLogicGraph, setGraphSource } from '../../Graph/Logic/logicGraphObject'
-import { pluginNodeType, registerNode } from '../../Graph/NodeRegistry'
+import { logicGraphUsers, registerLogicGraphServerObject, reloadLogicGraph, setGraphSource, triggerGraphEvent } from '../../Graph/Logic/logicGraphObject'
+import { pluginGraphEvent, pluginNodeType, registerNode } from '../../Graph/NodeRegistry'
 import { GRAPHS_DIR } from '../../Graph/types'
+import { loadProjectLocales, localesDir } from '../../I18n/files'
+import { negotiateLocale, normalizeLocale, parseAcceptLanguage } from '../../I18n/locale'
+import { pluginMessageKey } from '../../I18n/Translations'
 import { currentNotifier, setNotifier } from '../../Notifications/Notifiable'
 import { hasMigrations, runPluginMigrations } from '../../Plugins/Database/migrate'
 import { tableName } from '../../Plugins/Database/tables'
@@ -45,6 +48,7 @@ import { readSceneFile, sceneFilePath, sceneNameOf } from '../../Scene/loadScene
 import { registerPrimitiveServerObjects } from '../../Scene/primitiveSceneObjects'
 import { registerSceneObject, sceneObjectKey } from '../../Scene/SceneObjectRegistry'
 import { registerTerrainServerObjects } from '../../Terrain/terrainSceneObjects'
+import { describeError } from '../../Utils/describeError'
 import NetRecorder from '../Debug/NetRecorder'
 import { rememberJson, tapMessages } from '../Debug/tap'
 import Player from '../Entities/Player'
@@ -119,6 +123,14 @@ export interface ServerOptions {
   stopOnSignals?: boolean
 
   /**
+   * Write an exception nothing caught, or a promise rejection nothing handled, to the logger and then exit with
+   * code 1, from `start()` on until `stop()`. Without it Node prints them to stderr only and exits, so they are
+   * missing from the admin's logs and from the logger's files. Default true. Turn it off when the game listens to
+   * the process's `uncaughtException` and `unhandledRejection` itself.
+   */
+  exitOnUncaughtErrors?: boolean
+
+  /**
    * Package of the database plugin to use, when more than one is enabled. Defaults to `database` in mavonengine.json,
    * else the first database plugin
    */
@@ -144,6 +156,12 @@ export interface ServerOptions {
 
   /** The game's name, e.g. in mails. Defaults to `appName` in mavonengine.json */
   appName?: string
+
+  /**
+   * The language the game is written in, which texts fall back to when a player's language has none: a locale like
+   * `en` or `pt-BR`. Defaults to `defaultLocale` in mavonengine.json, else `en`
+   */
+  defaultLocale?: string
 
   /**
    * The job queue, `server.queue`. Its jobs are kept in the database when the project has a database plugin, else in
@@ -179,6 +197,12 @@ export const SIGNAL_STOP_TIMEOUT_MS = 2500
 
 const STOP_SIGNALS = ['SIGINT', 'SIGTERM'] as const
 
+/** How long the logger gets to write an uncaught error before the process exits anyway */
+export const UNCAUGHT_EXIT_TIMEOUT_MS = 1000
+
+/** Errors `start()` already wrote to the logger, so one that nothing catches is not written twice */
+const loggedErrors = new WeakSet<object>()
+
 /** How many entity ids a sync_enter / sync_leave event lists before it only counts them */
 const MAX_SYNC_EVENT_IDS = 20
 /** Most times a second the state sync is checked for changes and sent to the editors watching it */
@@ -205,7 +229,7 @@ const GRAPH_FILE_EXT = '.graph.json'
 export default abstract class Server<TClient extends GameObject> implements ServerMetricsSource, WorldInspectorSource, NetDebugSource, DatabaseSource {
   game: BaseGame
 
-  private commandBuffer: IncomingClientCommandPacket<ClientCommand>[] = []
+  private commandBuffer: IncomingClientCommandPacket[] = []
 
   gameSocket: GeckosServer
   protected logger: winston.Logger
@@ -246,6 +270,14 @@ export default abstract class Server<TClient extends GameObject> implements Serv
   private timers: ReturnType<typeof setInterval>[] = []
   private sceneWatcher?: FSWatcher
   private graphWatcher?: FSWatcher
+  private localeWatcher?: FSWatcher
+  /** The language each connected client runs in, by channel: see `localeOf()` */
+  private channelLocales = new Map<string, string>()
+  /**
+   * The language of a connection that is being made, by what becomes its channel's `userData`: from the request's
+   * Accept-Language, until the channel exists
+   */
+  private connectingLocales = new WeakMap<object, string>()
 
   /** File of the scene last opened with `openScene()` */
   activeSceneFile?: string
@@ -263,7 +295,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
   /** The running plugins, once `start()` has loaded them */
   plugins?: PluginHost<ServerPlugin, ServerPluginContext>
 
-  private database?: { db: Kysely<any>, provider: string }
+  private database?: { db: PluginDatabase, provider: string }
 
   /**
    * Jobs to run in the background: `server.queue.dispatch(new MyJob(data))`. Jobs can be dispatched before `start()`;
@@ -281,7 +313,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
   private notifications?: { provider?: string, notifier: Notifier, warned?: boolean }
 
   protected abstract onConnection(channel: ServerChannel): TClient
-  protected abstract onCommand(command: any, delta: number): void
+  protected abstract onCommand(command: IncomingClientCommandPacket, delta: number): void
 
   constructor(logger: winston.Logger, phyicsWorld?: RAPIER.World, options?: ServerOptions) {
     instance = this as unknown as Server<GameObject>
@@ -309,7 +341,18 @@ export default abstract class Server<TClient extends GameObject> implements Serv
 
     // Asked for every connection, before it gets a channel: what is returned becomes the channel's userData
     this.gameSocket = geckos({
-      authorization: (authorization, request) => this.authorizeConnection(authorization, request),
+      authorization: async (authorization, request) => {
+        const result = await this.authorizeConnection(authorization, request)
+        if (typeof result === 'number')
+          return result
+        // An object of this connection's own, to know its language by once it has a channel. geckos makes `true` an
+        // empty object too
+        const userData = result === true
+          ? {}
+          : { ...result }
+        this.connectingLocales.set(userData, this.requestLocale(request))
+        return userData
+      },
     })
     this.logger = logger
     this.options = options ?? {}
@@ -356,9 +399,14 @@ export default abstract class Server<TClient extends GameObject> implements Serv
           times.lastHeardAt = Date.now()
       }
 
+      const locale = this.connectingLocales.get(channel.userData as object) ?? this.game.translations.fallback
+      this.channelLocales.set(channel.id!, locale)
+
       const client = this.onConnection(channel)
-      if (client instanceof Player)
+      if (client instanceof Player) {
         client.channel = channel
+        client.locale = locale
+      }
       this.game.world.entities.items.set(client.id!.toString(), client)
 
       this.logger.info(`${(this.game.world as ServerWorld).players.length} total players connected`)
@@ -369,6 +417,16 @@ export default abstract class Server<TClient extends GameObject> implements Serv
 
       channel.on(ClientCommand.CL_EDITOR, () => this.attachEditor(channel))
       channel.on(ClientCommand.CL_SYNC_WATCH, data => this.watchSync(channel, (data as { watch?: unknown } | undefined)?.watch !== false))
+      // The game on the other end says which language it runs in: it may not be the browser's
+      channel.on(ClientCommand.CL_LOCALE, (data) => {
+        const said = normalizeLocale((data as { locale?: unknown } | undefined)?.locale)
+        if (!said || said === this.channelLocales.get(channel.id!))
+          return
+        this.channelLocales.set(channel.id!, said)
+        if (client instanceof Player)
+          client.locale = said
+        this.game.trigger('peerLocale', { channel, locale: said })
+      })
 
       channel.on('ping', () => {
         heard()
@@ -388,6 +446,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
         const now = Date.now()
         const times = this.peerTimes.get(playerId)
         this.peerTimes.delete(playerId)
+        this.channelLocales.delete(playerId)
         const connectedFor = times
           ? now - times.connectedAt
           : null
@@ -511,8 +570,9 @@ export default abstract class Server<TClient extends GameObject> implements Serv
 
   private bufferIncomingCommand(channel: ServerChannel, command: Data) {
     this.commandBuffer.push({
+      ...(command as CommandPacket<string>),
+      // Last: the connection says whose it is, not the command, so a client can't act as another player
       playerId: channel.id!,
-      ...(command) as CommandPacket<ClientCommand>,
     })
   }
 
@@ -546,6 +606,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
 
     this.onTick(delta)
     this.plugins?.run('tick', delta)
+    this.trackChanges()
     this.stateSync()
     this.pushSync()
   }
@@ -618,16 +679,39 @@ export default abstract class Server<TClient extends GameObject> implements Serv
   }
 
   /**
-   * Send full state update to all clients.
+   * Have every networked entity compare itself with what it was a tick ago, so one that anything moved or changed
+   * this tick is in the states sent next
+   */
+  private trackChanges() {
+    this.game.world.entities.items.forEach((entity) => {
+      if (entity instanceof NetworkedGameObject)
+        (entity as NetworkedActor).trackChanges()
+    })
+  }
+
+  /**
+   * Seconds between two sends of an entity that did not change, so a client that lost the state packet with its last
+   * change (SV_STATE goes over the unreliable channel) catches up. Each entity has its own tick in the interval, so the
+   * refreshes are spread over it rather than sent all at once
+   */
+  protected stateRefreshSeconds = 1
+
+  /**
+   * Send every client its state update: to a player, the entities in its sync distance that changed, are new to it,
+   * are itself or are due their refresh, with the ids of all it is synced; to an editor, every synced entity.
    */
   private stateSync() {
-    const trackedEntitiesForMarkingSyncd = new Map<string, NetworkedActor>() // Renamed to avoid confusion
+    // The entities that changed or came into a player's range this tick: once everyone has been sent them, they no
+    // longer need syncing
+    const sentForSync = new Map<string, NetworkedActor>()
+    const refreshTicks = Math.max(1, Math.round(this.game.tickRate * this.stateRefreshSeconds))
 
     this.gameSocket.connectionsManager.connections.forEach((con, id) => {
       if (this.editorChannels.has(id!)) {
-        this.sendState(con.channel, [
+        const entities = [
           ...this.game.world.entities.items.values(),
-        ].filter(entity => this.isSynced(entity)), null)
+        ].filter(entity => this.isSynced(entity))
+        this.sendState(con.channel, entities, entities.map(entity => entity.id), null)
         return
       }
 
@@ -635,53 +719,39 @@ export default abstract class Server<TClient extends GameObject> implements Serv
       if (!player)
         return
 
-      const entitiesToSend: GameObject[] = [] // Renamed for clarity
-
-      // Create a temporary set of entities that should be tracked for this player in this tick
-      const currentTickTrackedEntities = new Set<string>()
-      // Copied, because entities out of range are deleted from the player's set below
-      const previouslyTracked = this.net.enabled
-        ? new Set(player.trackedEntities)
-        : undefined
+      const entitiesToSend: GameObject[] = []
+      const tracked = new Set<string>()
+      const previouslyTracked = player.trackedEntities
 
       this.game.world.entities.items.forEach((entity) => {
         if (!this.isSynced(entity))
           return
+        if (player.position.distanceTo(entity.position) >= this.getStateSyncDistance())
+          return
 
-        const isWithinDistance = player.position.distanceTo(entity.position) < this.getStateSyncDistance()
+        tracked.add(entity.id)
 
-        if (isWithinDistance) {
-          // If within distance, always include it in the state update for this player
-          entitiesToSend.push(entity)
-          currentTickTrackedEntities.add(entity.id)
+        // An entity that tracks no changes of its own is sent every tick, as it always was
+        const changed = !(entity instanceof NetworkedGameObject) || (entity as NetworkedActor).needsSync
+        const isNew = !previouslyTracked.has(entity.id)
+        const refresh = (this.tickCount + refreshOffset(entity.id)) % refreshTicks === 0
+        if (!changed && !isNew && !refresh && entity !== player)
+          return
 
-          // If this entity has "needsSync" set, or if it's new for this player,
-          // we want to ensure its state is considered for marking as synced globally.
-          // This ensures that actual movement flags are reset.
-          if ((entity as NetworkedActor).needsSync || !player.trackedEntities.has(entity.id)) {
-            if (!trackedEntitiesForMarkingSyncd.has(entity.id)) {
-              trackedEntitiesForMarkingSyncd.set(entity.id, entity as NetworkedActor)
-            }
-          }
-        }
-        else {
-          // If outside distance, ensure it's removed from trackedEntities for this player
-          player.trackedEntities.delete(entity.id)
-        }
+        entitiesToSend.push(entity)
+        if ((changed || isNew) && entity instanceof NetworkedGameObject)
+          sentForSync.set(entity.id, entity as NetworkedActor)
       })
 
-      if (previouslyTracked)
-        this.recordSyncChanges(id!, previouslyTracked, currentTickTrackedEntities)
+      if (this.net.enabled)
+        this.recordSyncChanges(id!, previouslyTracked, tracked)
 
-      // Update the player's trackedEntities to reflect the current tick's within-distance entities
-      // This is crucial for correctly handling re-entry.
-      player.trackedEntities = currentTickTrackedEntities
+      player.trackedEntities = tracked
 
-      this.sendState(con.channel, entitiesToSend, player.lastProcessedSequenceId)
+      this.sendState(con.channel, entitiesToSend, [...tracked], player.lastProcessedSequenceId)
     })
 
-    // Mark entities as synced ONLY if they were actually sent to at least one client
-    trackedEntitiesForMarkingSyncd.forEach(entity => entity.markSyncd())
+    sentForSync.forEach(entity => entity.markSyncd())
   }
 
   /**
@@ -722,12 +792,13 @@ export default abstract class Server<TClient extends GameObject> implements Serv
   }
 
   /**
-   * Send `entities` to one client. `ack` is the sequence id of the last input of this client that was processed,
+   * Send `entities` to one client, with the ids of all it is synced (`tracked`). `ack` is the sequence id of the last input of this client that was processed,
    * null for a client without a player (the editor).
    */
-  private sendState(channel: ServerChannel, entities: GameObject[], ack: number | null) {
+  private sendState(channel: ServerChannel, entities: GameObject[], tracked: string[], ack: number | null) {
     const state: StatePacket<GameObject> = {
       entities,
+      tracked,
       sequenceId: 0,
       type: ServerCommand.SV_STATE,
       tick: this.tickCount,
@@ -744,6 +815,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
         tick: state.tick,
         bytes: Buffer.byteLength(json),
         entities: entities.length,
+        tracked: tracked.length,
       })
       for (const entity of entities)
         this.lastSentTick.set(entity.id, state.tick)
@@ -930,7 +1002,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
    * Undefined without one, and until `start()` picked it. The game's own tables should not start with a plugin's prefix
    * (`chat_`, …): name them e.g. `game_scores`.
    */
-  get db(): Kysely<any> | undefined {
+  get db(): PluginDatabase | undefined {
     return this.database?.db
   }
 
@@ -953,6 +1025,26 @@ export default abstract class Server<TClient extends GameObject> implements Serv
    * Without either, everything starts synchronously.
    */
   start(): Promise<void> {
+    if (this.options.exitOnUncaughtErrors !== false)
+      Server.watchUncaught(this as unknown as Server<GameObject>)
+
+    let starting: Promise<void>
+    try {
+      starting = this.load()
+    }
+    catch (err) {
+      starting = Promise.reject(err)
+    }
+
+    return starting.catch((err: unknown) => {
+      this.logger.error(`The server could not start: ${describeError(err)}`)
+      if (typeof err === 'object' && err !== null)
+        loggedErrors.add(err)
+      throw err
+    })
+  }
+
+  private load(): Promise<void> {
     const plugins = this.options.plugins
     if (plugins && !Array.isArray(plugins)) {
       return loadServerPlugins(plugins.root).then(({ plugins: loaded, warnings, incompatible }) => {
@@ -966,6 +1058,8 @@ export default abstract class Server<TClient extends GameObject> implements Serv
   }
 
   private boot(loaded: LoadedPlugin<ServerPlugin>[]): Promise<void> {
+    // Before the plugins, which add their own texts under the project's
+    this.loadTranslations()
     const host = this.createPluginHost(loaded)
     this.openDatabase(host)
     this.openQueue()
@@ -1019,7 +1113,14 @@ export default abstract class Server<TClient extends GameObject> implements Serv
       queue: this.queue,
       table: name => tableName(loaded.package, name),
       identity: identityOf,
-      plugin: (pkg: string) => host.api(pkg) as any,
+      localeOf: channel => this.localeOf(channel),
+      requestLocale: request => this.requestLocale(request),
+      translations: (messages) => {
+        for (const [locale, tree] of Object.entries(messages))
+          this.game.translations.add(locale, tree, 'defaults', pluginMessageKey(loaded.package, ''))
+      },
+      t: (key, params, locale) => this.game.translations.t(pluginMessageKey(loaded.package, key), params, locale),
+      plugin: <T>(pkg: string) => host.api(pkg) as T | undefined,
       registerSceneObject: (definition) => {
         registerSceneObject({ ...definition, plugin: loaded.package })
         return sceneObjectKey({ ...definition, plugin: loaded.package })
@@ -1029,6 +1130,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
         registerNode({ ...definition, type, plugin: loaded.package })
         return type
       },
+      triggerGraphEvent: (event, payload) => triggerGraphEvent(pluginGraphEvent(loaded.package, event), payload),
     }), this.logger, 'server')
     return host
   }
@@ -1154,7 +1256,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
       result = await provider.plugin.authorize!(authorization, request, ctx)
     }
     catch (err) {
-      this.logger.error(`Auth plugin ${PluginHost.label(provider)} failed in authorize(), turning the client away: ${(err as Error)?.stack ?? err}`)
+      this.logger.error(`Auth plugin ${PluginHost.label(provider)} failed in authorize(), turning the client away: ${describeError(err)}`)
       return 500
     }
 
@@ -1225,7 +1327,66 @@ export default abstract class Server<TClient extends GameObject> implements Serv
     return name || undefined
   }
 
-  private configured(key: 'database' | 'auth' | 'notifications' | 'appUrl' | 'appName'): string | undefined {
+  /**
+   * The language the client on the other end of `channel` runs in, e.g. `de`: what its game said (`game.locale`
+   * there), and until then the best the game has for its browser's languages. The game's default locale for a channel
+   * that is gone. A player has it as `player.locale`
+   */
+  localeOf(channel: ServerChannel): string {
+    return this.channelLocales.get(channel.id!) ?? this.game.translations.fallback
+  }
+
+  /**
+   * The language to answer an HTTP request in: the best the game has for its `Accept-Language` header, else the
+   * game's default locale
+   */
+  requestLocale(request: IncomingMessage): string {
+    const translations = this.game.translations
+    return negotiateLocale(parseAcceptLanguage(request.headers?.['accept-language']), translations.locales) ?? translations.fallback
+  }
+
+  /**
+   * Read the project's `locales/<locale>.json` into `game.translations`, and outside production again whenever one
+   * changes. The default locale is the `defaultLocale` option, else `defaultLocale` in mavonengine.json, else `en`
+   */
+  private loadTranslations() {
+    const translations = this.game.translations
+    const fallback = this.options.defaultLocale ?? this.configured('defaultLocale')
+    if (fallback) {
+      const locale = normalizeLocale(fallback)
+      if (locale)
+        translations.fallback = locale
+      else
+        this.logger.warn(`The default locale "${fallback}" is no language tag like en, de or pt-BR: using ${translations.fallback}`)
+    }
+
+    const root = this.projectRoot
+    if (!root)
+      return
+    const read = () => loadProjectLocales(root, translations, message => this.logger.warn(message))
+    const loaded = read()
+    if (loaded.length)
+      this.logger.info(`Translations: ${loaded.join(', ')} (default ${translations.fallback})`)
+
+    const dir = localesDir(root)
+    if (this.localeWatcher || process.env.NODE_ENV === 'production' || !existsSync(dir))
+      return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    this.localeWatcher = watch(dir, () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        try {
+          this.logger.info(`Translations changed, read again: ${read().join(', ') || 'none'}`)
+        }
+        catch (err) {
+          this.logger.warn(`Could not read the translations again: ${(err as Error).message}`)
+        }
+      }, 50)
+    })
+    this.localeWatcher.on('error', err => this.logger.warn(`Stopped watching translations: ${err.message}`))
+  }
+
+  private configured(key: 'database' | 'auth' | 'notifications' | 'appUrl' | 'appName' | 'defaultLocale'): string | undefined {
     const root = this.projectRoot
     if (!root)
       return undefined
@@ -1246,7 +1407,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
    * Run the plugins' migrations one plugin after the other. A plugin whose migration fails is turned off, so its
    * `setup()` doesn't run against tables that aren't what it expects.
    */
-  private async migrate(host: PluginHost<ServerPlugin, ServerPluginContext>, plugins: LoadedPlugin<ServerPlugin>[], db: Kysely<any>) {
+  private async migrate(host: PluginHost<ServerPlugin, ServerPluginContext>, plugins: LoadedPlugin<ServerPlugin>[], db: PluginDatabase) {
     for (const plugin of plugins) {
       try {
         const applied = await runPluginMigrations(db, plugin.package, plugin.plugin.migrations!)
@@ -1347,6 +1508,65 @@ export default abstract class Server<TClient extends GameObject> implements Serv
 
     STOP_SIGNALS.forEach(signal => process.off(signal, listener))
     Server.signalListener = undefined
+  }
+
+  /** The servers that log what nothing caught and exit, with one pair of listeners for all of them */
+  private static exitOnUncaught = new Set<Server<GameObject>>()
+  private static uncaughtListeners?: { exception(err: unknown): void, rejection(reason: unknown): void }
+  private static exiting = false
+
+  private static watchUncaught(server: Server<GameObject>) {
+    Server.exitOnUncaught.add(server)
+    if (Server.uncaughtListeners)
+      return
+
+    const fail = (what: string, err: unknown) => {
+      // The game keeps ticking until the logger has written: what it throws meanwhile has nowhere to go
+      if (Server.exiting)
+        return
+      Server.exiting = true
+
+      const exit = () => process.exit(1)
+      // Not unref'd: the exit must not depend on the logger
+      setTimeout(exit, UNCAUGHT_EXIT_TIMEOUT_MS)
+
+      // Servers may share a logger
+      const loggers = [
+        ...new Set([...Server.exitOnUncaught].map(s => s.logger)),
+      ]
+      try {
+        const logged = typeof err === 'object' && err !== null && loggedErrors.has(err)
+        void Promise.all(loggers.map(logger => new Promise<void>((resolve) => {
+          if (!logged)
+            logger.error(`${what}, the server exits: ${describeError(err)}`)
+          // The transports write asynchronously: exiting right away could lose the line
+          logger.once('finish', () => resolve())
+          logger.end()
+        }))).then(exit)
+      }
+      catch {
+        exit()
+      }
+    }
+
+    const listeners = {
+      exception: (err: unknown) => fail('Uncaught exception', err),
+      rejection: (reason: unknown) => fail('Unhandled promise rejection', reason),
+    }
+    Server.uncaughtListeners = listeners
+    process.on('uncaughtException', listeners.exception)
+    process.on('unhandledRejection', listeners.rejection)
+  }
+
+  private static unwatchUncaught(server: Server<GameObject>) {
+    Server.exitOnUncaught.delete(server)
+    const listeners = Server.uncaughtListeners
+    if (Server.exitOnUncaught.size > 0 || !listeners)
+      return
+
+    process.off('uncaughtException', listeners.exception)
+    process.off('unhandledRejection', listeners.rejection)
+    Server.uncaughtListeners = undefined
   }
 
   /** Whether the active scene's file is watched and reloaded on change */
@@ -1510,6 +1730,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
    */
   stop(): Promise<void> {
     Server.unwatchSignals(this as unknown as Server<GameObject>)
+    Server.unwatchUncaught(this as unknown as Server<GameObject>)
     if (this.notifications && currentNotifier() === this.notifications.notifier)
       setNotifier(undefined)
     this.notifications = undefined
@@ -1520,6 +1741,8 @@ export default abstract class Server<TClient extends GameObject> implements Serv
     this.sceneWatcher = undefined
     this.graphWatcher?.close()
     this.graphWatcher = undefined
+    this.localeWatcher?.close()
+    this.localeWatcher = undefined
 
     const draining = this.queue.stop()
 
@@ -1572,4 +1795,12 @@ export default abstract class Server<TClient extends GameObject> implements Serv
 
     this.metrics.cpu.log()
   }
+}
+
+/** Which tick of the refresh interval an entity is resent in when it did not change: the same for it every interval */
+function refreshOffset(id: string): number {
+  let hash = 0
+  for (let i = 0; i < id.length; i++)
+    hash = (hash * 31 + id.charCodeAt(i)) >>> 0
+  return hash
 }

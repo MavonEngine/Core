@@ -1,12 +1,12 @@
 import type { EditorHelperAttachment, PropertyField } from '@mavonengine/core/Editor/EditorHelper'
 import type { SceneEntry } from '@mavonengine/core/Scene/GameScene'
 import type { ContainerApi } from '@tweakpane/core'
-import type { Object3D } from 'three'
+import type { Material, Object3D } from 'three'
 import EditorHelper, { attachmentProperties } from '@mavonengine/core/Editor/EditorHelper'
 import { getSceneObject } from '@mavonengine/core/Scene/SceneObjectRegistry'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Mesh } from 'three'
 import { Pane } from 'tweakpane'
+import { isMesh } from '../three'
 import ParticleViewer from './Assets/ParticleViewer'
 import Icon from './Icon'
 import { objectIcon } from './objectIcon'
@@ -429,8 +429,8 @@ export default function PropertiesPanel() {
     return <div className={styles.empty}>Select an object</div>
   }
 
-  const isMesh = object instanceof Mesh
-  const materials = isMesh
+  const meshObject = isMesh(object)
+  const materials: Material[] = meshObject
     ? (Array.isArray(object.material)
         ? object.material
         : [object.material])
@@ -522,7 +522,7 @@ export default function PropertiesPanel() {
       </section>
 
       {/* Material (mesh only) */}
-      {isMesh && (
+      {meshObject && (
         <section className={styles.section}>
           <SectionHeader index={++section} title="Material" expanded={expandMaterial} onToggle={() => setExpandMaterial(v => !v)} />
           {expandMaterial && (

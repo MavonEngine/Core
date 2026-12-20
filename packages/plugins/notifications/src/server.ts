@@ -101,7 +101,7 @@ export interface NotificationsApi {
   /** The same as `notify()` from the engine: send `notification` to one recipient or several */
   send(to: Notifiable | Notifiable[], notification: Notification): Promise<void>
   /** Add a channel, or replace one: `channel('discord', { queued: true, route, send })` */
-  channel(name: string, channel: NotificationChannel<any>): void
+  channel(name: string, channel: NotificationChannel): void
   /** What the `database` channel kept for `to`, the latest first. Empty without a database */
   stored(to: Notifiable, options?: { unread?: boolean, limit?: number, offset?: number }): Promise<StoredNotification[]>
   unreadCount(to: Notifiable): Promise<number>
@@ -161,7 +161,7 @@ interface Channel {
 interface NotificationsState {
   ctx: ServerPluginContext
   options: NotificationsOptions
-  channels: Map<string, NotificationChannel<any>>
+  channels: Map<string, NotificationChannel>
   /** Open game connections per account */
   connections: Map<string, Set<Channel>>
   warned: Set<string>
@@ -288,9 +288,9 @@ function ownerOf(to: Notifiable): Owner {
 
 function sendJob(state: NotificationsState) {
   return class SendNotification extends Job<Delivery> {
-    static jobName = 'notifications:send'
-    tries = state.options.tries
-    backoffMs = state.options.backoffMs
+    static override jobName = 'notifications:send'
+    override tries = state.options.tries
+    override backoffMs = state.options.backoffMs
 
     async handle() {
       const channel = state.channels.get(this.data.channel)
@@ -355,7 +355,7 @@ function createState(ctx: ServerPluginContext): NotificationsState {
         if (route === undefined || (Array.isArray(route) && route.length === 0))
           continue
 
-        const payload = render.call(notification, notifiable)
+        const payload = (render as (this: unknown, to: Notifiable) => unknown).call(notification, notifiable)
         deliveries.push({
           channel,
           delivery: {
@@ -499,7 +499,7 @@ const plugin = {
         ctx.logger?.error(`Notifications: could not delete old read notifications: ${(err as Error)?.message ?? err}`)
       })
       void prune()
-      state.pruner = setInterval(prune, DAY_MS)
+      state.pruner = setInterval(() => void prune(), DAY_MS)
       state.pruner.unref?.()
     }
   },

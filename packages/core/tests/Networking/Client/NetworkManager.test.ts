@@ -1,10 +1,11 @@
+import type { CommandPacket } from '../../../src/Networking/Server/Commands'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import NetworkManager from '../../../src/Networking/Client/NetworkManager'
 
 const mockSocket = {
-  onConnect: vi.fn(),
-  onDisconnect: vi.fn(),
-  on: vi.fn(),
+  onConnect: vi.fn<(cb: (error?: Error) => void) => void>(),
+  onDisconnect: vi.fn<(cb: () => void) => void>(),
+  on: vi.fn<(event: string, cb: (data?: unknown) => void) => void>(),
   emit: vi.fn(),
   close: vi.fn(),
   id: 'test-socket-id',
@@ -21,7 +22,7 @@ const mockLogger = {
 }
 
 const mockGame = {
-  on: vi.fn(),
+  on: vi.fn<(event: string, cb: () => void) => void>(),
   logger: mockLogger,
 }
 
@@ -148,7 +149,7 @@ describe('networkManager', () => {
     const pongCall = mockSocket.on.mock.calls.find(([event]) => event === 'pong')
     expect(pongCall).toBeDefined()
 
-    ;(nm as any).pingNow = performance.now() - 100
+    nm.pingNow = performance.now() - 100
     pongCall![1]()
     expect(nm.ping).toBeGreaterThan(0)
   })
@@ -335,9 +336,9 @@ describe('networkManager', () => {
   describe('command queue', () => {
     it('sendCommand assigns sequential sequenceIds starting at 0', () => {
       const nm = new NetworkManager({})
-      const a = { type: 'cmd_a' as any }
-      const b = { type: 'cmd_b' as any }
-      const c = { type: 'cmd_c' as any }
+      const a = { type: 'cmd_a' } as CommandPacket<string>
+      const b = { type: 'cmd_b' } as CommandPacket<string>
+      const c = { type: 'cmd_c' } as CommandPacket<string>
 
       nm.sendCommand(a)
       nm.sendCommand(b)
@@ -350,11 +351,11 @@ describe('networkManager', () => {
 
     it('sendCommand pushes the packet to the local queue and emits it on the socket', () => {
       const nm = new NetworkManager({})
-      const packet = { type: 'cmd' as any }
+      const packet = { type: 'cmd' } as CommandPacket<string>
 
       nm.sendCommand(packet)
 
-      const queue = (nm as any).localCommandQueue
+      const queue = nm['localCommandQueue']
       expect(queue).toHaveLength(1)
       expect(queue[0]).toBe(packet)
       expect(mockSocket.emit).toHaveBeenCalledWith('command', packet)
@@ -362,38 +363,38 @@ describe('networkManager', () => {
 
     it('dropCommandsAtSequenceId removes acknowledged commands with sequenceId <= given', () => {
       const nm = new NetworkManager({})
-      nm.sendCommand({ type: 'a' as any })
-      nm.sendCommand({ type: 'b' as any })
-      nm.sendCommand({ type: 'c' as any })
-      nm.sendCommand({ type: 'd' as any })
+      nm.sendCommand({ type: 'a' } as CommandPacket<string>)
+      nm.sendCommand({ type: 'b' } as CommandPacket<string>)
+      nm.sendCommand({ type: 'c' } as CommandPacket<string>)
+      nm.sendCommand({ type: 'd' } as CommandPacket<string>)
 
       nm.dropCommandsAtSequenceId(2)
 
-      const queue = (nm as any).localCommandQueue as { type: string, sequenceId: number }[]
+      const queue = nm['localCommandQueue'] as { type: string, sequenceId: number }[]
       expect(queue.map(p => p.sequenceId)).toEqual([3])
     })
 
     it('dropCommandsAtSequenceId keeps commands with sequenceId greater than given', () => {
       const nm = new NetworkManager({})
-      nm.sendCommand({ type: 'a' as any })
-      nm.sendCommand({ type: 'b' as any })
-      nm.sendCommand({ type: 'c' as any })
+      nm.sendCommand({ type: 'a' } as CommandPacket<string>)
+      nm.sendCommand({ type: 'b' } as CommandPacket<string>)
+      nm.sendCommand({ type: 'c' } as CommandPacket<string>)
 
       nm.dropCommandsAtSequenceId(0)
 
-      const queue = (nm as any).localCommandQueue as { sequenceId: number }[]
+      const queue = nm['localCommandQueue'] as { sequenceId: number }[]
       expect(queue.map(p => p.sequenceId)).toEqual([1, 2])
     })
 
     it('dropCommandsAtSequenceId clears the queue when the ack covers every command', () => {
       const nm = new NetworkManager({})
-      nm.sendCommand({ type: 'a' as any })
-      nm.sendCommand({ type: 'b' as any })
-      nm.sendCommand({ type: 'c' as any })
+      nm.sendCommand({ type: 'a' } as CommandPacket<string>)
+      nm.sendCommand({ type: 'b' } as CommandPacket<string>)
+      nm.sendCommand({ type: 'c' } as CommandPacket<string>)
 
       nm.dropCommandsAtSequenceId(10)
 
-      const queue = (nm as any).localCommandQueue as unknown[]
+      const queue = nm['localCommandQueue'] as unknown[]
       expect(queue).toHaveLength(0)
     })
 
@@ -401,7 +402,7 @@ describe('networkManager', () => {
       const nm = new NetworkManager({})
 
       expect(() => nm.dropCommandsAtSequenceId(5)).not.toThrow()
-      expect((nm as any).localCommandQueue).toHaveLength(0)
+      expect(nm['localCommandQueue']).toHaveLength(0)
     })
   })
 })

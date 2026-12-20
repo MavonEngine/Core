@@ -60,7 +60,7 @@ export default class Player extends BasePlayer {
     return 400
   }
 
-  isDead(): boolean {
+  override isDead(): boolean {
     return this.health <= 0
   }
 
@@ -72,7 +72,7 @@ export default class Player extends BasePlayer {
     this.health = Math.min(this.maxHealth, this.health + amount)
   }
 
-  update(delta: number): void {
+  override update(delta: number): void {
     this.horizontalIntent.set(0, 0, 0)
 
     /**
@@ -116,7 +116,7 @@ export default class Player extends BasePlayer {
     )
   }
 
-  destroy(): void {
+  override destroy(): void {
     // Removing the rigid body also removes its attached colliders
     if (this.rigidBody) {
       BaseGame.instance().physicsWorld?.removeRigidBody(this.rigidBody)
@@ -124,7 +124,7 @@ export default class Player extends BasePlayer {
     super.destroy()
   }
 
-  public serialize() {
+  public override serialize() {
     return {
       ...super.serialize(),
       name: this.name,

@@ -1,9 +1,9 @@
-import type { Kysely } from 'kysely'
+import type { PluginDatabase } from '../../../Plugins/Database/migrate'
 import { tablePrefix } from '../../../Plugins/Database/tables'
 
 /** What the inspector reads: the server's database, which plugin gave it, and the plugins that may own tables */
 export interface DatabaseSource {
-  readonly db: Kysely<any> | undefined
+  readonly db: PluginDatabase | undefined
   readonly databaseProvider: string | undefined
   /** Packages of the project's plugins, to tell whose a table is */
   databasePlugins(): string[]
@@ -147,7 +147,7 @@ export default class DatabaseInspector {
     return owners.sort((a, b) => b.prefix.length - a.prefix.length)
   }
 
-  private async applied(db: Kysely<any>, table: string) {
+  private async applied(db: PluginDatabase, table: string) {
     try {
       const rows = await db.selectFrom(table).selectAll().orderBy('name').execute()
       return rows.map(row => ({
@@ -168,7 +168,7 @@ function ownerOf(table: string, owners: { package: string, prefix: string }[]): 
   return owners.find(owner => table.startsWith(`${owner.prefix}_`))?.package ?? null
 }
 
-async function count(db: Kysely<any>, table: string): Promise<number | null> {
+async function count(db: PluginDatabase, table: string): Promise<number | null> {
   try {
     const row = await db.selectFrom(table).select(eb => eb.fn.countAll().as('n')).executeTakeFirst()
     // Postgres counts in bigint, which its driver gives as a string

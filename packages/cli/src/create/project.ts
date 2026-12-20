@@ -1,3 +1,4 @@
+import type { PackageJson } from '@mavonengine/core/Utils/json'
 import { spawn } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,7 +11,7 @@ import AdmZip from 'adm-zip'
 import { formatBytes } from '../dashboard/format'
 import { MCP_CONFIG_FILE, writeMcpConfig } from '../mcp/config'
 
-export const TEMPLATE_URL = 'https://github.com/MavonEngine/Core/archive/refs/tags/0.0.26-alpha.zip'
+export const TEMPLATE_URL = 'https://github.com/MavonEngine/Core/archive/refs/tags/0.0.27-alpha.zip'
 export const TEMPLATE_SUBPATH = 'packages/multiplayer-template'
 
 export const PROJECT_NAME_RE = /^[\w@./-][\w@./\- ]*$/
@@ -190,7 +191,7 @@ export async function createProject({ projectName, parentDir, report, signal, te
 
   const pkgJsonPath = join(projectDir, 'package.json')
   if (existsSync(pkgJsonPath)) {
-    const pkg = JSON.parse(readFileSync(pkgJsonPath, 'utf-8'))
+    const pkg = JSON.parse(readFileSync(pkgJsonPath, 'utf-8')) as PackageJson
     pkg.name = projectName
     writeFileSync(pkgJsonPath, `${JSON.stringify(pkg, null, 2)}\n`)
   }

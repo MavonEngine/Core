@@ -125,7 +125,8 @@ export function httpSource({ url, token, timeoutMs = 3000, fetch = globalThis.fe
   const pluginsUrl = new URL('plugins', url)
   const databaseUrl = new URL('database', url)
 
-  async function request(target: string) {
+  // The answer is checked by the normalize*() functions of the dashboard (snapshot.ts)
+  async function request(target: string): Promise<unknown> {
     let res: Response
 
     try {
@@ -149,7 +150,7 @@ export function httpSource({ url, token, timeoutMs = 3000, fetch = globalThis.fe
     if (!res.ok)
       throw new MetricsSourceError(`Server responded ${res.status} ${res.statusText}`, 'unreachable')
 
-    return res.json()
+    return await res.json() as unknown
   }
 
   return {

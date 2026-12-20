@@ -24,7 +24,7 @@ function logic(nodes: Node[], edges: [string, string][] = [], parameters: GraphP
   })
 }
 
-function entity(id: string, position = [0, 0, 0]): GraphEntity & { position: number[] } {
+function entity(id: string, position = [0, 0, 0]): GraphEntity & { position: number[], rotation: number[] } {
   const e = {
     id,
     position,

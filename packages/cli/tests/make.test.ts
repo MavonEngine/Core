@@ -1,3 +1,4 @@
+import type { ProjectJson } from './json'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -6,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { parseMakePluginArgs, runMakePluginCommand } from '../src/commands/make'
 import { linkPlugin, pluginDirFor, pluginFiles } from '../src/make/plugin'
 import { kebabName, pascalName, titleName, writeScaffold } from '../src/make/scaffold'
+import { readJson } from './json'
 
 let dir: string
 
@@ -13,8 +15,6 @@ function write(path: string, content: string) {
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, content)
 }
-
-const readJson = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
 
 function io({ fail = false } = {}) {
   let output = ''
@@ -90,7 +90,7 @@ describe('pluginFiles', () => {
       'src/server.ts',
       'tsconfig.json',
     ])
-    expect(JSON.parse(server['package.json']).mavonengine).toEqual({ target: 'server', server: './src/server.ts' })
+    expect((JSON.parse(server['package.json']!) as ProjectJson).mavonengine).toEqual({ target: 'server', server: './src/server.ts' })
 
     const both = pluginFiles({ name: '@acme/forest', target: 'both', engine: '>=0.0.25' })
     expect(JSON.parse(both['package.json'])).toMatchObject({
@@ -119,7 +119,7 @@ describe('pluginFiles', () => {
     mkdirSync(join(dir, 'node_modules'), { recursive: true })
     symlinkSync(plugin, join(dir, 'node_modules', 'forest'), 'dir')
 
-    const exported = (await import(pathToFileURL(join(dir, 'node_modules', 'forest', 'src', 'server.ts')).href)).default
+    const exported = (await import(pathToFileURL(join(dir, 'node_modules', 'forest', 'src', 'server.ts')).href) as { default: { name: string, http?: unknown } }).default
     expect(exported.name).toBe('Forest')
     expect(typeof exported.http).toBe('function')
   })
@@ -197,7 +197,7 @@ describe('mavonengine make:plugin', () => {
     }), out)).toBe(0)
 
     const plugin = join(dir, 'plugins', 'forest')
-    expect(readJson(join(plugin, 'package.json')).mavonengine.engine).toBe('>=0.0.25')
+    expect(readJson(join(plugin, 'package.json')).mavonengine!.engine).toBe('>=0.0.25')
     expect(existsSync(join(plugin, 'src', 'client.ts'))).toBe(true)
     expect(readJson(join(dir, 'package.json')).workspaces).toContain('plugins/*')
     expect(readJson(join(dir, 'mavonengine.json')).plugins).toEqual({

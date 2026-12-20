@@ -122,6 +122,14 @@ export function pluginNodeType(pkg: string, type: string): string {
   return `${pkg}:${type}`
 }
 
+/**
+ * The name of a plugin's own logic graph event, `<package>:<event>`: what its event nodes name as their `trigger`,
+ * and what the plugin context's `triggerGraphEvent(event)` fires
+ */
+export function pluginGraphEvent(pkg: string, event: string): string {
+  return `${pkg}:${event}`
+}
+
 /** Make a node type usable in graphs. Registering a type again replaces it */
 export function registerNode(definition: NodeDefinition): void {
   registry.set(definition.type, definition)

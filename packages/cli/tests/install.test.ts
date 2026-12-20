@@ -1,19 +1,16 @@
 import type { InstallIO } from '../src/commands/install'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installArgs, installedNames, packageNameFromSpec, parseInstallArgs, runInstallCommand } from '../src/commands/install'
+import { readJson } from './json'
 
 let dir: string
 
 function write(path: string, content: string) {
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, content)
-}
-
-function readJson(path: string) {
-  return JSON.parse(readFileSync(path, 'utf8'))
 }
 
 const forest = {
@@ -46,7 +43,7 @@ function fakeIO(packages: Record<string, object | undefined>, { interactive = tr
             ? { mavonengine: manifest }
             : {}),
         }))
-        pkg.dependencies[name] = '^1.2.0'
+        pkg.dependencies![name] = '^1.2.0'
       }
       writeFileSync(pkgPath, JSON.stringify(pkg))
     }),
@@ -221,7 +218,7 @@ describe('runInstallCommand', () => {
     await runInstallCommand(options({ yes: true }), io)
 
     expect(io.confirm).not.toHaveBeenCalled()
-    expect(readJson(configPath()).plugins.forest).toEqual({ enabled: true })
+    expect(readJson(configPath()).plugins!.forest).toEqual({ enabled: true })
   })
 
   it('does not register without a terminal unless --yes is given', async () => {
@@ -269,7 +266,7 @@ describe('runInstallCommand', () => {
 
     expect(io.confirm).not.toHaveBeenCalled()
     expect(io.output()).toContain('Already in mavonengine.json')
-    expect(readJson(configPath()).plugins.forest.prefabs).toEqual(['Tree'])
+    expect(readJson(configPath()).plugins!.forest.prefabs).toEqual(['Tree'])
   })
 
   it('finds the plugin a path install added', async () => {
@@ -280,7 +277,7 @@ describe('runInstallCommand', () => {
       yes: true,
     }), io)
 
-    expect(readJson(configPath()).plugins.forest).toEqual({ enabled: true })
+    expect(readJson(configPath()).plugins!.forest).toEqual({ enabled: true })
   })
 
   it('finds an already installed local plugin again from its directory', async () => {
@@ -297,7 +294,7 @@ describe('runInstallCommand', () => {
       yes: true,
     }), io)
 
-    expect(readJson(configPath()).plugins.forest).toEqual({ enabled: true })
+    expect(readJson(configPath()).plugins!.forest).toEqual({ enabled: true })
   })
 
   it('says so when it can\'t tell what was installed', async () => {

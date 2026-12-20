@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import type { ClientPluginContext } from '@mavonengine/core/Plugins/types'
+import type { Mock } from 'vitest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Client = typeof import('../src/client')
 
-let fetchMock: ReturnType<typeof vi.fn>
+let fetchMock: Mock<(url: string, init: RequestInit) => Promise<Response>>
 const originalPush = history.pushState
 const originalReplace = history.replaceState
 
@@ -21,7 +22,7 @@ async function load(options: Record<string, unknown> = {}): Promise<Client> {
 
 /** The events of every request sent so far */
 function sent(): { type: string, url: string, name?: string, referrer?: string, data?: unknown }[] {
-  return fetchMock.mock.calls.flatMap(([, init]) => JSON.parse(init.body).events)
+  return fetchMock.mock.calls.flatMap(([, init]) => (JSON.parse(String(init.body)) as { events: ReturnType<typeof sent> }).events)
 }
 
 beforeEach(() => {
@@ -111,6 +112,6 @@ describe('the client', () => {
     expect(beacon).toHaveBeenCalledTimes(1)
     const [url, blob] = beacon.mock.calls[0] as unknown as [string, Blob]
     expect(url).toBe('/api/analytics/collect')
-    expect(JSON.parse(await blob.text()).events.map((event: { name: string }) => event.name)).toEqual(['a', 'b'])
+    expect((JSON.parse(await blob.text()) as { events: { name: string }[] }).events.map(event => event.name)).toEqual(['a', 'b'])
   })
 })

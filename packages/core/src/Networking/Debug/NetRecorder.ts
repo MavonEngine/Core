@@ -25,7 +25,7 @@ export interface NetRecord {
   tick?: number
   /** Input sequence id of a command */
   sequenceId?: number
-  /** Short facts about the payload, e.g. `{ entities: 12, ack: 40 }` or `{ command: 'cl_move' }` */
+  /** Short facts about the payload, e.g. `{ entities: 12, tracked: 30, ack: 40 }` or `{ command: 'cl_move' }` */
   info?: Record<string, unknown>
   /** Whether `get(id)` still has the payload: it is dropped from old records to bound memory */
   hasPayload: boolean
@@ -132,11 +132,13 @@ export function describePayload(type: string, data: unknown): Pick<NetRecordInpu
   if (!data || typeof data !== 'object')
     return {}
 
-  const packet = data as { type?: unknown, tick?: unknown, ack?: unknown, sequenceId?: unknown, entities?: unknown, id?: unknown }
+  const packet = data as { type?: unknown, tick?: unknown, ack?: unknown, sequenceId?: unknown, entities?: unknown, tracked?: unknown, id?: unknown }
   const info: Record<string, unknown> = {}
 
   if (Array.isArray(packet.entities))
     info.entities = packet.entities.length
+  if (Array.isArray(packet.tracked))
+    info.tracked = packet.tracked.length
   if (typeof packet.ack === 'number')
     info.ack = packet.ack
   if (typeof packet.type === 'string' && packet.type !== type)

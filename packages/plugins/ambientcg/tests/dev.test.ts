@@ -7,6 +7,11 @@ import { AmbientCg, ambientCgTools, HttpError, mapOfFile } from '../src/dev'
 import { USER_AGENT } from '../src/shared'
 import { makeZip } from './zip'
 
+/** What the tools answer, as these tests read it */
+interface Found { total: number, assets: { id: string, imported?: boolean }[] }
+interface Imported { resources: unknown[], graph?: string, imported: { graphCreated?: boolean } }
+interface Listed { imported: unknown[] }
+
 const dirs: string[] = []
 afterEach(() => {
   for (const dir of dirs.splice(0))
@@ -406,6 +411,75 @@ describe('the release', () => {
   })
 })
 
+describe('restoring', () => {
+  it('fetches again the imports this machine has no files of, and tells the open pages', async () => {
+    const { ctx, fetchMock, ambientCg } = setup()
+    await ambientCg.import('Concrete049', 'materials', '1K')
+    await ambientCg.import('Metal064', 'materials', '1K')
+    await ambientCg.import('EveningSky049', 'hdris', '1K')
+    expect(await ambientCg.restore()).toEqual([])
+    expect(ctx.notify).not.toHaveBeenCalled()
+
+    // A pull brought the metal and the sky: they are in the options, their files aren't here
+    rmSync(join(ctx.filesDir, 'Metal064'), { recursive: true, force: true })
+    rmSync(join(ctx.filesDir, 'EveningSky049'), { recursive: true, force: true })
+    rmSync(join(ctx.dataDir, 'downloads'), { recursive: true, force: true })
+    const before = structuredClone(ctx.options)
+    const downloads = calls(fetchMock, '/get?')
+
+    const restored = await ambientCg.restore()
+
+    expect(restored.map(entry => entry.id)).toEqual(['Metal064', 'EveningSky049'])
+    for (const entry of restored) {
+      for (const path of Object.values(entry.files))
+        expect(existsSync(join(ctx.filesDir, path)), path).toBe(true)
+    }
+    expect(calls(fetchMock, '/get?')).toBe(downloads + 2)
+    // What is committed stays as it was
+    expect(ctx.options).toEqual(before)
+    expect(ctx.notify).toHaveBeenCalledTimes(1)
+    expect(ctx.notify).toHaveBeenCalledWith('restored', restored)
+
+    expect(await ambientCg.restore()).toEqual([])
+    expect(calls(fetchMock, '/get?')).toBe(downloads + 2)
+  })
+
+  it('warns once about an import it can\'t fetch, and restores the others', async () => {
+    const { ctx, fetchMock, ambientCg } = setup()
+    await ambientCg.import('EveningSky049', 'hdris', '1K')
+    ctx.updateOptions((options) => {
+      options.imported = [
+        {
+          id: 'Gone001',
+          kind: 'materials',
+          name: 'Gone',
+          resolution: '1K',
+          files: { color: 'Gone001/Gone001_1K-JPG_Color.jpg' },
+        },
+        {
+          id: 'Old001',
+          kind: 'materials',
+          name: 'Old',
+          resolution: '1K',
+          files: { color: '/ambientcg/Old001/c.jpg' },
+        },
+        ...(options.imported as unknown[]),
+      ]
+    })
+    rmSync(ctx.filesDir, { recursive: true, force: true })
+
+    expect((await ambientCg.restore()).map(entry => entry.id)).toEqual(['EveningSky049'])
+    expect(ctx.logger.warn).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(ctx.logger.warn).mock.calls[0]![0]).toContain('could not fetch Gone001')
+
+    // Asked again on every write of mavonengine.json: the one that failed is left alone
+    const requests = fetchMock.mock.calls.length
+    expect(await ambientCg.restore()).toEqual([])
+    expect(fetchMock.mock.calls.length).toBe(requests)
+    expect(ctx.logger.warn).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('the MCP tools', () => {
   const tool = (tools: ReturnType<typeof ambientCgTools>, name: string) => tools.find(t => t.name === name)!
 
@@ -414,21 +488,21 @@ describe('the MCP tools', () => {
     const tools = ambientCgTools(ctx, ambientCg)
     expect(tools.map(t => t.name)).toEqual(['search', 'import', 'imported'])
 
-    const metal = await tool(tools, 'search').run({ kind: 'materials', query: 'metal', category: 'METAL' }) as any
+    const metal = await tool(tools, 'search').run({ kind: 'materials', query: 'metal', category: 'METAL' }) as Found
     expect(metal.assets).toEqual([
       expect.objectContaining({ id: 'Metal064', category: 'Metal', imported: false }),
     ])
-    expect((await tool(tools, 'search').run({ kind: 'hdris' }) as any).assets.map((a: any) => a.id)).toEqual(['EveningSky049'])
+    expect((await tool(tools, 'search').run({ kind: 'hdris' }) as Found).assets.map(a => a.id)).toEqual(['EveningSky049'])
     await expect(tool(tools, 'search').run({ kind: 'models' })).rejects.toThrow(/kind must be/)
 
-    const result = await tool(tools, 'import').run({ id: 'EveningSky049', kind: 'hdris' }) as any
+    const result = await tool(tools, 'import').run({ id: 'EveningSky049', kind: 'hdris' }) as Imported
     expect(result.resources).toEqual([
       { name: 'ambientcg_EveningSky049', type: 'hdrTexture' },
     ])
     expect(result.graph).toBeUndefined()
     expect(ctx.notify).toHaveBeenCalledWith('imported', result.imported)
 
-    const listed = await tool(tools, 'imported').run({}) as any
+    const listed = await tool(tools, 'imported').run({}) as Listed
     expect(listed.imported).toEqual([
       expect.objectContaining({ id: 'EveningSky049', kind: 'hdris', resolution: '1K' }),
     ])

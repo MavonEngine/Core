@@ -42,7 +42,20 @@ export interface SessionResponse {
 
 /** What a route answers when it doesn't do what was asked */
 export interface AuthErrorResponse {
+  /** Why, in the language the request asked for (`Accept-Language`), to show the player */
   error: string
+  /**
+   * Why, for the game to check, the same in every language: e.g. `usernameTaken`, `wrongCredentials`, `tooManyLogins`
+   * (see `AuthErrorCode`). Missing for what only a mistake in the game or the server's setup causes
+   */
+  code?: string
+}
+
+/** Why a value can't be used: `message` in English, `code` and `params` to say it in another language */
+export interface Issue {
+  code: 'invalidEmail' | 'invalidUsername' | 'passwordTooShort' | 'passwordTooLong'
+  params?: Record<string, number>
+  message: string
 }
 
 /** Longest email address there can be */
@@ -52,26 +65,51 @@ export const MAX_EMAIL_LENGTH = 254
 const EMAIL_RE = /^[^\s@]+@[^\s@][^\s.@]*\.[^\s@]+$/
 
 /** Why an email can't be used, or undefined when it can */
-export function emailProblem(email: unknown): string | undefined {
+export function emailIssue(email: unknown): Issue | undefined {
   if (typeof email !== 'string' || email.trim().length > MAX_EMAIL_LENGTH || !EMAIL_RE.test(email.trim()))
-    return 'That is no email address'
+    return { code: 'invalidEmail', message: 'That is no email address' }
   return undefined
 }
 
 /** Why a username can't be used, or undefined when it can */
-export function usernameProblem(username: unknown): string | undefined {
+export function usernameIssue(username: unknown): Issue | undefined {
   if (typeof username !== 'string' || !USERNAME_RE.test(username))
-    return 'A username is 3 to 32 letters, digits, "_", "." or "-"'
+    return { code: 'invalidUsername', message: 'A username is 3 to 32 letters, digits, "_", "." or "-"' }
   return undefined
 }
 
 /** Why a password can't be used, or undefined when it can */
-export function passwordProblem(password: unknown): string | undefined {
-  if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH)
-    return `A password has at least ${MIN_PASSWORD_LENGTH} characters`
-  if (password.length > MAX_PASSWORD_LENGTH)
-    return `A password has at most ${MAX_PASSWORD_LENGTH} characters`
+export function passwordIssue(password: unknown): Issue | undefined {
+  if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
+    return {
+      code: 'passwordTooShort',
+      params: { min: MIN_PASSWORD_LENGTH },
+      message: `A password has at least ${MIN_PASSWORD_LENGTH} characters`,
+    }
+  }
+  if (password.length > MAX_PASSWORD_LENGTH) {
+    return {
+      code: 'passwordTooLong',
+      params: { max: MAX_PASSWORD_LENGTH },
+      message: `A password has at most ${MAX_PASSWORD_LENGTH} characters`,
+    }
+  }
   return undefined
+}
+
+/** Why an email can't be used, in English, or undefined when it can. See `emailIssue()` for its code */
+export function emailProblem(email: unknown): string | undefined {
+  return emailIssue(email)?.message
+}
+
+/** Why a username can't be used, in English, or undefined when it can. See `usernameIssue()` for its code */
+export function usernameProblem(username: unknown): string | undefined {
+  return usernameIssue(username)?.message
+}
+
+/** Why a password can't be used, in English, or undefined when it can. See `passwordIssue()` for its code */
+export function passwordProblem(password: unknown): string | undefined {
+  return passwordIssue(password)?.message
 }
 
 /** How long a link to confirm an email works */

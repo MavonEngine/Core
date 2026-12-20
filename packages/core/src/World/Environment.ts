@@ -10,6 +10,9 @@ export default class Environment {
     this.sunLight.castShadow = true
     this.sunLight.shadow.mapSize.set(2048, 2048)
     this.sunLight.shadow.normalBias = 0.05
+    // A shadow map texel is about 5 cm (100 m over 2048): with the sun low, a flat surface (a car's roof) shadowed
+    // itself in bands across it (shadow acne). Pushed 5 cm (of the map's 100 m depth) off the surface, it doesn't
+    this.sunLight.shadow.bias = -0.0005
     this.sunLight.position.set(0, 20, 40)
 
     this.sunLight.shadow.camera.left = -50

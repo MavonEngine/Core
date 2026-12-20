@@ -6,7 +6,7 @@ import type PluginHost from '../../Plugins/PluginHost'
 import type { ClientPlugin, ClientPluginContext } from '../../Plugins/types'
 import type { SyncSnapshot } from '../Debug/sync'
 import type { Identity } from '../identity'
-import type { CommandPacket, StatePacket } from '../Server/Commands'
+import type { Command, CommandPacket, StatePacket } from '../Server/Commands'
 import { geckos } from '@geckos.io/client'
 import Game from '../../BaseGame'
 import EventEmitter from '../../Utils/EventEmitter'
@@ -140,7 +140,7 @@ export default class NetworkManager extends EventEmitter {
    * When ServerCommand.SV_STATE comes in we drop anything thats below
    * the lastProcessedSequenceId
    */
-  private localCommandQueue: CommandPacket<any>[] = []
+  private localCommandQueue: CommandPacket<Command | string>[] = []
 
   constructor(options: ClientOptions) {
     super()
@@ -160,10 +160,15 @@ export default class NetworkManager extends EventEmitter {
     })
 
     this._socket.on(ServerCommand.SV_STATE, data => this.trackServerState(data as unknown as StatePacket))
-    this._socket.on(ServerCommand.SV_REMOVE_ENTITY, data => this.serverView.entities.delete((data as unknown as { id: string }).id))
+    // geckos.io hands a reliable message to the socket's first listener only, and this is it: passed on to the game's
+    // listeners (`on(ServerCommand.SV_REMOVE_ENTITY)`), which would never hear of a removal otherwise
+    this._socket.on(ServerCommand.SV_REMOVE_ENTITY, (data) => {
+      this.serverView.entities.delete((data as unknown as { id: string }).id)
+      this.trigger(ServerCommand.SV_REMOVE_ENTITY, data)
+    })
     this._socket.on(ServerCommand.SV_SYNC, data => this.trigger('sync', data as unknown as SyncSnapshot))
 
-    this._socket.onConnect((error) => {
+    void this._socket.onConnect((error) => {
       if (error) {
         const failed = error as ConnectError
         this._connectError = failed
@@ -186,6 +191,7 @@ export default class NetworkManager extends EventEmitter {
       })
       if (this._editorMode)
         this.announceEditor()
+      this.sendLocale()
       this.onConnect()
       // Connected again: the server forgot who watched
       if (this.syncWatchers)
@@ -206,6 +212,7 @@ export default class NetworkManager extends EventEmitter {
       clearInterval(this.pingInterval)
       this.pingInterval = undefined
       this._connected = false
+      this.sentLocale = undefined
       this.net.event('disconnect', {
         info: { ...info },
       })
@@ -229,6 +236,24 @@ export default class NetworkManager extends EventEmitter {
       if (this._connected)
         this.announceEditor()
     })
+
+    // The player switched language, or its messages finished loading
+    Game.instance().on('localeChanged', () => {
+      if (this._connected)
+        this.sendLocale()
+    })
+  }
+
+  /** The locale the server last heard from this connection */
+  private sentLocale?: string
+
+  /** Tell the server which language the game runs in, for the texts it sends this player */
+  private sendLocale() {
+    const locale = (Game.instance() as { locale?: unknown }).locale
+    if (typeof locale !== 'string' || locale === this.sentLocale)
+      return
+    this.sentLocale = locale
+    this._socket.emit(ClientCommand.CL_LOCALE, { locale }, { reliable: true })
   }
 
   /**
@@ -380,7 +405,7 @@ export default class NetworkManager extends EventEmitter {
    * All commands need to go through here to get the
    * sequenceId assigned and add it to the queue for local replay
    */
-  public sendCommand(commandPacket: CommandPacket<any>) {
+  public sendCommand(commandPacket: CommandPacket<Command | string>) {
     commandPacket.sequenceId = this.currentSequenceId++
 
     this.localCommandQueue.push(commandPacket)

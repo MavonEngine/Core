@@ -70,7 +70,7 @@ export interface SyncPlayerLine {
  */
 export const SUPPORTED_SCHEMA_VERSION = 1
 
-type AnyRecord = Record<string, any>
+type AnyRecord = Record<string, unknown>
 
 function isRecord(value: unknown): value is AnyRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

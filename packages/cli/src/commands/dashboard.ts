@@ -191,13 +191,17 @@ export async function runDashboard(options: DashboardOptions, signal?: AbortSign
 
   const { clientUrl } = options
   if (clientUrl && options.openBrowser) {
-    const off = client.onChange(async (state) => {
+    const off = client.onChange((state) => {
       if (state.status !== 'live')
         return
 
       off()
-      if (await servesPage(clientUrl))
-        openBrowser(clientUrl)
+      servesPage(clientUrl).then((serves) => {
+        if (serves)
+          openBrowser(clientUrl)
+      }).catch(() => {
+        // Opening the browser is a convenience: the dashboard says where the game is either way
+      })
     })
   }
 

@@ -1,5 +1,5 @@
 import type { GlCounts, TraceCapture, TraceFrame } from '@mavonengine/core/Dev/trace'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -8,6 +8,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import GameServerClient from '../src/mcp/GameServerClient'
 import { createMcpServer } from '../src/mcp/server'
 import { analyzeTrace, hotFunctions, percentile, refreshRate, stackFrames, toTraceEvents } from '../src/mcp/trace'
+import { readJson } from './json'
+
+/** What an MCP tool answered */
+interface ToolResult { isError?: boolean, content: { type?: string, text?: string, data?: string, mimeType?: string }[] }
 
 function gl(overrides: Partial<GlCounts> = {}): GlCounts {
   return {
@@ -330,9 +334,9 @@ describe('client_trace', () => {
     const result = await client.callTool({
       name: 'client_trace',
       arguments: { durationMs: 1000, jsProfile: false, savePath },
-    }) as any
+    }) as ToolResult
     expect(result.isError).toBeFalsy()
-    const data = JSON.parse(result.content[0].text)
+    const data = JSON.parse(result.content[0]!.text!) as { bottleneck: { verdict: string }, traceFile: string }
 
     expect(Object.fromEntries(asked[0]!.searchParams)).toEqual({
       durationMs: '1000',
@@ -343,6 +347,6 @@ describe('client_trace', () => {
     expect(data.bottleneck.verdict).toBe('smooth')
     expect(data.traceFile).toBe(savePath)
     expect(existsSync(savePath)).toBe(true)
-    expect(JSON.parse(readFileSync(savePath, 'utf8')).traceEvents.length).toBeGreaterThan(60)
+    expect(readJson<{ traceEvents: unknown[] }>(savePath).traceEvents.length).toBeGreaterThan(60)
   })
 })

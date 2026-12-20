@@ -9,6 +9,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import plugin, { auth, AuthError, parseOptions } from '../src/server'
 import { memoryDb } from './memoryDb'
 
+/** What the auth API answers: the fields these tests read */
+interface AuthAnswer {
+  token: string
+  account: { id: string, name: string, email: string | null, emailVerified: boolean, guest?: boolean }
+  accounts: { id: string, [key: string]: unknown }[]
+  total: number
+  error: string
+  expiresAt: string
+}
+
 const PKG = '@mavonengine/auth'
 /** Which session a connection was made with: a piece of the token's hash, never the token */
 const SESSION = expect.stringMatching(/^[0-9a-f]{16}$/)
@@ -78,9 +88,9 @@ async function started(options: Record<string, unknown> = {}, { database = true 
     return {
       status: res.status,
       headers: res.headers,
-      json: text
+      json: (text
         ? JSON.parse(text)
-        : undefined,
+        : undefined) as AuthAnswer,
     }
   }
 
@@ -93,7 +103,7 @@ async function started(options: Record<string, unknown> = {}, { database = true 
       userData: identity,
       close: vi.fn(async () => {}),
     }
-    plugin.onConnection(channel as any, {}, ctx)
+    plugin.onConnection(channel as never, {}, ctx)
     return channel
   }
 
@@ -116,6 +126,35 @@ async function registered(server: Awaited<ReturnType<typeof started>>, username 
 }
 
 describe('auth plugin', () => {
+  it('tells the logic graphs which accounts connect and leave', async () => {
+    const server = await started()
+    const fired = vi.fn()
+    const ctx = {
+      ...server.ctx,
+      registerNode: vi.fn((_node: { type: string }) => ''),
+      triggerGraphEvent: fired,
+    } as unknown as ServerPluginContext
+    await plugin.setup(ctx)
+    expect(vi.mocked(ctx.registerNode).mock.calls.map(([node]) => node.type)).toContain('onConnected')
+
+    const channel = {
+      id: 'c1',
+      userData: { id: 'acc-1', name: 'Ada', session: 'abc' },
+      close: vi.fn(async () => {}),
+    }
+    plugin.onConnection(channel as never, {}, ctx)
+    expect(fired).toHaveBeenLastCalledWith('connected', { id: 'acc-1', name: 'Ada', guest: false })
+
+    plugin.onDisconnect(channel as never, ctx)
+    expect(fired).toHaveBeenLastCalledWith('disconnected', { id: 'acc-1', name: 'Ada', guest: false })
+
+    // A client the dev let in without an account is nobody
+    plugin.onConnection({ id: 'c2', userData: undefined } as never, {}, ctx)
+    expect(fired).toHaveBeenCalledTimes(2)
+    // And on a core without events for plugins nothing breaks
+    expect(() => server.connect({ id: 'acc-2', name: 'Bob', guest: true })).not.toThrow()
+  })
+
   it('gives other plugins its hooks as its api, with the account\'s email', async () => {
     const server = await started()
     const res = await server.request('POST', '/register', {
@@ -431,7 +470,7 @@ describe('auth plugin', () => {
     const server = await started()
     const { account } = await registered(server)
     const connection = server.connect({ id: account.id, name: 'Ada' })
-    plugin.onDisconnect(connection as any, server.ctx)
+    plugin.onDisconnect(connection as never, server.ctx)
 
     await server.hooks.endSessions(account.id)
     expect(connection.close).not.toHaveBeenCalled()
@@ -556,6 +595,20 @@ describe('auth plugin', () => {
         emailVerified: false,
       })
       expect((await server.hooks.signIn('discord', '123')).account.id).toBe(guest.account.id)
+    })
+
+    it('are told the email their login brought is confirmed, when the provider checked it', async () => {
+      const server = await started({ guests: true })
+      const guest = await asGuest(server)
+
+      const linked = await server.hooks.signIn('google', 'g-1', { name: 'Ada', email: 'ada@example.com', emailVerified: true }, { linkTo: guest.account.id })
+
+      expect(linked.account).toEqual({
+        id: guest.account.id,
+        name: 'Ada',
+        email: 'ada@example.com',
+        emailVerified: true,
+      })
     })
 
     it('have sessions as long as guestDays, and lose their account when they log out', async () => {

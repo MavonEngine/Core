@@ -1,4 +1,4 @@
-import type { ServerPlugin, ServerPluginContext } from '@mavonengine/core/Plugins/types'
+import type { PluginDatabase, ServerPlugin, ServerPluginContext } from '@mavonengine/core/Plugins/types'
 import type { Dialect, SqliteDatabase } from 'kysely'
 import { mkdirSync } from 'node:fs'
 import { dirname, isAbsolute, resolve } from 'node:path'
@@ -67,7 +67,7 @@ export function sqliteDialect(db: DatabaseSync): Dialect {
  * Open a SQLite database file for Kysely, creating it and its directory when they don't exist yet.
  * Also for scripts and tests outside of a game server.
  */
-export function openSqlite(path: string, { busyTimeoutMs = 5000 }: Pick<SqliteOptions, 'busyTimeoutMs'> = {}): Kysely<any> {
+export function openSqlite(path: string, { busyTimeoutMs = 5000 }: Pick<SqliteOptions, 'busyTimeoutMs'> = {}): PluginDatabase {
   if (path !== MEMORY)
     mkdirSync(dirname(path), { recursive: true })
 

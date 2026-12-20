@@ -1,7 +1,6 @@
 import type { ServerChannel } from '@geckos.io/server'
-import type { LoadedPlugin, ServerPlugin } from '@mavonengine/core/Plugins/types'
+import type { LoadedPlugin, PluginDatabase, ServerPlugin } from '@mavonengine/core/Plugins/types'
 import type GameObject from '@mavonengine/core/World/GameObject'
-import type { Kysely } from 'kysely'
 import type { NotificationsResult } from '../src/protocol'
 import Server from '@mavonengine/core/Networking/Server/Server'
 import { account, notifiable, notify } from '@mavonengine/core/Notifications/Notifiable'
@@ -43,11 +42,11 @@ class FriendRequest extends Notification {
     return this.channels
   }
 
-  toDatabase() {
+  override toDatabase() {
     return { from: this.from }
   }
 
-  toGame() {
+  override toGame() {
     return { from: this.from }
   }
 }
@@ -59,7 +58,7 @@ afterEach(async () => {
   await Promise.all(servers.splice(0).map(server => server.stop()))
 })
 
-async function start({ database = true, db: given, options = {} as Record<string, unknown> }: { database?: boolean, db?: Kysely<any>, options?: Record<string, unknown> } = {}) {
+async function start({ database = true, db: given, options = {} as Record<string, unknown> }: { database?: boolean, db?: PluginDatabase, options?: Record<string, unknown> } = {}) {
   const db = database
     ? given ?? memoryDb()
     : undefined
@@ -90,7 +89,7 @@ async function start({ database = true, db: given, options = {} as Record<string
     const channel = {
       id: `ch-${Math.random()}`,
       userData: { id: accountId },
-      emit: vi.fn(),
+      emit: vi.fn<(event: string, data?: { id?: string, type?: string }) => void>(),
       on: vi.fn((event: string, callback: (data: unknown) => void) => void handlers.set(event, callback)),
       send: (event: string, data: unknown) => handlers.get(event)?.(data),
       /** The answers the server sent this game */
@@ -170,8 +169,8 @@ describe('database channel', () => {
   it('keeps notifications of other recipients, like a guild, under their own type', async () => {
     const { api } = await start()
     class Guild extends notifiable() {
-      readonly notifiableType = 'guild'
-      notifiableId() {
+      override readonly notifiableType = 'guild'
+      override notifiableId() {
         return 'ada'
       }
     }
@@ -212,7 +211,7 @@ describe('database channel', () => {
     const { connect } = await start()
     const tab = connect('ada')
     class Huge extends FriendRequest {
-      toDatabase() {
+      override toDatabase() {
         return {
           from: 'x'.repeat(MAX_DATA_CHARS),
         }

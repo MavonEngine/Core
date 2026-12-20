@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "composite": false,
+    "declarationMap": false,
+    "emitDeclarationOnly": false,
+    "noEmit": true
+  },
+  "include": [
+    "src",
+    "tests",
+    "Global.d.ts"
+  ],
+  "exclude": [
+    "**/*.bench.ts"
+  ]
+}

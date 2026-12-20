@@ -64,13 +64,13 @@ export class SnowEmitter extends PooledEmitter {
   }
 
   /** Each flake sways at its own pace */
-  protected steer(particle: PooledParticle, delta: number): void {
+  protected override steer(particle: PooledParticle, delta: number): void {
     const phase = particle.seed * Math.PI * 2
     particle.velocity.x += Math.sin(particle.age * 1.1 + phase) * SWAY * delta
     particle.velocity.z += Math.cos(particle.age * 0.8 + phase * 1.7) * SWAY * delta
   }
 
-  update(delta: number): void {
+  override update(delta: number): void {
     if (!this.filled && this.emitting) {
       this.filled = true
       this.filling = true

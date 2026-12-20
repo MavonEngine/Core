@@ -1,4 +1,6 @@
 import type { World } from '@dimforge/rapier3d-compat'
+import type { ProjectLocales } from './I18n/locale'
+import type { MessageParams, MessageTree } from './I18n/Translations'
 import type NetworkManager from './Networking/Client/NetworkManager'
 import type { ClientPlugin, ClientPluginContext, LoadedPlugin } from './Plugins/types'
 import type { RendererParameters } from './Renderer'
@@ -12,8 +14,11 @@ import * as THREE from 'three'
 import BaseGame from './BaseGame'
 import { registerBrush } from './Brushes/BrushRegistry'
 import Camera from './Camera'
+import { triggerGraphEvent } from './Graph/Logic/logicGraphObject'
 import { registerTslNode } from './Graph/Material/tslNodes'
-import { pluginNodeType, registerNode } from './Graph/NodeRegistry'
+import { pluginGraphEvent, pluginNodeType, registerNode } from './Graph/NodeRegistry'
+import ClientLocale from './I18n/ClientLocale'
+import { pluginMessageKey } from './I18n/Translations'
 import InputManager from './InputManager'
 import { pluginParticleName, registerParticle } from './Particles/System/ParticlePreviewRegistry'
 import ParticleSystem from './Particles/System/ParticleSystem'
@@ -85,9 +90,32 @@ export default class Game extends BaseGame {
     Game.pluginsToLoad = plugins.map((plugin, index) => 'plugin' in plugin && 'package' in plugin
       ? plugin as LoadedPlugin<ClientPlugin>
       : { package: (plugin as ClientPlugin).name ?? `plugin-${index}`, options: {}, plugin: plugin as ClientPlugin })
+    // `virtual:mavonengine/plugins` also says which locale files the project has
+    const locales = (plugins as { locales?: ProjectLocales }).locales
+    if (locales)
+      Game.useLocales(locales)
+  }
+
+  private static projectLocales?: ProjectLocales
+
+  /**
+   * The project's locale files (`locales/<locale>.json`) and its default locale, set before constructing Game.
+   * `Game.usePlugins()` does it with the plugins of `virtual:mavonengine/plugins`; call it yourself only without them.
+   * Messages can also be added in code, with `game.translations.add()`.
+   */
+  static useLocales(locales: ProjectLocales | undefined) {
+    Game.projectLocales = locales
   }
 
   plugins: PluginHost<ClientPlugin, ClientPluginContext>
+
+  private clientLocale: ClientLocale
+
+  /**
+   * Resolves once the messages of the player's language are loaded. `t()` returns the default language's text, or
+   * the key, for what isn't loaded yet: build texts after this, or again on `localeChanged`
+   */
+  localesReady: Promise<void>
 
   declare world: ClientGameWorld
 
@@ -126,6 +154,13 @@ export default class Game extends BaseGame {
     this.sizes.on('resize', () => {
       this.resize()
     })
+
+    this.clientLocale = new ClientLocale({
+      translations: this.translations,
+      project: Game.projectLocales,
+      onError: message => this.logger?.error(message),
+    })
+    this.localesReady = Promise.resolve()
 
     this.plugins = this.createPluginHost()
     this.resources = new Resources([
@@ -171,6 +206,12 @@ export default class Game extends BaseGame {
     this.plugins.run('setup')
     this.on('editorBoot', () => this.plugins.run('editor'))
 
+    // After the plugins' setup(), which adds their languages to what the game has
+    this.localesReady = this.setLocale(this.clientLocale.pick(), { remember: false }).then(() => {
+      if (this.isDevMode())
+        this.translations.onMissing = (key, locale) => this.logger?.debug(`No translation for "${key}" in ${locale}`)
+    })
+
     if (this.isDevMode()) {
       Game.devModeHook?.()
     }
@@ -178,7 +219,7 @@ export default class Game extends BaseGame {
     // The tick and physics run on their own interval, so skipping frames here for `renderer.maxFps` doesn't affect them.
     // The renderer's animation loop, not window.requestAnimationFrame, so frames keep coming during a WebXR session,
     // which only hands them out through the session
-    this.renderer.instance.setAnimationLoop((now: number) => {
+    void this.renderer.instance.setAnimationLoop((now: number) => {
       if (this.renderer.shouldRender(now)) {
         // Measured since the last rendered frame, so the skipped frames' time isn't lost
         this.clock.update(now)
@@ -206,6 +247,39 @@ export default class Game extends BaseGame {
   /** Set once `enableXR()` was called */
   xr?: XR
 
+  /**
+   * The language the game runs in for this player, e.g. `de`: what they picked with `setLocale()`, else the best the
+   * game has for their browser's languages, else the game's default locale. The game server is told, as `player.locale`
+   */
+  get locale(): string {
+    return this.clientLocale.locale
+  }
+
+  /** The languages the game has messages in, for a language picker */
+  get locales(): string[] {
+    return this.clientLocale.available
+  }
+
+  /**
+   * Switch the game to `locale`, or the closest it has (`de-AT` → `de`), and load its messages. Kept for the player's
+   * next visit unless `remember` is false. Triggers `localeChanged` with the locale once the messages are there, also
+   * when it didn't change: rebuild what shows text there. Resolves with the locale in use
+   */
+  async setLocale(locale: string, { remember = true } = {}): Promise<string> {
+    const used = await this.clientLocale.use(locale, remember)
+    document.documentElement.lang = used
+    this.trigger('localeChanged', used)
+    return used
+  }
+
+  /**
+   * The text of `key` in the player's language, with `params` filled in: `game.t('menu.greeting', { name })`. The
+   * default language's text when theirs has none, and the key itself when no language has. See `Translations`
+   */
+  t(key: string, params?: MessageParams): string {
+    return this.translations.t(key, params, this.locale)
+  }
+
   private createPluginHost() {
     // eslint-disable-next-line ts/no-this-alias
     const game = this
@@ -232,12 +306,18 @@ export default class Game extends BaseGame {
           registerTslNode(type, tsl)
         return type
       },
-      plugin: (pkg: string) => host.api(pkg) as any,
+      triggerGraphEvent: (event, payload) => triggerGraphEvent(pluginGraphEvent(loaded.package, event), payload),
+      plugin: <T>(pkg: string) => host.api(pkg) as T | undefined,
       registerSceneObject: (definition) => {
         registerSceneObject({ ...definition, plugin: loaded.package })
         return sceneObjectKey({ ...definition, plugin: loaded.package })
       },
       onDevMessage: (event, handler) => onPluginMessage(loaded.package, event, handler),
+      translations: (messages: Record<string, MessageTree>) => {
+        for (const [locale, tree] of Object.entries(messages))
+          game.translations.add(locale, tree, 'defaults', pluginMessageKey(loaded.package, ''))
+      },
+      t: (key, params, locale) => game.translations.t(pluginMessageKey(loaded.package, key), params, locale ?? game.locale),
     }), this.logger, 'client')
     return host
   }
@@ -300,7 +380,7 @@ export default class Game extends BaseGame {
     queueMicrotask(() => this.trigger('documentReady'))
   }
 
-  static instance(): Game {
+  static override instance(): Game {
     return super.instance() as Game
   }
 
@@ -371,7 +451,7 @@ export default class Game extends BaseGame {
     this.renderer.resize()
   }
 
-  update(delta: number) {
+  override update(delta: number) {
     if (this.editor) {
       this.editor.update(delta)
     }

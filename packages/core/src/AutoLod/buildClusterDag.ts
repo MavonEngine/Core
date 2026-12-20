@@ -269,7 +269,7 @@ export async function buildClusterDag(source: ClusterDagSource, options: Cluster
  */
 export function partition(clusters: { indices: Uint32Array, sphere: Sphere }[], size: number, remap: Uint32Array, vertexCount: number): number[][] {
   const n = clusters.length
-  const adjacency: Map<number, number>[] = Array.from({ length: n }, () => new Map())
+  const adjacency: Map<number, number>[] = Array.from({ length: n }, () => new Map<number, number>())
   const edgeOwner = new Map<number, number>()
   clusters.forEach(({ indices }, c) => {
     for (let t = 0; t < indices.length; t += 3) {

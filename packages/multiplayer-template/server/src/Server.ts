@@ -1,5 +1,6 @@
 import type RAPIER from '@dimforge/rapier3d-compat'
 import type { ServerChannel } from '@geckos.io/server'
+import type { IncomingClientCommandPacket } from '@mavonengine/core/Networking/Server/Commands'
 import type { ServerOptions } from '@mavonengine/core/Networking/Server/Server'
 import type winston from 'winston'
 import type { CL_CHAT, CL_INIT, CL_MOVE, CL_NPC_CLICK } from './Commands/Client'
@@ -122,7 +123,7 @@ export default class Server extends BaseServer<Player> {
     return player
   }
 
-  protected onCommand(command: any, _delta: number): void {
+  protected onCommand(command: IncomingClientCommandPacket, _delta: number): void {
     const player = this.game.world.entities.items.get(command.playerId) as Player | null
     if (!player || player.isDead())
       return

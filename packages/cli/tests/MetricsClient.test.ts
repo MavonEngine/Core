@@ -178,7 +178,7 @@ describe('metricsClient', () => {
   })
 
   describe('logs', () => {
-    function logSource(pages: Array<{ entries: any[], latestId: number } | Error>) {
+    function logSource(pages: Array<{ entries: unknown[], latestId: number } | Error>) {
       const calls: number[] = []
       return {
         calls,

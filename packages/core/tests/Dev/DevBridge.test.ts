@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { BridgeRequest } from '../../src/Dev/bridgeProtocol'
+import type Game from '../../src/Game'
 import { Vector3 } from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BRIDGE_HELLO, BRIDGE_REQUEST, BRIDGE_RESPONSE } from '../../src/Dev/bridgeProtocol'
@@ -88,13 +89,19 @@ function fakeGame() {
 }
 
 const ask = (query: BridgeRequest['query'], params: Record<string, string> = {}) => answer({ requestId: 'r', query, params })
+/** The data of an answer, as the test expects it */
+const data = async <T>(query: BridgeRequest['query'], params: Record<string, string> = {}) => (await ask(query, params) as { data: T }).data
+const game = () => window.Game as unknown as ReturnType<typeof fakeGame>
+
+interface Entity { id: string, player: boolean, localPlayer: boolean, serialized: unknown }
+interface LogEntry { level: string, message: string }
 
 beforeEach(() => {
-  (window as any).Game = fakeGame()
+  window.Game = fakeGame() as unknown as Game
 })
 
 afterEach(() => {
-  delete (window as any).Game
+  Reflect.deleteProperty(window, 'Game')
   resetDevBridgeLogs()
 })
 
@@ -108,7 +115,7 @@ describe('answer', () => {
   })
 
   it('reports renderer stats for one frame', async () => {
-    const res = await ask('status') as any
+    const res = await ask('status') as { ok: boolean, data: { frame: unknown } }
     expect(res.ok).toBe(true)
     expect(res.data).toMatchObject({
       tickRate: 30,
@@ -125,9 +132,9 @@ describe('answer', () => {
   })
 
   it('lists entities with the local player marked, using the server filters', async () => {
-    const res = await ask('entities', { near: '0,0,0', limit: '2' }) as any
-    expect(res.data.total).toBe(3)
-    expect(res.data.entities.map((e: any) => [e.id, e.player, e.localPlayer])).toEqual([
+    const res = await data<{ total: number, entities: Entity[] }>('entities', { near: '0,0,0', limit: '2' })
+    expect(res.total).toBe(3)
+    expect(res.entities.map(e => [e.id, e.player, e.localPlayer])).toEqual([
       ['localPlayer', true, true],
       ['other', true, false],
     ])
@@ -136,21 +143,20 @@ describe('answer', () => {
   })
 
   it('finds the local player by its server id', async () => {
-    const res = await ask('entity', { id: 'socket-1' }) as any
-    expect(res.data.entity).toMatchObject({
+    const res = await data<{ entity: Entity }>('entity', { id: 'socket-1' })
+    expect(res.entity).toMatchObject({
       id: 'localPlayer',
       localPlayer: true,
       position: { x: 1, y: 0, z: 0 },
     })
-    expect(res.data.entity.serialized).toMatchObject({ id: 'localPlayer' })
+    expect(res.entity.serialized).toMatchObject({ id: 'localPlayer' })
 
-    expect(((await ask('entity', { id: 'missing' })) as any).data).toEqual({ entity: null })
+    expect(await data('entity', { id: 'missing' })).toEqual({ entity: null })
     expect(await ask('entity')).toMatchObject({ ok: false, error: 'id is required' })
   })
 
   it('lists the recorded packets and shows one with its payload', async () => {
-    const res = await ask('packets', { direction: 'in', limit: '5' }) as any
-    expect(res.data).toMatchObject({
+    expect(await data('packets', { direction: 'in', limit: '5' })).toMatchObject({
       enabled: true,
       latestId: 2,
       matched: 1,
@@ -159,14 +165,14 @@ describe('answer', () => {
       ],
     })
 
-    expect(((await ask('packet', { id: '1' })) as any).data.record).toMatchObject({
+    expect((await data<{ record: unknown }>('packet', { id: '1' })).record).toMatchObject({
       type: 'command',
       payload: { type: 'cl_move', sequenceId: 16 },
     })
-    expect(((await ask('packet', { id: '9' })) as any).data).toEqual({ record: null })
+    expect(await data('packet', { id: '9' })).toEqual({ record: null })
     expect(await ask('packets', { kind: 'frame' })).toMatchObject({ ok: false, error: 'kind must be packet or event' })
 
-    delete (window as any).Game.network
+    Reflect.deleteProperty(game(), 'network')
     expect(await ask('packets')).toMatchObject({
       ok: false,
       error: expect.stringContaining('no NetworkManager'),
@@ -174,8 +180,7 @@ describe('answer', () => {
   })
 
   it('reports the network state', async () => {
-    const res = await ask('network') as any
-    expect(res.data.network).toEqual({
+    expect((await data<{ network: unknown }>('network')).network).toEqual({
       connected: true,
       playerId: 'socket-1',
       pingMs: 42,
@@ -192,30 +197,29 @@ describe('answer', () => {
       recording: true,
     })
 
-    delete (window as any).Game.network
-    expect(((await ask('network')) as any).data.network).toBeNull()
+    Reflect.deleteProperty(game(), 'network')
+    expect((await data<{ network: unknown }>('network')).network).toBeNull()
   })
 
   it('has no scene until one is loaded', async () => {
-    expect(((await ask('scene')) as any).data).toEqual({ scene: null })
+    expect(await data('scene')).toEqual({ scene: null })
   })
 
   it('serves logs after an id', async () => {
     pushLog('info', 'one')
     pushLog('error', 'two')
 
-    const all = (await ask('logs')) as any
-    expect(all.data.latestId).toBe(2)
-    expect(((await ask('logs', { after: '1' })) as any).data.entries.map((e: any) => e.message)).toEqual(['two'])
+    expect((await data<{ latestId: number }>('logs')).latestId).toBe(2)
+    expect((await data<{ entries: LogEntry[] }>('logs', { after: '1' })).entries.map(e => e.message)).toEqual(['two'])
   })
 
   it('fails without a game, and for unknown queries', async () => {
-    delete (window as any).Game
+    Reflect.deleteProperty(window, 'Game')
     expect(await ask('status')).toMatchObject({
       ok: false,
       error: expect.stringContaining('No game is running'),
     })
-    expect(await ask('bogus' as any)).toMatchObject({ ok: false, error: 'Unknown query bogus' })
+    expect(await ask('bogus' as BridgeRequest['query'])).toMatchObject({ ok: false, error: 'Unknown query bogus' })
   })
 })
 
@@ -234,7 +238,7 @@ describe('formatArgs', () => {
     expect(formatArgs(['%s has %d hp', 'orc', 12])).toBe('orc has 12 hp')
     expect(formatArgs(['plain', 1, null])).toBe('plain 1 null')
 
-    const circular: any = { a: 1 }
+    const circular: Record<string, unknown> = { a: 1 }
     circular.self = circular
     expect(formatArgs([circular])).toBe('{"a":1,"self":"[Circular]"}')
     expect(formatArgs([
@@ -245,11 +249,11 @@ describe('formatArgs', () => {
 
 describe('startDevBridge', () => {
   it('says hello, captures the console and answers requests', async () => {
-    const listeners = new Map<string, (data: any) => void>()
-    const sent: { event: string, data: any }[] = []
+    const listeners = new Map<string, (data: unknown) => void>()
+    const sent: { event: string, data: unknown }[] = []
     const hot = {
       send: (event: string, data?: unknown) => void sent.push({ event, data }),
-      on: (event: string, cb: (data: any) => void) => void listeners.set(event, cb),
+      on: (event: string, cb: (data: unknown) => void) => void listeners.set(event, cb),
     }
     const original = console.warn
     console.warn = vi.fn()
@@ -270,9 +274,9 @@ describe('startDevBridge', () => {
       listeners.get(BRIDGE_REQUEST)!({ requestId: 'req-1', query: 'logs', params: {} })
       await vi.waitFor(() => expect(sent.some(s => s.event === BRIDGE_RESPONSE)).toBe(true))
 
-      const response = sent.find(s => s.event === BRIDGE_RESPONSE)!.data
+      const response = sent.find(s => s.event === BRIDGE_RESPONSE)!.data as { requestId: string, data: { entries: LogEntry[] } }
       expect(response.requestId).toBe('req-1')
-      expect(response.data.entries.map((e: any) => [e.level, e.message.split('\n')[0]])).toEqual([
+      expect(response.data.entries.map(e => [e.level, e.message.split('\n')[0]])).toEqual([
         ['warn', 'WARN  careful'],
         ['error', 'Uncaught Error: kaput'],
       ])

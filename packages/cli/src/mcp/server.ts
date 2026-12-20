@@ -1,3 +1,4 @@
+import type { ServerMetricsSnapshot } from '@mavonengine/core/Networking/Server/Stats/ServerMetrics'
 import type { DocsClient } from './docs'
 import type GameServerClient from './GameServerClient'
 import type { PluginListSource } from './pluginTools'
@@ -30,7 +31,7 @@ one is set up and used: look there before building something a plugin already do
 docs_list_pages / docs_get_page read the MavonEngine documentation: check it before guessing how an engine API works.`
 
 /** The metrics snapshot without its per-second history arrays */
-function summarize(metrics: any) {
+function summarize(metrics: Partial<ServerMetricsSnapshot> | undefined) {
   const { cpu, bandwidth, tick, players, ...rest } = metrics ?? {}
   return {
     ...rest,

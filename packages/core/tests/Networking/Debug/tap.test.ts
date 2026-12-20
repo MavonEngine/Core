@@ -5,7 +5,7 @@ import { rememberJson, tapMessages } from '../../../src/Networking/Debug/tap'
 describe('tapMessages', () => {
   it('records what passes through and still calls the original with the same arguments', () => {
     const recorder = new NetRecorder({ enabled: true })
-    const original = vi.fn(() => 'sent')
+    const original = vi.fn((..._args: unknown[]) => 'sent')
     const channel = { _emit: original }
 
     tapMessages(channel, '_emit', 'out', recorder, 'p1')

@@ -1,4 +1,5 @@
 import type { MavonEngineConfig, PluginManifest } from '@mavonengine/core/Plugins/ProjectConfig'
+import type { PackageJson } from '@mavonengine/core/Utils/json'
 import type { PackageManager } from '../commands/dev'
 import type { NpmRegistry } from './npm'
 import { existsSync, readFileSync } from 'node:fs'
@@ -33,7 +34,7 @@ export interface DoctorContext {
   root: string
   packageManager: PackageManager
   /** The project's package.json */
-  packageJson: Record<string, any>
+  packageJson: PackageJson
   nodeVersion: string
   /** Undefined with --offline */
   npm?: NpmRegistry
@@ -55,16 +56,16 @@ const TOP_LEVEL_KEYS = new Set([
 const PROVIDER_KEYS = ['database', 'auth', 'notifications'] as const
 const PLAIN_SPEC_RE = /^[\s\d.<>=^~x*|-]+$/i
 
-function readJson(path: string): Record<string, any> | undefined {
+function readJson(path: string): PackageJson | undefined {
   try {
-    return JSON.parse(readFileSync(path, 'utf8'))
+    return JSON.parse(readFileSync(path, 'utf8')) as PackageJson
   }
   catch {
     return undefined
   }
 }
 
-function installedPackageJson(root: string, pkg: string): Record<string, any> | undefined {
+function installedPackageJson(root: string, pkg: string): PackageJson | undefined {
   const dir = findPackageDir(root, pkg)
   return dir
     ? readJson(join(dir, 'package.json'))
@@ -194,6 +195,7 @@ export function registryFinding(npm: NpmRegistry | undefined): Finding | undefin
       fix: 'check the connection, or pass --offline',
     }
   }
+  return undefined
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

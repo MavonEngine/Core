@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 
+import type { Mock } from 'vitest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import plugin, { AUTH_EVENT, AuthRequestError, changeEmail, checkSession, currentAccount, login, logout, playAsGuest, register, requestPasswordReset, resendVerification, resetPassword, STORAGE_KEY, verifyEmail } from '../src/client'
+import plugin, { adoptSession, AUTH_EVENT, AuthRequestError, changeEmail, checkSession, currentAccount, login, logout, playAsGuest, register, requestPasswordReset, resendVerification, resetPassword, sessionToken, STORAGE_KEY, verifyEmail } from '../src/client'
 
 const ada = { id: 'acc-1', name: 'Ada' }
 const session = { token: 'tok-1', account: ada, expiresAt: '2026-12-15T00:00:00.000Z' }
 
-let fetchMock: ReturnType<typeof vi.fn>
+let fetchMock: Mock<(url: string, init: { headers: Record<string, string>, body: string }) => Promise<Response>>
 
 function answer(status: number, body?: unknown) {
   fetchMock.mockResolvedValueOnce(body === undefined
@@ -18,7 +19,7 @@ beforeEach(() => {
   localStorage.clear()
   fetchMock = vi.fn()
   vi.stubGlobal('fetch', fetchMock)
-  plugin.setup({ options: {} } as any)
+  plugin.setup({ options: {} } as never)
 })
 
 afterEach(() => {
@@ -96,10 +97,35 @@ describe('auth client', () => {
   it('rejects with what the server said', async () => {
     answer(401, { error: 'Wrong username or password' })
 
-    const failed = await login('Ada', 'nope').catch(err => err)
+    const failed = await login('Ada', 'nope').catch((err: unknown) => err)
     expect(failed).toBeInstanceOf(AuthRequestError)
     expect(failed).toMatchObject({ status: 401, message: 'Wrong username or password' })
     expect(plugin.authorization()).toBeUndefined()
+  })
+
+  it('rejects with the code the server gave, the same whatever the language', async () => {
+    answer(409, { error: 'Der Name ist schon vergeben', code: 'usernameTaken' })
+
+    const failed = await register('Ada', 'correct horse').catch((err: unknown) => err)
+    expect(failed).toMatchObject({ status: 409, message: 'Der Name ist schon vergeben', code: 'usernameTaken' })
+  })
+
+  it('asks the server to answer in the game\'s language, on a core that has one', async () => {
+    answer(200, session)
+    await login('Ada', 'correct horse')
+    expect(fetchMock.mock.calls[0][1].headers['Accept-Language']).toBeUndefined()
+
+    const game = { locale: 'de' }
+    plugin.setup({ options: {}, game } as never)
+    answer(200, session)
+    await login('Ada', 'correct horse')
+    expect(fetchMock.mock.calls[1][1].headers['Accept-Language']).toBe('de')
+
+    // Read for each request: the player may switch language
+    game.locale = 'fr'
+    answer(200, session)
+    await login('Ada', 'correct horse')
+    expect(fetchMock.mock.calls[2][1].headers['Accept-Language']).toBe('fr')
   })
 
   it('drops a session the server no longer knows, keeps it when the server is only unreachable', async () => {
@@ -119,7 +145,7 @@ describe('auth client', () => {
   it('uses the path from the options, and survives storage it can\'t read', async () => {
     plugin.setup({
       options: { path: '/accounts/' },
-    } as any)
+    } as never)
     answer(200, session)
     await login('Ada', 'correct horse')
     expect(fetchMock.mock.calls[0][0]).toBe('/accounts/login')
@@ -162,6 +188,24 @@ describe('auth client email', () => {
     // The token is the proof, not the session
     expect(init.headers.Authorization).toBeUndefined()
     expect(currentAccount()?.emailVerified).toBe(true)
+  })
+
+  it('logs in with the session a login plugin got', () => {
+    const heard = vi.fn()
+    window.addEventListener(AUTH_EVENT, heard)
+    expect(sessionToken()).toBeUndefined()
+
+    expect(adoptSession(session)).toEqual(ada)
+
+    expect(plugin.authorization()).toBe('Bearer tok-1')
+    expect(sessionToken()).toBe('tok-1')
+    expect(currentAccount()).toEqual(ada)
+    expect(heard).toHaveBeenCalledWith(expect.objectContaining({ detail: ada }))
+    window.removeEventListener(AUTH_EVENT, heard)
+
+    // Not something else that happens to be an object: it would log the player out
+    expect(() => adoptSession({ error: 'nope' } as never)).toThrow(TypeError)
+    expect(currentAccount()).toEqual(ada)
   })
 
   it('asks for a reset link, and resetting logs this browser in', async () => {

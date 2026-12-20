@@ -1,4 +1,4 @@
-import type { TslNode } from '../Graph/Material/tslNodes'
+import type { Float, Vec3 } from '../Shaders/Nodes/types'
 
 /*
  * Effects on every terrain's surface from other things in the scene, e.g. Water wetting the ground its waves wash over.
@@ -6,10 +6,16 @@ import type { TslNode } from '../Graph/Material/tslNodes'
  * again when one comes or goes, so a scene without any pays nothing.
  */
 
+/** A terrain material's colour and roughness */
+export interface TerrainSurface {
+  color: Vec3
+  roughness: Float
+}
+
 export interface TerrainSurfaceEffect {
   /** Unique: registering the same id again replaces it */
   id: string
-  apply(surface: { color: TslNode, roughness: TslNode }): { color: TslNode, roughness: TslNode }
+  apply(surface: TerrainSurface): TerrainSurface
 }
 
 const effects = new Map<string, TerrainSurfaceEffect>()

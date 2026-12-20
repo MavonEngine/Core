@@ -1,5 +1,6 @@
 import type { Camera, Node, NodeBuilder, NodeFrame, PassNode, PerspectiveCamera, TextureNode } from 'three/webgpu'
 import type { PropertyField } from '../../Editor/EditorHelper'
+import type { Float, Vec2, Vec3, Vec4 } from '../../Shaders/Nodes/types'
 import type { CloudLayer } from './skyState'
 import type { SkyPart } from './skySystem'
 import * as tsl from 'three/tsl'
@@ -7,6 +8,7 @@ import { ClampToEdgeWrapping, Color, Data3DTexture, DataTexture, HalfFloatType, 
 import { WithEditorHelper } from '../../Editor/WithEditorHelper'
 import Game from '../../Game'
 import { findSky } from '../../Scene/environmentSun'
+import { retype } from '../../Shaders/Nodes/types'
 import GameObject from '../../World/GameObject'
 import { aerialPerspective } from './air'
 import { CELL_MAP_SIZE } from './cloudCells'
@@ -16,7 +18,6 @@ import { drawQuad, quadMaterial } from './quad'
 import { CLOUD_LAYER_DEFAULTS, skyState } from './skyState'
 import { skySystem } from './skySystem'
 
-// TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
 const {
   abs,
   array,
@@ -52,8 +53,7 @@ const {
   vec3,
   vec4,
   renderGroup,
-} = tsl as any
-type N = any
+} = tsl
 
 /** volumetric: raymarched 3D clouds; flat: one textured sheet (much cheaper); off: none, and no shadows */
 export type CloudMode = 'volumetric' | 'flat' | 'off'
@@ -129,7 +129,7 @@ function noiseTexture(): Data3DTexture {
 }
 const noiseNode = texture3D(new Data3DTexture(new Uint8Array(1), 1, 1, 1)) as TextureNode
 /** the noise at p (in repeats), unfiltered across mips (it has none): also inside loops and branches */
-const sampleNoise = (p: N) => noiseNode.sample(p).level(float(0)).r
+const sampleNoise = (p: Vec3) => noiseNode.sample(p).level(float(0)).r
 
 /**
  * the game's cloud cells (cloudCells.ts: skyState.useCloudCells) as a texture over the world: the coverage they bring
@@ -147,7 +147,7 @@ const cells = {
   on: uniform(0),
 }
 /** the cells at xz: the map's, nothing outside it (its edge texels are nothing) */
-const cellsAt = (xz: N) => cellsNode.sample(xz.sub(cells.origin).div(cells.extent)).level(float(0)).mul(cells.on)
+const cellsAt = (xz: Vec2) => cellsNode.sample(xz.sub(cells.origin).div(cells.extent)).level(float(0)).mul(cells.on)
 /** where the clouds can be (m): the layer's slab and the cells' heights (cloudSlab); the march and the shadow map's */
 const bounds = {
   bottom: uniform(0),
@@ -200,10 +200,19 @@ const field = {
   flatHeight: uniform(FLAT.height()),
 }
 
-const remap = (v: N, a: N | number, b: N | number, c: number, d: number) => float(c).add(v.sub(a).div(float(b).sub(a)).mul(d - c))
+function remap(v: Float, from: Float | number, to: Float | number, c: number, d: number) {
+  // One type each, as three's overloads want: a number becomes a float constant, as TSL would make it
+  const a = typeof from === 'number'
+    ? float(from)
+    : from
+  const b = typeof to === 'number'
+    ? float(to)
+    : float(to)
+  return float(c).add(v.sub(a).div(b.sub(a)).mul(d - c))
+}
 
 /** the clouds' density at p (0..1) */
-const density = Fn(([p]: [N]) => {
+const density = Fn(([p]: [Vec3]) => {
   const result = float(0).toVar()
   const q = p.add(field.windOffset).toVar()
   // the cells here: their coverage, and their own base and top where they have them (cellHeightsShare)
@@ -233,7 +242,7 @@ const density = Fn(([p]: [N]) => {
 })
 
 /** flat mode: the same fields sampled on one sheet, without the height profile */
-const density2D = Fn(([xz]: [N]) => {
+const density2D = Fn(([xz]: [Vec2]) => {
   const result = float(0).toVar()
   const q = vec3(xz.x, field.flatHeight, xz.y).add(field.windOffset).toVar()
   const coverage = sampleNoise(vec3(q.xz.div(16000), 0.37))
@@ -269,7 +278,7 @@ export const cloudShadowUniforms = {
  * Optical depth from the top of the layer down to a point, looked up in the shadow map. Each texel is a ray of light,
  * indexed where it crosses the layer's bottom; RGBA hold the depth at 1/4..4/4 of the way down. -1 outside the map.
  */
-const cloudOpticalDepth = Fn(([p]: [N]) => {
+const cloudOpticalDepth = Fn(([p]: [Vec3]) => {
   const { map, origin, extent, slab: s, lightDir } = cloudShadowUniforms
   const result = float(0).toVar()
   If(p.y.lessThan(s.y), () => {
@@ -296,7 +305,7 @@ let cloudRenderer: unknown
  * light by it while the Clouds are in (skySystem's sunShadow); a material lit some other way can use it too. 1 in any renderer
  * but the game's: the shadow map is the game renderer's render target
  */
-export function cloudSunlight(world: N): Node {
+export function cloudSunlight(world: Vec3): Float {
   return Fn((builder: { renderer: unknown }) => builder.renderer === cloudRenderer
     ? exp(max(cloudOpticalDepth(world), 0).mul(-SIGMA).mul(cloudShadowUniforms.strength))
     : float(1))()
@@ -313,7 +322,7 @@ function shadowMapPass() {
     const ds = len.div(16).toVar()
     const od = float(0).toVar()
     const out = vec4(0).toVar()
-    Loop(16, ({ i }: { i: N }) => {
+    Loop(16, ({ i }) => {
       od.addAssign(density(q.add(light.mul(len.sub(float(i).add(0.5).mul(ds))))).mul(ds)) // from the top down
       If(i.equal(3), () => {
         out.r.assign(od)
@@ -344,13 +353,15 @@ const BAYER = Array.from({ length: 16 }, (_, i) => {
   return ((((x ^ y) & 1) * 8 + (y & 1) * 4 + (((x ^ y) >> 1) & 1) * 2 + ((y >> 1) & 1)) + 0.5) / 16
 })
 
+/** The sun's (or the moon's) light colour as a vec3, which a colour node is in the shader */
+const sunColor = () => retype<'vec3'>(skySystem.uniforms.lightColor)
 /** The direct light's colour (HDR) at intensity 1, for a cloud's sunlit side: matched to a clear day's sky under ACES */
 const LIGHT_GAIN = vec3(1.33, 1.26, 1.17)
 const AMBIENT_LOW = vec3(1.25, 1.45, 1.75).div(4.2)
 const AMBIENT_HIGH = vec3(2.6, 2.8, 3.1).div(4.2)
 /** How much brighter a cloud's sky light is than the HDRI's average sky: it's lit from all round, inside and out */
 const ENVIRONMENT_GAIN = 1.5
-const hg = (c: N, g: number) => float(1 - g * g).div(pow(float(1 + g * g).sub(c.mul(2 * g)), 1.5).mul(4 * 3.14159))
+const hg = (c: Float, g: number) => float(1 - g * g).div(pow(float(1 + g * g).sub(c.mul(2 * g)), 1.5).mul(4 * 3.14159))
 
 /** the screen passes' view: the game camera's (the pipeline's own quad has a camera of its own) */
 const view = {
@@ -373,7 +384,7 @@ const view = {
 /**
  * The sky's light on a cloud at `h` (0 its underside, 1 its top): an HDRI's in the scene, the Sky and Sun's own otherwise
  */
-function skyAmbient(h: N): N {
+function skyAmbient(h: Float | number): Vec3 {
   const own = mix(AMBIENT_LOW.mul(0.55), AMBIENT_HIGH, h).mul(view.skyLight).mul(0.5)
   // A cloud gathers the sky's light from all round, more than a surface facing it does
   const fromMap = mix(view.environmentHorizon.mul(0.55), view.environmentAbove, h).mul(ENVIRONMENT_GAIN)
@@ -381,7 +392,7 @@ function skyAmbient(h: N): N {
 }
 
 /** the haze between the camera and `p`, when the Atmosphere draws it; none without */
-function haze(p: N) {
+function haze(p: Vec3) {
   return select(skySystem.uniforms.aerialOn.greaterThan(0.5), aerialPerspective(p), vec4(0, 0, 0, 1))
 }
 
@@ -393,7 +404,7 @@ export const cloudsShown = uniform(0).setGroup(renderGroup)
  * (a), from their sheet at mid-layer, lit and faded with distance as the layer is. Nothing while there are no Clouds.
  * For reflections (Water), which only need them roughly
  */
-export function cloudReflection(origin: N, dir: N): Node<'vec4'> {
+export function cloudReflection(origin: Vec3, dir: Vec3): Vec4 {
   return Fn(() => {
     const result = vec4(0).toVar()
     const t = field.flatHeight.sub(origin.y).div(max(dir.y, 1e-4)).toVar()
@@ -403,12 +414,12 @@ export function cloudReflection(origin: N, dir: N): Node<'vec4'> {
       const cosLight = dot(dir, skySystem.uniforms.lightDirection)
       const phase = mix(hg(cosLight, 0.6), hg(cosLight, -0.25), 0.3).mul(4 * 3.14159)
       // From below: the thick middle of a cloud is its shaded underside
-      const lit = skySystem.uniforms.lightColor.mul(LIGHT_GAIN).mul(exp(d.mul(-2.5))).mul(phase).mul(0.6).add(skyAmbient(0.6))
+      const lit = sunColor().mul(LIGHT_GAIN).mul(exp(d.mul(-2.5))).mul(phase).mul(0.6).add(skyAmbient(0.6))
       const a = float(1).sub(exp(d.mul(-SIGMA * FLAT.thickness))).mul(exp(max(t.sub(config.fadeStart), 0).negate().div(config.fadeLength)))
       result.assign(vec4(lit, a))
     })
     return result
-  })() as Node<'vec4'>
+  })()
 }
 
 /**
@@ -469,19 +480,19 @@ class CloudPassNode extends ThreeNode {
       : 0)
   }
 
-  isSky(z: N) {
+  isSky(z: Float) {
     return this.reversed
       ? z.lessThanEqual(0)
       : z.greaterThanEqual(1)
   }
 
-  private farther(a: N, b: N) {
+  private farther(a: Float, b: Float) {
     return this.reversed
       ? min(a, b)
       : max(a, b)
   }
 
-  private viewPos(at: N, z: N) {
+  private viewPos(at: Vec2, z: Float) {
     return getViewPosition(at, z, view.projInv)
   }
 
@@ -503,7 +514,7 @@ class CloudPassNode extends ThreeNode {
   }
 
   /** melts the layer into the horizon: full until fadeStart, gone at maxDistance */
-  private fade(t: N) {
+  private fade(t: Float) {
     return exp(max(t.sub(config.fadeStart), 0).negate().div(config.fadeLength)).mul(step(t, view.maxDistance))
   }
 
@@ -549,9 +560,9 @@ class CloudPassNode extends ThreeNode {
         const col = vec3(0).toVar()
         const T = float(1).toVar()
         const depth = vec2(0).toVar() // distance weighted by the light each step adds, and the weights
-        const lightColor = skySystem.uniforms.lightColor.mul(LIGHT_GAIN).toVar()
+        const lightColor = sunColor().mul(LIGHT_GAIN).toVar()
         /** `n` steps from `from` to `to`, each at its jitter's share in, until the clouds hide what's behind */
-        const stretch = (from: N, to: N, n: N) => {
+        const stretch = (from: Float, to: Float, n: Float) => {
           If(n.greaterThan(0).and(T.greaterThanEqual(0.02)), () => {
             const dt = to.sub(from).div(n).toVar()
             const t = from.add(dt.mul(jitter)).toVar()
@@ -611,7 +622,7 @@ class CloudPassNode extends ThreeNode {
         const phase = mix(hg(cosLight, 0.6), hg(cosLight, -0.25), 0.3).mul(4 * 3.14159)
         // seen from below, the thick middle of a cloud is its shaded underside
         const Ts = select(rd.y.greaterThan(0), exp(d.mul(-2.5)), float(1))
-        const lit = skySystem.uniforms.lightColor.mul(LIGHT_GAIN).mul(Ts).mul(phase).mul(0.6).add(skyAmbient(select(rd.y.greaterThan(0), float(0), float(0.6)))).toVar()
+        const lit = sunColor().mul(LIGHT_GAIN).mul(Ts).mul(phase).mul(0.6).add(skyAmbient(select(rd.y.greaterThan(0), float(0), float(0.6)))).toVar()
         const a = float(1).sub(exp(d.mul(-SIGMA * FLAT.thickness))).toVar()
         const air = haze(p).toVar()
         lit.assign(lit.mul(air.a).add(air.rgb))
@@ -628,8 +639,8 @@ class CloudPassNode extends ThreeNode {
    * default blur (a tap a texel) the pattern averages out exactly; a Gaussian's unequal weights left a faint grid
    * where the march's steps are long
    */
-  private blur(source: TextureNode, stepNode: N) {
-    const sceneLogDistance = (at: N) => {
+  private blur(source: TextureNode, stepNode: Vec2) {
+    const sceneLogDistance = (at: Vec2) => {
       const z = this.depth.sample(at).r.toVar()
       return select(this.isSky(z), log(view.maxDistance), log(clamp(length(this.viewPos(at, z)), 1, view.maxDistance)))
     }
@@ -647,13 +658,14 @@ class CloudPassNode extends ThreeNode {
     return sum.div(weights)
   }
 
-  setup(builder: NodeBuilder) {
+  override setup(builder: NodeBuilder) {
     // built before this node: the scene pass draws before updateBefore reads its depth
-    (builder as N).getNodeProperties(this).sceneDepth = this.scenePass.getTextureNode('depth')
+    // NodeBuilder's own, missing from three's types
+    ;(builder as unknown as { getNodeProperties(node: ThreeNode): Record<string, unknown> }).getNodeProperties(this).sceneDepth = this.scenePass.getTextureNode('depth')
     return this.texture
   }
 
-  updateBefore(frame: NodeFrame): undefined {
+  override updateBefore(frame: NodeFrame): undefined {
     const renderer = frame.renderer as Parameters<typeof drawQuad>[0]
     if (this.mode === 'off')
       return
@@ -716,7 +728,7 @@ class CloudPassNode extends ThreeNode {
     this.redrawShadows()
   }
 
-  dispose() {
+  override dispose() {
     for (const t of [this.shadowTarget, this.cloudTarget, this.blurTarget])
       t.dispose()
     for (const m of [
@@ -1011,7 +1023,7 @@ export default class Clouds extends WithEditorHelper(GameObject) implements SkyP
 
   update(_delta: number): void {}
 
-  destroy(): void {
+  override destroy(): void {
     this.setShadows(false)
     this.removeEffect?.()
     this.removeEffect = undefined

@@ -20,7 +20,7 @@ function smokeTexture(): Texture | undefined {
 }
 
 export class SmokeParticle extends Particle {
-  startAlpha = 0.5
+  override startAlpha = 0.5
   velocity!: Vector3
 
   constructor(lifetime: number, position: Vector3) {
@@ -43,7 +43,7 @@ export class SmokeParticle extends Particle {
     this.position.addScaledVector(wind, delta * Math.min(1, this.age / 1.5))
   }
 
-  update(delta: number): void {
+  override update(delta: number): void {
     this.position.y += delta * 0.1
     this.scale.setScalar(2 + this.age)
 
@@ -57,7 +57,7 @@ export class SmokeParticle extends Particle {
 }
 
 export class SmokeEmitter extends Emitter {
-  static preview = {
+  static override preview = {
     cameraPosition: [0, 4, 10] as [number, number, number],
     cameraTarget: [0, 3, 0] as [number, number, number],
     create: () => new SmokeEmitter(smokeTexture(), new Vector3(0, 0, 0)),
@@ -100,7 +100,7 @@ export class SmokeEmitter extends Emitter {
   }
 
   /** Puffs out the particles that are done first, then the oldest */
-  burst(count: number): void {
+  override burst(count: number): void {
     const order = this.particles
       .map((particle, i) => ({ i, done: particle.age >= particle.decay, age: particle.age }))
       .sort((a, b) => Number(b.done) - Number(a.done) || b.age - a.age)
@@ -110,7 +110,7 @@ export class SmokeEmitter extends Emitter {
 
   private readonly wind = new Vector3()
 
-  update(delta: number): void {
+  override update(delta: number): void {
     this.uniforms.uTime.value += delta
     this.windVelocity(this.wind)
 
@@ -177,7 +177,7 @@ export default class Smoke extends ParticleEffect {
     }
   }
 
-  destroy(): void {
+  override destroy(): void {
     // Removed before the texture loaded: no emitter afterwards
     this.offLoaded?.()
     super.destroy()

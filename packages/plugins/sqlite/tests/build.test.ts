@@ -1,4 +1,4 @@
-import type { Kysely } from 'kysely'
+import type { PluginDatabase } from '@mavonengine/core/Plugins/types'
 import { readFileSync, rmSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import process from 'node:process'
@@ -33,8 +33,8 @@ describe('the built plugin', () => {
     // node:sqlite has no name without the prefix: a bundler that drops it breaks the plugin
     expect(readFileSync(file, 'utf8')).toMatch(/from\s*["']node:sqlite["']/)
 
-    const built = await import(pathToFileURL(file).href)
-    const db: Kysely<any> = built.openSqlite(':memory:')
+    const built = await import(pathToFileURL(file).href) as typeof import('../src/index')
+    const db: PluginDatabase = built.openSqlite(':memory:')
     expect((await sql<{ n: number }>`select 41 + 1 as n`.execute(db)).rows).toEqual([
       { n: 42 },
     ])

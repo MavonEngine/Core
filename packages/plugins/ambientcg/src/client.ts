@@ -21,14 +21,14 @@ export function prepareTextures(game: Pick<Game, 'resources'>, imported: Importe
   for (const entry of imported) {
     for (const map of Object.keys(MATERIAL_MAPS) as MaterialMap[]) {
       const item = game.resources.items[textureResource(entry.id, map)] as unknown
-      if (!(item instanceof Texture) || prepared.has(item))
+      if (!(item instanceof Texture) || prepared.has(item as Texture))
         continue
       item.wrapS = RepeatWrapping
       item.wrapT = RepeatWrapping
       if (SRGB_MAPS.includes(map))
         item.colorSpace = SRGBColorSpace
       item.needsUpdate = true
-      prepared.add(item)
+      prepared.add(item as Texture)
     }
   }
 }
@@ -66,6 +66,16 @@ export default defineClientPlugin({
     // Imported by a tool (ambientcg_import over MCP) while the game is open: loaded like the panel's own imports
     ctx.onDevMessage('imported', (entry: ImportedAsset) => {
       loadImport(ctx, entry).catch(err => ctx.logger?.warn(`ambientCG: could not load ${entry?.id}: ${(err as Error).message}`))
+    })
+    // Imports the dev server fetched again, which this machine didn't have: on a fresh clone, or after a pull
+    ctx.onDevMessage('restored', (entries: ImportedAsset[]) => {
+      // The game waits for assets it started with and couldn't load: only starting over gets it going
+      if (ctx.game.resources.loaded < ctx.game.resources.toLoad) {
+        location.reload()
+        return
+      }
+      for (const entry of entries)
+        loadImport(ctx, entry).catch(err => ctx.logger?.warn(`ambientCG: could not load ${entry?.id}: ${(err as Error).message}`))
     })
   },
 

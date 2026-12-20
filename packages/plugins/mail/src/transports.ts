@@ -22,7 +22,7 @@ export interface MailTransport {
 }
 
 /** Anything nodemailer's `createTransport()` takes: an SMTP URL, SMTP options, `{ SES: … }`, a transport plugin */
-export type NodemailerTransport = TransportConfig | Transport<any, any> | string
+export type NodemailerTransport = TransportConfig | Transport<unknown> | string
 
 /**
  * A transport on nodemailer (https://nodemailer.com): SMTP, SES, sendmail, or one of its community transports such
@@ -33,7 +33,8 @@ export function nodemailerTransport(config: NodemailerTransport, name?: string):
   return {
     name: name ?? (mailer.transporter as { name?: string } | undefined)?.name?.toLowerCase() ?? 'nodemailer',
     async send(message) {
-      const info = await mailer.sendMail({
+      // nodemailer types what a transport answers as any: each transport says something else
+      const info: unknown = await mailer.sendMail({
         from: message.from,
         to: message.to,
         cc: message.cc,

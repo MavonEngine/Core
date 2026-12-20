@@ -1,7 +1,7 @@
 {
   "name": "@mavonengine/create-bootstrap",
   "type": "module",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Deprecated: use 'npx @mavonengine/cli create'. Forwards to it.",
   "license": "MIT",
   "homepage": "https://mavonengine.com/getting-started/installation",
@@ -37,7 +37,7 @@
     "@mavonengine/cli": ">=0.0.1 <1"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "@vitest/coverage-v8": "^5.1.0",
     "tsup": "^9.0.0",
     "typescript": "7.0.2",

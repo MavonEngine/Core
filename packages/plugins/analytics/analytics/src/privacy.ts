@@ -1,4 +1,4 @@
-import type { Kysely } from 'kysely'
+import type { PluginDatabase } from '@mavonengine/core/Plugins/types'
 import { createHash, randomBytes } from 'node:crypto'
 import { isIP } from 'node:net'
 
@@ -59,7 +59,7 @@ export class DailySalt {
   private current?: { day: string, salt: string }
   private loading?: Promise<string>
 
-  constructor(private db: Kysely<any> | undefined, private table: string, private now: () => number = Date.now) {}
+  constructor(private db: PluginDatabase | undefined, private table: string, private now: () => number = Date.now) {}
 
   async get(): Promise<string> {
     const day = dayOf(this.now())

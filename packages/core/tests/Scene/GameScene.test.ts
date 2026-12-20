@@ -19,7 +19,7 @@ class Crate extends GameObject {
 
   update(): void {}
 
-  destroy(): void {
+  override destroy(): void {
     this.destroyed++
     super.destroy()
   }

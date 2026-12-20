@@ -1,12 +1,11 @@
-import type { TslNode } from '../../Graph/Material/tslNodes'
+import type { Float, Vec3 } from '../../Shaders/Nodes/types'
+import type { TerrainSurface } from '../../Terrain/terrainSurface'
 import type { WaterUniforms } from './waterMaterial'
 import * as tsl from 'three/tsl'
 import { valueNoise2D } from '../../Shaders/Nodes/noise'
 import { insideOutline } from './waterMaterial'
 
-// TSL, untyped: three checks the shaders' types as it builds them; its TypeScript types are stricter than useful here
-const { float, Fn, If, mix, smoothstep } = tsl as any
-type N = any
+const { float, Fn, If, mix, smoothstep } = tsl
 
 /**
  * How wet the ground at world `p` is from a water's waves, 0 – 1: soaked up to the water's wet line (as high as its
@@ -14,7 +13,7 @@ type N = any
  * higher or lower along the shore, fading just above it. So the wet band stays dark while the waves come and go over
  * it, and everything under the water is wet too. Only inside the water's outline
  */
-export function shoreWetness(u: WaterUniforms, p: N): TslNode {
+export function shoreWetness(u: WaterUniforms, p: Vec3): Float {
   return Fn(() => {
     const wet = float(0).toVar()
     const above = p.y.sub(u.level).toVar()
@@ -29,7 +28,7 @@ export function shoreWetness(u: WaterUniforms, p: N): TslNode {
 }
 
 /** Wet ground: darker (water fills its pores) and glossier (a film of it on top) */
-export function wetSurface(surface: { color: TslNode, roughness: TslNode }, wet: TslNode): { color: TslNode, roughness: TslNode } {
+export function wetSurface(surface: TerrainSurface, wet: Float): TerrainSurface {
   return {
     color: surface.color.mul(mix(float(1), float(0.5), wet)),
     roughness: mix(surface.roughness, float(0.18), wet),

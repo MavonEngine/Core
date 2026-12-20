@@ -136,6 +136,7 @@ export const LOGIC_NODES: NodeDefinition[] = [
       if ((state.elapsed as number) < seconds)
         return false
       state.elapsed = (state.elapsed as number) - seconds
+      return undefined
     },
   }),
   event('key', 'On Key', 'keydown', 'When a key is pressed, by its code (Space, KeyW, ArrowUp...). Client only', {
@@ -207,6 +208,7 @@ export const LOGIC_NODES: NodeDefinition[] = [
       if (state.done)
         return { next: [] }
       state.done = true
+      return undefined
     },
   },
   {

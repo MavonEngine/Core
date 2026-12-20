@@ -1,5 +1,4 @@
-import type { PluginMigration } from '@mavonengine/core/Plugins/types'
-import type { Kysely } from 'kysely'
+import type { PluginDatabase, PluginMigration } from '@mavonengine/core/Plugins/types'
 import type { AnalyticsEvent, AnalyticsProvider, AnalyticsStats, StatsRange, StatsRow } from './types'
 
 export const migrations: Record<string, PluginMigration> = {
@@ -102,7 +101,7 @@ export interface EventStore {
 export default class AnalyticsStore implements EventStore {
   readonly kind = 'database'
 
-  constructor(private db: Kysely<any>, private table: string, private now: () => number = Date.now) {}
+  constructor(private db: PluginDatabase, private table: string, private now: () => number = Date.now) {}
 
   async add(events: AnalyticsEvent[]): Promise<void> {
     if (!events.length)

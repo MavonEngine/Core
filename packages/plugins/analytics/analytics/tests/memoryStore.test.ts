@@ -114,7 +114,7 @@ describe('the memory store', () => {
         client: { ip: '203.0.113.7', userAgent: 'Mozilla/5.0 Chrome/131' },
       }),
     ])
-    expect(JSON.stringify((memory as any).events)).not.toContain('203.0.113')
+    expect(JSON.stringify(memory['events'])).not.toContain('203.0.113')
   })
 
   it('keeps an event once', async () => {

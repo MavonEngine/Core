@@ -1,6 +1,6 @@
 import type GameScene from '@mavonengine/core/Scene/GameScene'
 import type { SceneData } from '@mavonengine/core/Scene/types'
-import type { EditorPanel } from '@mavonengine/core/Types/IEditor'
+import type { EditorPanel, EditorToggle } from '@mavonengine/core/Types/IEditor'
 import type IEditor from '@mavonengine/core/Types/IEditor'
 import type GameObjectInterface from '@mavonengine/core/World/GameObjectInterface'
 import type { Root } from 'react-dom/client'
@@ -13,7 +13,7 @@ import EditorHelper from '@mavonengine/core/Editor/EditorHelper'
 import Game from '@mavonengine/core/Game'
 import { SCENE_SAVE_PATH } from '@mavonengine/core/Plugins/types'
 import EventEmitter from '@mavonengine/core/Utils/EventEmitter'
-import { Box3, Mesh, Object3D, Sphere, Vector3 } from 'three'
+import { Box3, Object3D, Sphere, Vector3 } from 'three'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
 import { outline } from 'three/examples/jsm/tsl/display/OutlineNode.js'
 import { color, vec4 } from 'three/tsl'
@@ -24,6 +24,7 @@ import { DEFAULT_SCENE_NAME, demoScene } from './Editor/demoScene'
 import EditorCameraControls from './Editor/EditorCameraControls'
 import NetworkOverlay from './Editor/Network/NetworkOverlay'
 import { registerEditorPanel, unregisterEditorPanel } from './Editor/panels'
+import { isMesh } from './Editor/three'
 
 export type { EditorPanelDefinition, EditorPanelLocation } from './Editor/panels'
 export { registerEditorPanel, unregisterEditorPanel } from './Editor/panels'
@@ -163,7 +164,7 @@ export default class Editor extends EventEmitter implements IEditor, GameObjectI
 
     this.trigger('sceneChanged')
 
-    Game.instance().input.on('mousedown', (ev) => {
+    Game.instance().input.on('mousedown', (ev: MouseEvent) => {
       if (ev.target !== Game.instance().canvas)
         return
 
@@ -239,7 +240,7 @@ export default class Editor extends EventEmitter implements IEditor, GameObjectI
   }
 
   private handleItemDelete() {
-    Game.instance().input.on('keydown', (ev) => {
+    Game.instance().input.on('keydown', (ev: KeyboardEvent) => {
       if (ev.code === 'Delete' && this.activeItem) {
         let root: Object3D = this.activeItem
         while (root.parent && root.parent !== Game.instance().scene) {
@@ -247,7 +248,7 @@ export default class Editor extends EventEmitter implements IEditor, GameObjectI
         }
 
         root.traverse((child) => {
-          if (child instanceof Mesh) {
+          if (isMesh(child)) {
             child.geometry?.dispose()
             if (Array.isArray(child.material)) {
               child.material.forEach(m => m.dispose())
@@ -343,6 +344,27 @@ export default class Editor extends EventEmitter implements IEditor, GameObjectI
     this.transformControls.attach(this.activeItem!)
   }
 
+  private overlayToggles: EditorToggle[] = []
+
+  get toggles(): readonly EditorToggle[] {
+    return this.overlayToggles
+  }
+
+  /** Lists a game's overlay toggle in the toolbar (triggers `togglesChanged`). Returns a function that removes it */
+  addToggle(toggle: EditorToggle): () => void {
+    this.overlayToggles = [
+      ...this.overlayToggles.filter(t => t.id !== toggle.id),
+      toggle,
+    ]
+    this.trigger('togglesChanged')
+    return () => {
+      if (!this.overlayToggles.includes(toggle))
+        return
+      this.overlayToggles = this.overlayToggles.filter(t => t !== toggle)
+      this.trigger('togglesChanged')
+    }
+  }
+
   addPanel(panel: EditorPanelDefinition | EditorPanel): () => void {
     return registerEditorPanel(panel)
   }
@@ -417,7 +439,7 @@ export default class Editor extends EventEmitter implements IEditor, GameObjectI
     Game.instance().world.destroy()
     Game.instance().world.entities.items.clear()
     Game.instance().scene.traverse((child) => {
-      if (child instanceof Mesh) {
+      if (isMesh(child)) {
         child.geometry?.dispose()
         if (Array.isArray(child.material)) {
           child.material.forEach(m => m.dispose())

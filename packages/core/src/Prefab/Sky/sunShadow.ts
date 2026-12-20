@@ -1,10 +1,12 @@
 import type { Camera, DirectionalLight, DirectionalLightShadow, InstancedMesh, Mesh, Node, NodeBuilder, Object3D, OrthographicCamera, PerspectiveCamera, Renderer, SkinnedMesh } from 'three/webgpu'
+import type { Float, Vec3 } from '../../Shaders/Nodes/types'
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js'
 import { positionWorld, vec3, vec4 } from 'three/tsl'
 import { ShadowNode, Sphere, Vector3 } from 'three/webgpu'
+import { retype } from '../../Shaders/Nodes/types'
 
 /** A factor on the sun's light at a world position (0..1): the Clouds' shade */
-export type SunlightFactor = (position: Node) => Node
+export type SunlightFactor = (position: Vec3) => Float
 
 /** The Sun's cascades: how many, where each ends, and how far sunward of its slice of the view a caster still counts */
 export interface Cascades {
@@ -79,8 +81,8 @@ class FactorShadowNode extends ShadowNode {
     super(light, light.shadow)
   }
 
-  setup(builder: NodeBuilder) {
-    return (super.setup(builder) as any).mul(this.factor(positionWorld))
+  override setup(builder: NodeBuilder) {
+    return retype<'vec4'>(super.setup(builder)!).mul(this.factor(positionWorld))
   }
 }
 
@@ -90,10 +92,10 @@ class CascadeShadowNode extends CSMShadowNode {
     super(light, data)
   }
 
-  setup(builder: NodeBuilder) {
-    const shadow = super.setup(builder) as any
+  override setup(builder: NodeBuilder) {
+    const shadow = retype<'vec4'>(super.setup(builder)!)
     return this.factor
-      ? shadow.mul(vec4(vec3(this.factor(positionWorld) as any), 1))
+      ? shadow.mul(vec4(vec3(this.factor(positionWorld)), 1))
       : shadow
   }
 

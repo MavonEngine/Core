@@ -23,7 +23,7 @@ export default ({ title, children, defaultX, defaultY, defaultWidth = 400, defau
   const [zIndex, setZIndex] = useState(() => ++topZ)
 
   const storedSize = storageKey
-    ? JSON.parse(localStorage.getItem(`window:${storageKey}`) ?? 'null')
+    ? JSON.parse(localStorage.getItem(`window:${storageKey}`) ?? 'null') as { width?: number, height?: number } | null
     : null
   const initWidth = storedSize?.width ?? defaultWidth
   const initHeight = storedSize?.height ?? defaultHeight

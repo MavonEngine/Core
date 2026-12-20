@@ -231,6 +231,6 @@ describe('routeCatalog', () => {
   })
 
   it('lists nothing for something that is no Express app', () => {
-    expect(new RouteCatalog({} as any).list()).toEqual([])
+    expect(new RouteCatalog({} as never).list()).toEqual([])
   })
 })

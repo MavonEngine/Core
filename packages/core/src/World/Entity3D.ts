@@ -30,7 +30,7 @@ export default class Entity3D extends Actor {
         o.castShadow = true
         o.receiveShadow = true
 
-        const geometry = o.geometry
+        const geometry = (o as Mesh).geometry
         geometry.computeBoundingBox()
         geometry.computeBoundingSphere()
 
@@ -53,13 +53,13 @@ export default class Entity3D extends Actor {
     Game.instance().scene.add(this.instance)
   }
 
-  destroy(): void {
+  override destroy(): void {
     super.destroy()
     Game.instance().off('beforeRender', this.advanceAnimations)
 
     this.instance?.traverse((o) => {
       if (o instanceof Mesh) {
-        o.geometry.dispose()
+        (o as Mesh).geometry.dispose()
       }
     })
 

@@ -67,6 +67,6 @@ export function tapMessages(target: unknown, method: string, direction: NetDirec
         recorder.packet(direction, eventName, wrapped.MESSAGE, { peer, reliable: true })
       }
     }
-    return original.apply(this, args)
+    return (original as (...args: unknown[]) => unknown).apply(this, args)
   }
 }

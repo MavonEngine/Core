@@ -1,7 +1,7 @@
 {
   "name": "@mavonengine/ambientcg",
   "type": "module",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "MavonEngine plugin: browse ambientCG's CC0 PBR materials in the editor and import them as material graphs",
   "license": "MIT",
   "homepage": "https://mavonengine.com/tooling/asset-libraries",
@@ -49,9 +49,9 @@
   },
   "devDependencies": {
     "@mavonengine/core": "*",
-    "@types/node": "^24.0.0",
+    "@types/node": "^22.20.8",
     "@types/three": "0.187.0",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.3.0",
     "three": "0.187.0",
     "tsup": "^9.0.0",
     "typescript": "7.0.2",

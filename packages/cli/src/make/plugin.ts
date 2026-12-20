@@ -1,9 +1,11 @@
 import type { PluginTarget } from '@mavonengine/core/Plugins/types'
+import type { PackageJson } from '@mavonengine/core/Utils/json'
 import type { PackageManager } from '../commands/dev'
 import type { ScaffoldFiles } from './scaffold'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { runsOn } from '@mavonengine/core/Plugins/ProjectConfig'
+import { isRecord } from '@mavonengine/core/Utils/json'
 import { kebabName, titleName } from './scaffold'
 
 /** Where `make:plugin` puts plugins, relative to the project root */
@@ -155,7 +157,7 @@ See [Writing a plugin](https://github.com/MavonEngine/Core/tree/main/packages/cl
 export function linkPlugin(root: string, pm: PackageManager, name: string, dir: string): string | undefined {
   const path = join(root, 'package.json')
   const text = readFileSync(path, 'utf8')
-  const pkg = JSON.parse(text)
+  const pkg = JSON.parse(text) as PackageJson & { workspaces?: unknown }
   const indent = INDENT_RE.exec(text)?.[0] ?? '  '
 
   let change: string | undefined
@@ -168,17 +170,20 @@ export function linkPlugin(root: string, pm: PackageManager, name: string, dir: 
   }
   else {
     // `workspaces` is a list, or yarn's { packages: [...] }
-    const list: unknown = Array.isArray(pkg.workspaces)
-      ? pkg.workspaces
-      : pkg.workspaces?.packages
+    const workspaces = pkg.workspaces
+    const list: unknown = Array.isArray(workspaces)
+      ? workspaces
+      : isRecord(workspaces)
+        ? workspaces.packages
+        : undefined
     const globs = Array.isArray(list)
       ? list.map(String)
       : []
     if (globs.includes(PLUGINS_WORKSPACE) || globs.includes(dir) || globs.includes(`./${dir}`))
       return undefined
 
-    if (pkg.workspaces && !Array.isArray(pkg.workspaces) && typeof pkg.workspaces === 'object')
-      pkg.workspaces.packages = [...globs, PLUGINS_WORKSPACE]
+    if (isRecord(workspaces))
+      workspaces.packages = [...globs, PLUGINS_WORKSPACE]
     else
       pkg.workspaces = [...globs, PLUGINS_WORKSPACE]
     change = `added "${PLUGINS_WORKSPACE}" to workspaces`

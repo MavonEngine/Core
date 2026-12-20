@@ -5,6 +5,7 @@ import { fetchPluginRegistry, normalizeRegistry, PLUGIN_REGISTRY_URL, PluginRegi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UsageError } from '../src/commands/dashboard'
 import { formatPlugins, parsePluginsArgs, projectPlugins, runPluginsCommand } from '../src/commands/plugins'
+import { readJson } from './json'
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..', '..')
 
@@ -40,10 +41,10 @@ afterEach(() => {
 })
 
 describe('plugins.json in the repository', () => {
-  const registry = normalizeRegistry(JSON.parse(readFileSync(join(REPO_ROOT, 'plugins.json'), 'utf8')), 'plugins.json')
+  const registry = normalizeRegistry(readJson(join(REPO_ROOT, 'plugins.json')), 'plugins.json')
 
   it('is a list this CLI reads, with every entry kept', () => {
-    const raw = JSON.parse(readFileSync(join(REPO_ROOT, 'plugins.json'), 'utf8'))
+    const raw = readJson<{ plugins: unknown[] }>(join(REPO_ROOT, 'plugins.json'))
 
     expect(registry.version).toBe(1)
     expect(registry.plugins).toHaveLength(raw.plugins.length)
@@ -51,12 +52,12 @@ describe('plugins.json in the repository', () => {
   })
 
   it('lists the http-monitoring plugin first, as its package describes itself', () => {
-    const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'packages', 'plugins', 'http-monitoring', 'package.json'), 'utf8'))
+    const pkg = readJson(join(REPO_ROOT, 'packages', 'plugins', 'http-monitoring', 'package.json'))
 
     expect(registry.plugins[0]).toMatchObject({
       package: pkg.name,
-      target: pkg.mavonengine.target,
-      engine: pkg.mavonengine.engine,
+      target: pkg.mavonengine!.target,
+      engine: pkg.mavonengine!.engine,
     })
     expect(registry.plugins[0].description).toBeTruthy()
     // The readme on main, next to the package
@@ -69,9 +70,9 @@ describe('plugins.json in the repository', () => {
       // Below packages/plugins/, one level or two for families such as analytics/umami
       const path = plugin.homepage!.split('/tree/main/packages/plugins/')[1]
       const dir = join(REPO_ROOT, 'packages', 'plugins', ...path.split('/'))
-      const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+      const pkg = readJson(join(dir, 'package.json'))
 
-      expect(plugin, plugin.package).toMatchObject({ package: pkg.name, target: pkg.mavonengine.target, engine: pkg.mavonengine.engine })
+      expect(plugin, plugin.package).toMatchObject({ package: pkg.name, target: pkg.mavonengine!.target, engine: pkg.mavonengine!.engine })
       // The readme it points to exists next to the package
       expect(plugin.readme, plugin.package).toBe(`https://raw.githubusercontent.com/MavonEngine/Core/main/packages/plugins/${path}/README.md`)
       expect(readFileSync(join(dir, 'README.md'), 'utf8')).toContain(pkg.name)
@@ -82,8 +83,11 @@ describe('plugins.json in the repository', () => {
       '@mavonengine/chat',
       '@mavonengine/sqlite',
       '@mavonengine/auth',
+      '@mavonengine/oauth',
       '@mavonengine/mail',
       '@mavonengine/notifications',
+      '@mavonengine/friends',
+      '@mavonengine/stripe',
       '@mavonengine/polyhaven',
       '@mavonengine/ambientcg',
       '@mavonengine/analytics',

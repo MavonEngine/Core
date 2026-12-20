@@ -21,10 +21,10 @@ export function isSupportedNode(version: string): boolean {
  */
 export function cliBinPath(from: string = import.meta.url): string {
   const pkgPath = createRequire(from).resolve('@mavonengine/cli/package.json')
-  const { bin } = JSON.parse(readFileSync(pkgPath, 'utf8'))
+  const { bin } = JSON.parse(readFileSync(pkgPath, 'utf8')) as { bin: string | Record<string, string> }
   return join(dirname(pkgPath), typeof bin === 'string'
     ? bin
-    : bin.mavonengine)
+    : bin.mavonengine!)
 }
 
 /**

@@ -15,7 +15,7 @@ export default class SkeletonAxesHelper extends Object3D {
 
     object.traverse((object) => {
       if (object instanceof Bone) {
-        this.bones.push(object)
+        this.bones.push(object as Bone)
       }
     })
 
@@ -36,7 +36,7 @@ export default class SkeletonAxesHelper extends Object3D {
     }
   }
 
-  updateMatrixWorld(force: boolean) {
+  override updateMatrixWorld(force: boolean) {
     for (let i = 0; i < this.bones.length; i++) {
       const bone = this.bones[i]
       const axesHelper = this.axesHelpers[i]
@@ -47,7 +47,7 @@ export default class SkeletonAxesHelper extends Object3D {
     super.updateMatrixWorld(force)
   }
 
-  dispose() {
+  override dispose() {
     for (let i = 0; i < this.axesHelpers.length; i++) {
       this.axesHelpers[i].dispose()
     }

@@ -2,6 +2,7 @@
 
 import type { ServerEntityView } from '@mavonengine/core/Networking/Client/NetworkManager'
 import type { SyncSnapshot } from '@mavonengine/core/Networking/Debug/sync'
+import type { BufferGeometry, Line, Mesh, MeshBasicMaterial } from 'three'
 import Game from '@mavonengine/core/Game'
 import { Scene, Vector3 } from 'three'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -53,6 +54,7 @@ function snapshot(overrides: Partial<SyncSnapshot> = {}): SyncSnapshot {
         ack: 0,
         tracked: ['p1', 'rock'],
         lastState: null,
+        account: null,
       },
       {
         id: 'p2',
@@ -61,6 +63,7 @@ function snapshot(overrides: Partial<SyncSnapshot> = {}): SyncSnapshot {
         ack: 0,
         tracked: ['p2'],
         lastState: null,
+        account: null,
       },
     ],
     editors: [],
@@ -136,7 +139,7 @@ describe('networkOverlay', () => {
       world: {
         entities: { items: entities },
       },
-    } as any)
+    } as never)
     sync = new SyncStore(sends(snapshot))
   })
 
@@ -169,18 +172,18 @@ describe('networkOverlay', () => {
 
     const ghost = overlay.group.getObjectByName('ServerGhost:rock')!
     expect(ghost.position.x).toBe(4)
-    const line = overlay.group.children.find(child => child !== ghost)!
+    const line = overlay.group.children.find(child => child !== ghost)! as Line
     expect(line.visible).toBe(false)
 
     // The client renders it somewhere else than the server has it
     entities.get('rock')!.position.set(6, 0, 0)
     overlay.update()
     expect(line.visible).toBe(true)
-    expect(Array.from((line as any).geometry.getAttribute('position').array)).toEqual([4, 0, 0, 6, 0, 0])
+    expect(Array.from(line.geometry.getAttribute('position').array)).toEqual([4, 0, 0, 6, 0, 0])
 
     // Nothing in the overlay can be picked in the viewport
     const hits: unknown[] = []
-    ;(ghost as any).raycast({}, hits)
+    ghost.raycast({} as never, hits as never)
     expect(hits).toEqual([])
     overlay.dispose()
   })
@@ -197,7 +200,7 @@ describe('networkOverlay', () => {
     })
 
     overlay.update()
-    const color = (id: string) => (overlay.group.getObjectByName(`ServerGhost:${id}`) as any).material.color.getHex()
+    const color = (id: string) => (overlay.group.getObjectByName(`ServerGhost:${id}`) as Mesh<BufferGeometry, MeshBasicMaterial>).material.color.getHex()
     expect(color('rock')).toBe(0x4EC9B0)
     expect(color('tree')).toBe(0x888888)
 
@@ -220,11 +223,11 @@ describe('networkOverlay', () => {
     overlay.update()
 
     expect(overlay.counts).toEqual({ ghosts: 0, rings: 2 })
-    const ring = overlay.group.getObjectByName('SyncRing:p2')!
+    const ring = overlay.group.getObjectByName('SyncRing:p2') as Mesh<BufferGeometry, MeshBasicMaterial>
     expect(ring.position.x).toBe(200)
     expect(ring.scale.x).toBe(50)
-    expect((ring as any).material.color.getHex()).toBe(0xFFFFFF)
-    expect((overlay.group.getObjectByName('SyncRing:p1') as any).material.color.getHex()).toBe(0x007ACC)
+    expect(ring.material.color.getHex()).toBe(0xFFFFFF)
+    expect((overlay.group.getObjectByName('SyncRing:p1') as Mesh<BufferGeometry, MeshBasicMaterial>).material.color.getHex()).toBe(0x007ACC)
 
     overlay.setOptions({ rings: false, ghosts: true })
     overlay.update()

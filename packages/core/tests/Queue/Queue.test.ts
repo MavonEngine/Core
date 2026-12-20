@@ -1,4 +1,4 @@
-import type { Kysely } from 'kysely'
+import type { PluginDatabase } from '../../src/Plugins/Database/migrate'
 import type { QueueDriver } from '../../src/Queue/drivers/QueueDriver'
 import type { JobContext } from '../../src/Queue/Job'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -12,7 +12,7 @@ import { memoryDb } from '../Plugins/Database/memoryDb'
 const runs: { data: unknown, ctx: JobContext }[] = []
 
 class Record extends Job<{ n: number }> {
-  static jobName = 'record'
+  static override jobName = 'record'
   handle(ctx: JobContext) {
     runs.push({ data: this.data, ctx })
   }
@@ -23,15 +23,15 @@ const failedCalls: { error: Error, ctx: JobContext }[] = []
 
 /** Throws on its first `failures` tries */
 class Flaky extends Job<string> {
-  static jobName = 'flaky'
-  tries = 3
+  static override jobName = 'flaky'
+  override tries = 3
   handle(ctx: JobContext) {
     if (ctx.attempt <= failures)
       throw new Error(`try ${ctx.attempt} broke`)
     runs.push({ data: this.data, ctx })
   }
 
-  failed(error: Error, ctx: JobContext) {
+  override failed(error: Error, ctx: JobContext) {
     failedCalls.push({ error, ctx })
   }
 }
@@ -42,7 +42,7 @@ const logger = {
   error: vi.fn(),
 }
 const queues: Queue[] = []
-const dbs: Kysely<any>[] = []
+const dbs: PluginDatabase[] = []
 
 afterEach(async () => {
   await Promise.all(queues.splice(0).map(queue => queue.stop()))
@@ -199,7 +199,7 @@ describe.each(drivers)('queue on the %s driver', (_name, makeDriver) => {
     let active = 0
     let most = 0
     class Slow extends Job<null> {
-      static jobName = 'slow'
+      static override jobName = 'slow'
       async handle() {
         most = Math.max(most, ++active)
         await new Promise(resolve => setTimeout(resolve, 20))
@@ -278,7 +278,7 @@ describe.each(drivers)('queue on the %s driver', (_name, makeDriver) => {
   it('waits for running jobs when it stops, and takes no more', async () => {
     let finish!: () => void
     class Blocking extends Job<null> {
-      static jobName = 'blocking'
+      static override jobName = 'blocking'
       handle() {
         return new Promise<void>(resolve => (finish = resolve))
       }
@@ -329,7 +329,7 @@ describe('queue', () => {
     await q.use(driver)
 
     expect(await driver.size()).toBe(1)
-    const rows = await (driver as unknown as { db: Kysely<any> }).db.selectFrom(JOBS_TABLE).selectAll().execute()
+    const rows = await (driver as unknown as { db: PluginDatabase }).db.selectFrom(JOBS_TABLE).selectAll().execute()
     expect(rows).toEqual([
       expect.objectContaining({
         name: 'record',
@@ -364,7 +364,7 @@ describe('queue', () => {
 
   it('refuses two classes with one name', () => {
     class Other extends Job<null> {
-      static jobName = 'record'
+      static override jobName = 'record'
       handle() {}
     }
 
@@ -385,7 +385,7 @@ describe('queue', () => {
 
   it('refuses data that isn\'t JSON', async () => {
     const q = new Queue(logger)
-    await expect(q.dispatch(new Record(() => {}) as unknown as Job)).rejects.toThrow('can\'t be stored as JSON')
+    await expect(q.dispatch(new Record((() => {}) as never))).rejects.toThrow('can\'t be stored as JSON')
   })
 
   it('puts the migrated tables under the core prefix', async () => {

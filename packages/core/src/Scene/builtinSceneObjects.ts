@@ -438,7 +438,7 @@ export class ModelObject extends GameObject implements EditorHelperAttachment {
 
   update(_delta: number): void {}
 
-  destroy(): void {
+  override destroy(): void {
     this.disableAutoLod()
     this.offLodSettings()
     Game.instance().scene.remove(this.instance)
@@ -600,7 +600,7 @@ class ClientParticleEffect extends ParticleEffectObject {
     })
   }
 
-  update(delta: number): void {
+  override update(delta: number): void {
     super.update(delta)
     // The helper follows the group when a graph moves it
     if (this.editorHelper && !this.instance.position.equals(this.synced)) {

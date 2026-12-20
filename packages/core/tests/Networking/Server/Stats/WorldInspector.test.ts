@@ -14,10 +14,10 @@ class Rock extends GameObject {
 class Circular extends GameObject {
   update(): void {}
 
-  serialize() {
+  override serialize() {
     const self: Record<string, unknown> = {}
     self.self = self
-    return self as any
+    return self as never
   }
 }
 

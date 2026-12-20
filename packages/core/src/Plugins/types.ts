@@ -1,6 +1,5 @@
 import type { ServerChannel } from '@geckos.io/server'
 import type { Express, RequestHandler } from 'express'
-import type { Kysely } from 'kysely'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type winston from 'winston'
 import type BaseGame from '../BaseGame'
@@ -8,6 +7,8 @@ import type { BrushDefinition } from '../Brushes/BrushRegistry'
 import type Game from '../Game'
 import type { TslImplementation } from '../Graph/Material/tslNodes'
 import type { NodeDefinition } from '../Graph/NodeRegistry'
+import type { GraphValue } from '../Graph/types'
+import type { MessageParams, MessageTree } from '../I18n/Translations'
 import type { AuthorizeResult, Identity } from '../Networking/identity'
 import type { AdminApi } from '../Networking/Server/Admin/types'
 import type Server from '../Networking/Server/Server'
@@ -20,12 +21,12 @@ import type { Asset } from '../Types/Asset'
 import type IEditor from '../Types/IEditor'
 import type Logger from '../Utils/Logger'
 import type GameObject from '../World/GameObject'
-import type { PluginMigration } from './Database/migrate'
+import type { PluginDatabase, PluginMigration } from './Database/migrate'
 
 export type { AuthorizeResult, Identity } from '../Networking/identity'
 export type { AdminApi, AdminIcon, AdminLogin, AdminNavLink, AdminPage, AdminPageContent, AdminRender } from '../Networking/Server/Admin/types'
 export type { Notifiable, NotificationLike } from '../Notifications/Notifiable'
-export type { MigrationTools, PluginMigration } from './Database/migrate'
+export type { MigrationTools, PluginDatabase, PluginMigration, PluginTable } from './Database/migrate'
 
 /** Where a plugin runs, declared as `mavonengine.target` in its package.json */
 export type PluginTarget = 'client' | 'server' | 'both'
@@ -61,12 +62,39 @@ interface PluginContextBase<TGame extends BaseGame, TApis> {
    */
   registerNode(definition: Omit<NodeDefinition, 'plugin'>): string
   /**
+   * Fire an event of this plugin in the logic graphs running on this side, e.g. `ctx.triggerGraphEvent('login',
+   * { name })` when a player logged in. It runs the event nodes whose `trigger` is `<package>:<event>`, see
+   * `pluginGraphEvent()`, with `payload` as their `event`:
+   *
+   * ```ts
+   * ctx.registerNode({ type: 'onLogin', trigger: pluginGraphEvent(ctx.package, 'login'), … })
+   * ```
+   *
+   * Call it instead of importing `triggerGraphEvent` from core: a plugin's copy of core may not be the game's, and
+   * then knows none of its graphs. Missing on cores before 0.0.32
+   */
+  triggerGraphEvent(event: string, payload?: Record<string, GraphValue>): void
+  /**
    * The api of another plugin on this side, what its `api()` returned. Undefined when that plugin isn't installed,
    * enabled or running, or has no api, so a plugin can work without the ones it can use:
    * `ctx.plugin('@mavonengine/mail')?.send(new Welcome(player))`. Ready from `setup()` on.
    */
   plugin<K extends keyof TApis>(pkg: K): TApis[K] | undefined
   plugin<T = unknown>(pkg: string): T | undefined
+  /**
+   * The plugin's texts, per locale, in the language(s) it ships: `ctx.translations({ en: { error: { taken: 'That name
+   * is taken' } } })`, in `setup()`. Read them with `ctx.t()`. A project changes one or adds a language in its
+   * `locales/<locale>.json`, under the key `<package>:<key>`, e.g. `"@mavonengine/auth:error.taken"`. Register them on
+   * the side that shows them. Missing on cores before 0.0.32
+   */
+  translations(messages: Record<string, MessageTree>): void
+  /**
+   * One of the plugin's texts, with `params` filled in: `ctx.t('error.taken')`. On the client in the player's
+   * language unless `locale` is given. On the server in `locale`, that of whom the text is for (`player.locale`,
+   * `ctx.localeOf(channel)`, `ctx.requestLocale(req)`), else the game's default. Falls back like `Translations.t()`.
+   * For the game's own texts use `ctx.game.translations`. Missing on cores before 0.0.32
+   */
+  t(key: string, params?: MessageParams, locale?: string): string
 }
 
 export interface ClientPluginContext extends PluginContextBase<Game, ClientPluginApis> {
@@ -97,9 +125,10 @@ export interface ClientPluginContext extends PluginContextBase<Game, ClientPlugi
   readonly editor?: IEditor
   /**
    * Dev only: call `handler` with the data of every `event` this plugin's dev entry sends with `ctx.notify()`, e.g. to
-   * load what a tool imported into the open game without a reload. Returns its removal. Never called in a release
+   * load what a tool imported into the open game without a reload. Returns its removal. Never called in a release.
+   * `T` is what the dev entry sends; nothing checks it
    */
-  onDevMessage(event: string, handler: (data: any) => void): () => void
+  onDevMessage<T = unknown>(event: string, handler: (data: T) => void): () => void
 }
 
 export interface EditorPluginContext extends ClientPluginContext {
@@ -142,7 +171,7 @@ export interface ServerPluginContext extends PluginContextBase<BaseGame, ServerP
    * plugin such as `@mavonengine/sqlite`. Ready in `setup()`, after the plugin's `migrations` ran.
    * Keep to the plugin's own tables, named with `table()`. Shared by all plugins: don't destroy it.
    */
-  readonly db: Kysely<any> | undefined
+  readonly db: PluginDatabase | undefined
   /** The plugin's name for one of its tables, e.g. `table('mutes')` → `chat_mutes`, so plugins' tables don't clash */
   table(name: string): string
   /**
@@ -157,6 +186,18 @@ export interface ServerPluginContext extends PluginContextBase<BaseGame, ServerP
    * `channel.id`, which changes on every reconnect.
    */
   identity(channel: ServerChannel): Identity | undefined
+  /**
+   * The language the client on the other end of `channel` runs in, e.g. `de`: what its game said (`game.locale`),
+   * and until then the best the game has for its browser's languages. The game's default locale for a channel that is
+   * gone. Missing on cores before 0.0.32
+   */
+  localeOf(channel: ServerChannel): string
+  /**
+   * The language to answer an HTTP request in: the best the game has for its `Accept-Language` header, else the
+   * game's default locale. The engine's client plugins send the game's locale in that header; a browser opening a
+   * page sends the languages it is set to. Missing on cores before 0.0.32
+   */
+  requestLocale(request: IncomingMessage): string
 }
 
 /**
@@ -248,7 +289,7 @@ export interface ServerPlugin extends PluginBase<ServerPluginContext> {
    * any plugin's migrations and `setup()`, and only for the plugin the project picked (see `database` in
    * mavonengine.json). The engine destroys the instance when the server stops, after every plugin's `destroy()`.
    */
-  database?(ctx: ServerPluginContext): Kysely<any> | undefined
+  database?(ctx: ServerPluginContext): PluginDatabase | undefined
   /**
    * Makes this an auth plugin: decide whether a client may connect, before it gets a player. `authorization` is the
    * `Authorization` header the client sent (see the client plugin's `authorization()`), undefined when it sent none.
@@ -357,6 +398,12 @@ export interface DevPlugin {
    * for `@mavonengine/kenney`, while the dev server runs. Called once, after `setup()`
    */
   mcpTools?(ctx: DevPluginContext): PluginTool[]
+  /**
+   * Called when mavonengine.json was written while the entry keeps running, e.g. a `git pull` brought in other options:
+   * `ctx.options` reads the new ones. Also called for writes that leave this plugin's options alone, and for its own
+   * `updateOptions()`. Not waited for: start what takes long and return
+   */
+  configChanged?(ctx: DevPluginContext): void
   /** Called when the dev server stops or the plugin was removed */
   destroy?(ctx: DevPluginContext): void | Promise<void>
   /**

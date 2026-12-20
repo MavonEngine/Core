@@ -1,5 +1,6 @@
 import type { AddressInfo } from 'node:net'
 import type { ViteDevServer } from 'vite'
+import type { PluginInfo } from '../../src/Plugins/types'
 import { existsSync, readdirSync, readFileSync, rmSync, utimesSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { join } from 'node:path'
@@ -88,6 +89,22 @@ describe('generatePluginsModule', () => {
 
   it('exports an empty list without plugins', () => {
     expect(generatePluginsModule([])).toBe('\nexport default [\n]\n')
+  })
+
+  it('says which locale files the project has, only when it has translations', () => {
+    const plugins = [
+      { package: 'forest', entry: '/x/client.js', options: {} },
+    ]
+
+    const code = generatePluginsModule(plugins, undefined, undefined, {
+      default: 'en',
+      available: ['de', 'en'],
+    })
+    expect(code).toContain('plugins.locales = {"default":"en","available":["de","en"]}')
+    expect(code).toContain('export default plugins')
+
+    expect(generatePluginsModule(plugins, undefined, undefined, { default: 'de', available: [] })).toContain('"default":"de"')
+    expect(generatePluginsModule(plugins, undefined, undefined, { default: 'en', available: [] })).not.toContain('locales')
   })
 
   it('imports each entry under its version in dev, so a rebuilt plugin gets a new url', () => {
@@ -218,7 +235,28 @@ describe('build', () => {
       build: { outDir, minify: false },
     })
 
-    expect(JSON.parse(readFileSync(join(outDir, 'scenes', 'main.json'), 'utf8')).name).toBe('main')
+    expect((JSON.parse(readFileSync(join(outDir, 'scenes', 'main.json'), 'utf8')) as { name: string }).name).toBe('main')
+  })
+
+  it('ships the translations and tells the game which there are', async () => {
+    writeFile(join(root, 'locales', 'en.json'), '{"menu":{"play":"Play"}}')
+    writeFile(join(root, 'locales', 'de.json'), '{"menu":{"play":"Spielen"}}')
+    writeFile(join(root, 'locales', 'notes.json'), '{}')
+    const outDir = join(root, 'client', 'dist')
+    await build({
+      root: join(root, 'client'),
+      logLevel: 'silent',
+      configFile: false,
+      plugins: [
+        mavonEnginePlugins(),
+      ],
+      build: { outDir, minify: false },
+    })
+
+    expect((JSON.parse(readFileSync(join(outDir, 'locales', 'de.json'), 'utf8')) as { menu: { play: string } }).menu.play).toBe('Spielen')
+    expect(readdirSync(join(outDir, 'locales')).sort()).toEqual(['de.json', 'en.json'])
+    const js = readdirSync(join(outDir, 'assets')).filter(f => f.endsWith('.js')).map(f => readFileSync(join(outDir, 'assets', f), 'utf8')).join('\n')
+    expect(js.replace(/\s/g, '')).toMatch(/"?available"?:\["de","en"\]/)
   })
 
   it('ships the files plugins imported that the scenes use, fetched again by release() when missing', async () => {
@@ -313,9 +351,9 @@ export default {
       build: { outDir, minify: false },
     })
 
-    expect(JSON.parse(readFileSync(join(outDir, 'graphs', 'lava.graph.json'), 'utf8')).kind).toBe('material')
+    expect((JSON.parse(readFileSync(join(outDir, 'graphs', 'lava.graph.json'), 'utf8')) as { kind: string }).kind).toBe('material')
     // And the plugins' under graphs/<package>/
-    expect(JSON.parse(readFileSync(join(outDir, 'graphs', 'forest', 'sway.graph.json'), 'utf8')).kind).toBe('logic')
+    expect((JSON.parse(readFileSync(join(outDir, 'graphs', 'forest', 'sway.graph.json'), 'utf8')) as { kind: string }).kind).toBe('logic')
   })
 })
 
@@ -391,7 +429,7 @@ describe('dev server', () => {
     writeFile(join(root, 'node_modules', 'forest', 'README.md'), '# Forest\n\nTrees and rocks.')
 
     const res = await fetch(`${base}${PLUGINS_INFO_PATH}`)
-    const { root: listedRoot, plugins } = await res.json() as { root: string, plugins: any[] }
+    const { root: listedRoot, plugins } = await res.json() as { root: string, plugins: PluginInfo[] }
 
     expect(res.status).toBe(200)
     expect(listedRoot).toBe(root)
@@ -415,7 +453,7 @@ describe('dev server', () => {
         missing: { enabled: false },
       },
     })
-    const again = await (await fetch(`${base}${PLUGINS_INFO_PATH}`)).json() as { plugins: any[] }
+    const again = await (await fetch(`${base}${PLUGINS_INFO_PATH}`)).json() as { plugins: PluginInfo[] }
     expect(again.plugins.map(plugin => [plugin.package, plugin.enabled, plugin.installed])).toEqual([
       ['forest', true, true],
       ['missing', false, false],
@@ -456,7 +494,7 @@ describe('dev server', () => {
             res.end(JSON.stringify({
               job: {
                 id: 2,
-                packages: JSON.parse(body).packages,
+                packages: (JSON.parse(body) as { packages: unknown }).packages,
                 status: 'installing',
                 output: '',
               },
@@ -642,7 +680,7 @@ describe('dev server', () => {
       })
 
       expect(res.status).toBe(400)
-      expect((await res.json()).error).toContain('needs an "id"')
+      expect((await res.json() as { error: string }).error).toContain('needs an "id"')
       expect(JSON.parse(readFileSync(join(root, 'scenes', 'main.json'), 'utf8'))).toEqual(scene)
     })
 
@@ -682,16 +720,16 @@ describe('dev server', () => {
       expect(served.headers.get('cache-control')).toBe('no-store')
       expect(await served.json()).toEqual(graph)
 
-      const list = await (await fetch(`${base}${GRAPHS_LIST_PATH}`)).json()
+      const list = await (await fetch(`${base}${GRAPHS_LIST_PATH}`)).json() as { graphs: unknown[] }
       expect(list.graphs).toContainEqual({ name: 'lava', kind: 'material' })
     })
 
     it('serves and lists the graphs plugins ship, under their package, and won\'t save over them', async () => {
       const served = await fetch(`${base}/graphs/forest/sway.graph.json`)
       expect(served.status).toBe(200)
-      expect((await served.json()).kind).toBe('logic')
+      expect((await served.json() as { kind: string }).kind).toBe('logic')
 
-      const list = await (await fetch(`${base}${GRAPHS_LIST_PATH}`)).json()
+      const list = await (await fetch(`${base}${GRAPHS_LIST_PATH}`)).json() as { graphs: unknown[] }
       expect(list.graphs).toContainEqual({ name: 'forest:sway', kind: 'logic', plugin: 'forest' })
 
       expect((await save({ name: 'forest:sway', graph })).status).toBe(400)
@@ -708,7 +746,7 @@ describe('dev server', () => {
         graph: { kind: 'shader' },
       })
       expect(res.status).toBe(400)
-      expect((await res.json()).error).toContain('"kind" must be one of')
+      expect((await res.json() as { error: string }).error).toContain('"kind" must be one of')
     })
   })
 
@@ -729,12 +767,12 @@ describe('dev server', () => {
       })
       expect(res.status).toBe(200)
       const file = join(root, 'brushes', 'forest.brush.json')
-      const saved = JSON.parse(readFileSync(file, 'utf8'))
+      const saved = JSON.parse(readFileSync(file, 'utf8')) as { name: string, entries: unknown[] }
       expect(saved.name).toBe('forest')
       expect(saved.entries[0]).toMatchObject({ asset: 'fern', density: 8, collision: true })
 
-      const list = await (await fetch(`${base}${BRUSHES_PATH}`)).json()
-      expect(list.brushes.map((b: { name: string }) => b.name)).toContain('forest')
+      const list = await (await fetch(`${base}${BRUSHES_PATH}`)).json() as { brushes: { name: string }[] }
+      expect(list.brushes.map(b => b.name)).toContain('forest')
       expect(list.brushes).toContainEqual(expect.objectContaining({ name: 'forest:ferns', plugin: 'forest' }))
       // A plugin's can't be saved over
       expect((await post({ name: 'forest:ferns', brush: {} })).status).toBe(400)
@@ -750,6 +788,49 @@ describe('dev server', () => {
         name: 'x',
         brush: { kind: 'sculpt' },
       })).status).toBe(400)
+    })
+  })
+
+  describe('translations', () => {
+    it('serves the project\'s locale files fresh, and 404 for a locale it has none for', async () => {
+      writeFile(join(root, 'locales', 'de.json'), '{"menu":{"play":"Spielen"}}')
+
+      const served = await fetch(`${base}/locales/de.json`)
+      expect(served.headers.get('cache-control')).toBe('no-store')
+      expect(await served.json()).toEqual({
+        menu: { play: 'Spielen' },
+      })
+
+      const missing = await fetch(`${base}/locales/fr.json`)
+      expect(missing.status).toBe(404)
+      expect(missing.headers.get('content-type')).toBe('application/json')
+    })
+
+    it('leaves /locales alone in a project without a locales directory', async () => {
+      const res = await fetch(`${base}/locales/de.json`)
+      expect(res.headers.get('content-type')).not.toBe('application/json')
+    })
+
+    it('tells the game which locales there are, and reloads the page when one changes', async () => {
+      writeConfig(root, {
+        plugins: { forest: {} },
+        defaultLocale: 'de',
+      })
+      writeFile(join(root, 'locales', 'de.json'), '{}')
+      const first = await vite.transformRequest('virtual:mavonengine/plugins')
+      expect(first?.code).toContain('plugins.locales = {"default":"de","available":["de"]}')
+
+      const send = vi.spyOn(vite.ws, 'send')
+      writeFile(join(root, 'locales', 'en.json'), '{}')
+      vite.watcher.emit('add', join(root, 'locales', 'en.json'))
+
+      expect(send).toHaveBeenCalledWith({ type: 'full-reload' })
+      const second = await vite.transformRequest('virtual:mavonengine/plugins')
+      expect(second?.code).toContain('"available":["de","en"]')
+
+      send.mockClear()
+      vite.watcher.emit('change', join(root, 'scenes', 'main.json'))
+      expect(send).not.toHaveBeenCalled()
     })
   })
 

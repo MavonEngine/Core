@@ -1,7 +1,7 @@
 {
   "name": "@mavonengine/chat",
   "type": "module",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "description": "MavonEngine plugin: in-game text chat with rate limiting, mutes, proximity chat and an admin API",
   "license": "MIT",
   "homepage": "https://mavonengine.com/tooling/chat",
@@ -46,14 +46,14 @@
     "lint:fix": "eslint . --fix"
   },
   "peerDependencies": {
-    "@mavonengine/core": ">=0.0.22"
+    "@mavonengine/core": ">=0.0.32"
   },
   "devDependencies": {
     "@mavonengine/core": "*",
     "@types/express": "^5.0.3",
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "express": "5.3.0",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.3.0",
     "kysely": "^0.29.9",
     "tsup": "^9.0.0",
     "typescript": "7.0.2",
@@ -63,6 +63,6 @@
     "target": "both",
     "client": "./dist/client.js",
     "server": "./dist/server.js",
-    "engine": ">=0.0.22"
+    "engine": ">=0.0.32"
   }
 }

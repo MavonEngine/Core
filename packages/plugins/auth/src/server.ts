@@ -2,19 +2,24 @@ import type { ServerChannel } from '@geckos.io/server'
 import type { AuthorizeResult, Identity, ServerPlugin, ServerPluginContext } from '@mavonengine/core/Plugins/types'
 import type { Express, Request, RequestHandler, Response } from 'express'
 import type { MailLike } from './mails'
+import type { AuthErrorCode, MessageParams, Say } from './messages'
 import type { AccountInfo, SessionResponse, TokenResponse } from './protocol'
 import type { Account } from './store'
 import { randomInt } from 'node:crypto'
 import process from 'node:process'
 import { APP_URL_ENV } from '@mavonengine/core/Plugins/ProjectConfig'
+import { describeError } from '@mavonengine/core/Utils/describeError'
 import { mountAdminPages } from './admin'
 import { resetPasswordMail, verifyEmailMail } from './mails'
+import { english, MESSAGES } from './messages'
+import { accountValues, CONNECTED_EVENT, DISCONNECTED_EVENT, registerAuthNodes } from './nodes'
 import { resetPasswordPage, sendPage, text, verifyEmailPage } from './pages'
 import { decoyHash, hashPassword, verifyPassword } from './password'
-import { DEFAULT_PATH, emailProblem, MIN_PASSWORD_LENGTH, PASSWORD_PROVIDER, passwordProblem, RESET_PASSWORD_MINUTES, usernameProblem, VERIFY_EMAIL_HOURS } from './protocol'
+import { DEFAULT_PATH, emailIssue, MIN_PASSWORD_LENGTH, PASSWORD_PROVIDER, passwordIssue, RESET_PASSWORD_MINUTES, usernameIssue, VERIFY_EMAIL_HOURS } from './protocol'
 import RateLimit from './rateLimit'
 import AuthStore, { emailKey, hashToken, migrations } from './store'
 
+export type { AuthErrorCode } from './messages'
 export type { AccountInfo, SessionResponse, TokenResponse } from './protocol'
 export type { Account, AccountListing, AccountQuery, AccountStats } from './store'
 
@@ -82,11 +87,44 @@ const TRAILING_SLASHES_RE = /\/+$/
 const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/g
 const HOUR_MS = 60 * 60 * 1000
 
-/** A request the plugin turns down, with the HTTP status that says why */
+/**
+ * A request the plugin turns down, with the HTTP status that says why. `message` is in English; `code` says the same
+ * for every language (see `AuthErrorCode`), with the `params` of its text, and is missing for what only a mistake in
+ * the game or the server's setup causes
+ */
 export class AuthError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly code?: AuthErrorCode, readonly params?: MessageParams) {
     super(message)
   }
+}
+
+/** The AuthError of `code`, with its English text as the message */
+function refused(status: number, code: AuthErrorCode, params?: MessageParams): AuthError {
+  return new AuthError(status, english(`error.${code}`, params), code, params)
+}
+
+/** The same for a name, password or email that can't be used */
+function unusable(issue: { code: AuthErrorCode, params?: MessageParams }): AuthError {
+  return refused(400, issue.code, issue.params)
+}
+
+/** A wait in seconds as the minutes a text tells, with its Retry-After */
+function waiting(status: number, code: AuthErrorCode, wait: number): AuthError {
+  return Object.assign(refused(status, code, {
+    count: Math.ceil(wait / 60),
+  }), { retryAfter: wait })
+}
+
+/**
+ * The plugin's texts in the language a request asks for: the game's translations of them (its `locales/` files), on a
+ * core that has translations, else English
+ */
+function sayFor(state: AuthState, req: Request): Say & { locale: string } {
+  const ctx = state.ctx
+  if (typeof ctx?.t !== 'function' || typeof ctx.requestLocale !== 'function')
+    return Object.assign(((key, params) => english(key, params)) as Say, { locale: 'en' })
+  const locale = ctx.requestLocale(req)
+  return Object.assign(((key, params) => ctx.t(key, params, locale)) as Say, { locale })
 }
 
 /** A link template: an http(s) URL with `{token}` where the token goes, or undefined */
@@ -218,9 +256,9 @@ function ownAccount(account: Account): AccountInfo {
 function emailFrom(value: unknown): string | undefined {
   if (value === undefined || value === null || value === '')
     return undefined
-  const problem = emailProblem(value)
-  if (problem)
-    throw new AuthError(400, problem)
+  const issue = emailIssue(value)
+  if (issue)
+    throw unusable(issue)
   return (value as string).trim()
 }
 
@@ -309,7 +347,7 @@ export function auth(server: object): AuthHooks {
 
       const store = running(state)
       // A provider's email that can't be used is left out rather than failing the login
-      const email = emailProblem(profile.email)
+      const email = emailIssue(profile.email)
         ? undefined
         : profile.email!.trim()
       return store.transaction(async (tx) => {
@@ -320,13 +358,13 @@ export function auth(server: object): AuthHooks {
         let account: Account | undefined
         if (known) {
           if (options.linkTo && options.linkTo !== known.accountId)
-            throw new AuthError(409, `This ${provider} user is already linked to another account`)
+            throw refused(409, 'providerLinked', { provider })
           account = await tx.account(known.accountId)
         }
         else if (options.linkTo) {
           account = await tx.account(options.linkTo)
           if (!account)
-            throw new AuthError(404, 'There is no account to link to')
+            throw refused(404, 'noAccountToLink')
           await tx.addIdentity({
             provider,
             externalId,
@@ -343,7 +381,8 @@ export function auth(server: object): AuthHooks {
             : await freeEmail(account.id)
           if (linkedEmail) {
             await tx.setEmail(account.id, linkedEmail, { verified: profile.emailVerified === true })
-            account = { ...account, email: linkedEmail }
+            // Read again for when it was confirmed: the answer says whether it is
+            account = await tx.account(account.id) ?? { ...account, email: linkedEmail }
           }
         }
         else {
@@ -359,7 +398,7 @@ export function auth(server: object): AuthHooks {
         if (!account)
           throw new AuthError(500, 'The identity belongs to an account that doesn\'t exist')
         if (account.disabledAt)
-          throw new AuthError(403, 'This account is disabled')
+          throw refused(403, 'accountDisabled')
         return startSession(state, tx, account)
       })
     },
@@ -433,15 +472,25 @@ function readJson(req: Request): Promise<Record<string, unknown>> {
 function route(state: AuthState, handle: (req: Request, res: Response) => Promise<void>): RequestHandler {
   return (req, res) => {
     handle(req, res).catch((err: unknown) => {
+      const say = sayFor(state, req)
       if (err instanceof AuthError) {
         const retryAfter = (err as { retryAfter?: number }).retryAfter
         if (retryAfter !== undefined)
           res.setHeader('Retry-After', String(retryAfter))
-        res.status(err.status).json({ error: err.message })
+        // In the language the request asks for, with the code that is the same in all of them
+        res.status(err.status).json(err.code
+          ? {
+              error: say(`error.${err.code}`, err.params),
+              code: err.code,
+            }
+          : { error: err.message })
         return
       }
-      state.ctx?.logger?.error(`Auth: ${req.method} ${req.path} failed: ${(err as Error)?.stack ?? err}`)
-      res.status(500).json({ error: 'Something went wrong' })
+      state.ctx?.logger?.error(`Auth: ${req.method} ${req.path} failed: ${describeError(err)}`)
+      res.status(500).json({
+        error: say('error.failed'),
+        code: 'failed',
+      })
     })
   }
 }
@@ -451,9 +500,9 @@ async function requireSession(state: AuthState, req: Request): Promise<{ token: 
   const token = bearer(req.headers.authorization)
   const account = token && await running(state).useSession(token, lifetimeOf(state))
   if (!token || !account)
-    throw new AuthError(401, 'Not logged in, or the session ran out')
+    throw refused(401, 'notLoggedIn')
   if (account.disabledAt)
-    throw new AuthError(403, 'This account is disabled')
+    throw refused(403, 'accountDisabled')
   return { token, account }
 }
 
@@ -534,21 +583,19 @@ function mailWait(state: AuthState, kind: string, email: string): number | undef
  */
 async function sendVerification(state: AuthState, req: Request, account: Account): Promise<void> {
   if (!account.email)
-    throw new AuthError(409, 'This account has no email')
+    throw refused(409, 'noEmail')
   if (account.emailVerifiedAt)
-    throw new AuthError(409, 'This email is confirmed already')
+    throw refused(409, 'emailAlreadyVerified')
   const mail = mailer(state)
   const wait = mailWait(state, 'verify', account.email)
-  if (wait !== undefined) {
-    throw Object.assign(new AuthError(429, `A confirmation mail went out a moment ago, ask again in ${Math.ceil(wait / 60)} minute${wait > 60
-      ? 's'
-      : ''}`), { retryAfter: wait })
-  }
+  if (wait !== undefined)
+    throw waiting(429, 'verificationSentRecently', wait)
 
   checkLinks(state, req, 'verify')
   const token = await running(state).createToken(account.id, 'verify-email', account.email, VERIFY_EMAIL_HOURS * HOUR_MS)
   state.mailsSent.hit(`verify|${emailKey(account.email)}`)
-  await mail.send(verifyEmailMail(account.email, account.name, linkFor(state, req, 'verify', token), state.ctx?.appName))
+  // In the language of the request that led to it: the player's game, which sends its locale
+  await mail.send(verifyEmailMail(account.email, account.name, linkFor(state, req, 'verify', token), state.ctx?.appName, sayFor(state, req)))
 }
 
 /** Mail a confirmation link after the account got an email, without failing what it was doing when it can't */
@@ -573,12 +620,12 @@ export function mountAuthApi(app: Express, ctx: ServerPluginContext, state: Auth
     response: '201 with `{ token, account, expiresAt }`, logged in. 400 for a name, password or email that can\'t be used, 409 for a taken name or email, 403 when registration is off',
   }), route(state, async (req, res) => {
     if (!state.options.registration)
-      throw new AuthError(403, 'Registration is turned off on this server')
+      throw refused(403, 'registrationOff')
 
     const { username, password, email: rawEmail } = await body(req)
-    const problem = usernameProblem(username) ?? passwordProblem(password)
-    if (problem)
-      throw new AuthError(400, problem)
+    const issue = usernameIssue(username) ?? passwordIssue(password)
+    if (issue)
+      throw unusable(issue)
     const email = emailFrom(rawEmail)
 
     const store = running(state)
@@ -595,9 +642,9 @@ export function mountAuthApi(app: Express, ctx: ServerPluginContext, state: Auth
 
     const session = await store.transaction(async (tx) => {
       if (await tx.identity(PASSWORD_PROVIDER, key))
-        throw new AuthError(409, 'That username is taken')
+        throw refused(409, 'usernameTaken')
       if (email && await tx.emailTaken(email, guest?.id))
-        throw new AuthError(409, 'That email is in use')
+        throw refused(409, 'emailTaken')
       let account: Account
       if (guest) {
         await tx.upgradeGuest(guest.id, username as string)
@@ -624,9 +671,9 @@ export function mountAuthApi(app: Express, ctx: ServerPluginContext, state: Auth
     }).catch(async (err: unknown) => {
       // Two registrations of one name or email at once: the second insert breaks the unique key
       if (!(err instanceof AuthError) && await store.identity(PASSWORD_PROVIDER, key))
-        throw new AuthError(409, 'That username is taken')
+        throw refused(409, 'usernameTaken')
       if (!(err instanceof AuthError) && email && await store.emailTaken(email))
-        throw new AuthError(409, 'That email is in use')
+        throw refused(409, 'emailTaken')
       throw err
     })
 
@@ -647,16 +694,12 @@ export function mountAuthApi(app: Express, ctx: ServerPluginContext, state: Auth
     response: '201 with `{ token, account, expiresAt }`. 403 when guests are off, 429 after too many from one address',
   }), route(state, async (req, res) => {
     if (!state.options.guests)
-      throw new AuthError(403, 'Guests are turned off on this server')
+      throw refused(403, 'guestsOff')
 
     const address = addressOf(req)
     const wait = state.guestsMade.blocked(address)
-    if (wait !== undefined) {
-      res.setHeader('Retry-After', String(wait))
-      throw new AuthError(429, `Too many guests from this address, try again in ${Math.ceil(wait / 60)} minute${wait > 60
-        ? 's'
-        : ''}`)
-    }
+    if (wait !== undefined)
+      throw waiting(429, 'tooManyGuests', wait)
 
     const store = running(state)
     state.guestsMade.hit(address)
@@ -677,12 +720,8 @@ export function mountAuthApi(app: Express, ctx: ServerPluginContext, state: Auth
     const key = username.toLowerCase()
     const limitKey = `${addressOf(req)}|${key}`
     const wait = state.failedLogins.blocked(limitKey)
-    if (wait !== undefined) {
-      res.setHeader('Retry-After', String(wait))
-      throw new AuthError(429, `Too many failed logins, try again in ${Math.ceil(wait / 60)} minute${wait > 60
-        ? 's'
-        : ''}`)
-    }
+    if (wait !== undefined)
+      throw waiting(429, 'tooManyLogins', wait)
 
     const store = running(state)
     const identity = await store.identity(PASSWORD_PROVIDER, key)
@@ -690,7 +729,7 @@ export function mountAuthApi(app: Express, ctx: ServerPluginContext, state: Auth
     const valid = await verifyPassword(password, identity?.secret ?? await decoyHash())
     if (!identity || !valid) {
       state.failedLogins.hit(limitKey)
-      throw new AuthError(401, 'Wrong username or password')
+      throw refused(401, 'wrongCredentials')
     }
 
     state.failedLogins.reset(limitKey)
@@ -698,7 +737,7 @@ export function mountAuthApi(app: Express, ctx: ServerPluginContext, state: Auth
     if (!account)
       throw new AuthError(500, 'The login belongs to an account that doesn\'t exist')
     if (account.disabledAt)
-      throw new AuthError(403, 'This account is disabled')
+      throw refused(403, 'accountDisabled')
     res.json(await startSession(state, store, account))
   }))
 
@@ -740,16 +779,16 @@ export function mountAuthApi(app: Express, ctx: ServerPluginContext, state: Auth
   }), route(state, async (req, res) => {
     const { token, account } = await requireSession(state, req)
     const { current, password } = await body(req)
-    const problem = passwordProblem(password)
-    if (problem)
-      throw new AuthError(400, problem)
+    const issue = passwordIssue(password)
+    if (issue)
+      throw unusable(issue)
 
     const store = running(state)
     const identity = await store.identityOf(account.id, PASSWORD_PROVIDER)
     if (!identity?.secret)
-      throw new AuthError(409, 'This account logs in without a password')
+      throw refused(409, 'noPassword')
     if (typeof current !== 'string' || !await verifyPassword(current, identity.secret))
-      throw new AuthError(401, 'The current password is wrong')
+      throw refused(401, 'wrongPassword')
 
     await store.setSecret(PASSWORD_PROVIDER, identity.externalId, await hashPassword(password as string))
     // Wherever else it was logged in, maybe by whoever knew the old password, ends. This device stays. So do reset
@@ -765,8 +804,6 @@ export function mountAuthApi(app: Express, ctx: ServerPluginContext, state: Auth
   mountAdminApi(app, ctx, state)
 }
 
-const LINK_GONE = 'This link doesn\'t work any more: it ran out, was used already, or a newer one was mailed. Ask for a new one in the game.'
-
 /** Email: change it, confirm it with a mailed link, reset a forgotten password with one */
 function mountEmailApi(app: Express, state: AuthState) {
   const { path } = state.options
@@ -778,13 +815,13 @@ function mountEmailApi(app: Express, state: AuthState) {
   }), route(state, async (req, res) => {
     const { account } = await requireSession(state, req)
     if (account.guest)
-      throw new AuthError(409, 'Register to give the account an email')
+      throw refused(409, 'guestEmail')
     const { email: raw } = await readJson(req)
     const email = raw === null
       ? null
       : emailFrom(raw)
     if (email === undefined)
-      throw new AuthError(400, 'That is no email address')
+      throw refused(400, 'invalidEmail')
 
     const store = running(state)
     if (email && emailKey(email) === (account.email && emailKey(account.email))) {
@@ -794,10 +831,10 @@ function mountEmailApi(app: Express, state: AuthState) {
       return
     }
     if (email && await store.emailTaken(email, account.id))
-      throw new AuthError(409, 'That email is in use')
+      throw refused(409, 'emailTaken')
     await store.setEmail(account.id, email).catch(async (err: unknown) => {
       if (email && await store.emailTaken(email, account.id))
-        throw new AuthError(409, 'That email is in use')
+        throw refused(409, 'emailTaken')
       throw err
     })
     await store.deleteTokensOf(account.id)
@@ -827,11 +864,13 @@ function mountEmailApi(app: Express, state: AuthState) {
       ? req.query.token
       : ''
     const found = token && await running(state).token(token, 'verify-email')
+    // The page is in the language of the browser that opens the link
+    const say = sayFor(state, req)
     if (!found) {
-      sendPage(res, 400, 'Confirm your email', text(LINK_GONE, 'error'))
+      sendPage(res, 400, say('page.verify.title'), text(say('error.linkGone'), 'error'), say.locale)
       return
     }
-    sendPage(res, 200, 'Confirm your email', verifyEmailPage(`${path}/verify-email`, token, found.email))
+    sendPage(res, 200, say('page.verify.title'), verifyEmailPage(`${path}/verify-email`, token, found.email, say), say.locale)
   }))
 
   app.post(`${path}/verify-email`, describe({
@@ -845,18 +884,19 @@ function mountEmailApi(app: Express, state: AuthState) {
       ? await store.useToken(body.token, 'verify-email')
       : undefined
     const verified = found && await store.markEmailVerified(found.accountId, found.email)
+    const say = sayFor(state, req)
     if (!verified) {
       if (form)
-        sendPage(res, 400, 'Confirm your email', text(LINK_GONE, 'error'))
+        sendPage(res, 400, say('page.verify.title'), text(say('error.linkGone'), 'error'), say.locale)
       else
-        throw new AuthError(400, LINK_GONE)
+        throw refused(400, 'linkGone')
       return
     }
 
     const account = (await store.account(found.accountId))!
     state.ctx?.logger?.info(`Auth: ${account.name} confirmed their email`)
     if (form) {
-      sendPage(res, 200, 'Email confirmed', text(`Thanks, ${found.email} is confirmed. You can close this page and go back to the game.`))
+      sendPage(res, 200, say('page.verify.doneTitle'), text(say('page.verify.done', { email: found.email })), say.locale)
     }
     else {
       res.json({
@@ -873,20 +913,19 @@ function mountEmailApi(app: Express, state: AuthState) {
     const { email: raw } = await readJson(req)
     const email = emailFrom(raw)
     if (!email)
-      throw new AuthError(400, 'That is no email address')
+      throw refused(400, 'invalidEmail')
 
     const address = addressOf(req)
     const wait = state.resetRequests.blocked(address)
-    if (wait !== undefined) {
-      throw Object.assign(new AuthError(429, `Too many password resets asked for, try again in ${Math.ceil(wait / 60)} minute${wait > 60
-        ? 's'
-        : ''}`), { retryAfter: wait })
-    }
+    if (wait !== undefined)
+      throw waiting(429, 'tooManyResets', wait)
 
     const store = running(state)
     const mail = mailer(state)
     checkLinks(state, req, 'reset')
     state.resetRequests.hit(address)
+    // The mail is in the language of who asks for it, read before the request is answered
+    const say = sayFor(state, req)
     res.status(202).json({ sent: true })
 
     // After answering, so how long it takes says nothing about whether the account exists
@@ -901,7 +940,7 @@ function mountEmailApi(app: Express, state: AuthState) {
         return
       const token = await store.createToken(account.id, 'reset-password', account.email, RESET_PASSWORD_MINUTES * 60_000)
       state.mailsSent.hit(`reset|${emailKey(account.email)}`)
-      await mail.send(resetPasswordMail(account.email, account.name, linkFor(state, req, 'reset', token), state.ctx?.appName))
+      await mail.send(resetPasswordMail(account.email, account.name, linkFor(state, req, 'reset', token), state.ctx?.appName, say))
     })().catch((err: unknown) => {
       state.ctx?.logger?.error(`Auth: could not mail a password reset link: ${(err as Error)?.message ?? err}`)
     })
@@ -914,11 +953,12 @@ function mountEmailApi(app: Express, state: AuthState) {
     const token = typeof req.query.token === 'string'
       ? req.query.token
       : ''
+    const say = sayFor(state, req)
     if (!token || !await running(state).token(token, 'reset-password')) {
-      sendPage(res, 400, 'Reset your password', text(LINK_GONE, 'error'))
+      sendPage(res, 400, say('page.reset.title'), text(say('error.linkGone'), 'error'), say.locale)
       return
     }
-    sendPage(res, 200, 'Reset your password', resetPasswordPage(`${path}/reset-password`, token, MIN_PASSWORD_LENGTH))
+    sendPage(res, 200, say('page.reset.title'), resetPasswordPage(`${path}/reset-password`, token, MIN_PASSWORD_LENGTH, undefined, say), say.locale)
   }))
 
   app.post(`${path}/reset-password`, describe({
@@ -931,31 +971,33 @@ function mountEmailApi(app: Express, state: AuthState) {
     const token = typeof body.token === 'string'
       ? body.token
       : ''
-    const fail = (status: number, message: string, again: boolean) => {
+    const say = sayFor(state, req)
+    const fail = (status: number, code: AuthErrorCode, again: boolean, params?: MessageParams) => {
       if (!form)
-        throw new AuthError(status, message)
-      sendPage(res, status, 'Reset your password', again
-        ? resetPasswordPage(`${path}/reset-password`, token, MIN_PASSWORD_LENGTH, message)
-        : text(message, 'error'))
+        throw refused(status, code, params)
+      const message = say(`error.${code}`, params)
+      sendPage(res, status, say('page.reset.title'), again
+        ? resetPasswordPage(`${path}/reset-password`, token, MIN_PASSWORD_LENGTH, message, say)
+        : text(message, 'error'), say.locale)
     }
 
     // Checked before using the token up, so a password that can't be used leaves the link working
     if (!token || !await store.token(token, 'reset-password'))
-      return fail(400, LINK_GONE, false)
-    const problem = passwordProblem(body.password)
-    if (problem)
-      return fail(400, problem, true)
+      return fail(400, 'linkGone', false)
+    const issue = passwordIssue(body.password)
+    if (issue)
+      return fail(400, issue.code, true, issue.params)
     if (form && body.confirm !== body.password)
-      return fail(400, 'The two passwords are not the same', true)
+      return fail(400, 'passwordsDiffer', true)
 
     const secret = await hashPassword(body.password as string)
     const found = await store.useToken(token, 'reset-password')
     const account = found && await store.account(found.accountId)
     const identity = account && await store.identityOf(account.id, PASSWORD_PROVIDER)
     if (!found || !account?.email || emailKey(account.email) !== emailKey(found.email) || !identity)
-      return fail(400, LINK_GONE, false)
+      return fail(400, 'linkGone', false)
     if (account.disabledAt)
-      return fail(403, 'This account is disabled', false)
+      return fail(403, 'accountDisabled', false)
 
     await store.setSecret(PASSWORD_PROVIDER, identity.externalId, secret)
     await store.markEmailVerified(account.id, found.email)
@@ -966,7 +1008,7 @@ function mountEmailApi(app: Express, state: AuthState) {
     state.ctx?.logger?.info(`Auth: ${account.name} reset their password`)
 
     if (form) {
-      sendPage(res, 200, 'Password changed', text('Your password is changed, and you are logged out everywhere. Go back to the game and log in with it.'))
+      sendPage(res, 200, say('page.reset.doneTitle'), text(say('page.reset.done')), say.locale)
       return
     }
     res.json(await startSession(state, store, { ...account, emailVerifiedAt: account.emailVerifiedAt ?? new Date().toISOString() }))
@@ -996,7 +1038,7 @@ function mountAdminApi(app: Express, ctx: ServerPluginContext, state: AuthState)
   }), route(state, async (req, res) => {
     const id = String(req.params.id)
     if (!await hooks.disable(id))
-      throw new AuthError(404, 'There is no such account')
+      throw refused(404, 'noSuchAccount')
     ctx.logger?.info(`Auth: disabled account ${id}`)
     res.json({ disabled: true })
   }))
@@ -1007,7 +1049,7 @@ function mountAdminApi(app: Express, ctx: ServerPluginContext, state: AuthState)
     response: '`{ disabled: false }`, 404 for an unknown account',
   }), route(state, async (req, res) => {
     if (!await hooks.enable(String(req.params.id)))
-      throw new AuthError(404, 'There is no such account')
+      throw refused(404, 'noSuchAccount')
     res.json({ disabled: false })
   }))
 
@@ -1084,11 +1126,15 @@ export default {
   api(ctx: ServerPluginContext): AuthHooks {
     return auth(ctx.server)
   },
-  async setup(ctx: ServerPluginContext) {
+  setup(ctx: ServerPluginContext) {
     const state = stateOf(ctx.server)
     state.ctx = ctx
     state.options = parseOptions(ctx.options)
     Object.assign(state, limits(state.options))
+    // The plugin's texts, for the project to translate. Missing on cores before 0.0.32, which get them in English
+    ctx.translations?.({ en: MESSAGES })
+    // Nobody is logged in on the server: its graphs get the events below
+    registerAuthNodes(ctx, {})
     if (!ctx.db) {
       ctx.logger?.error('Auth: no database, so nobody can log in and every client is turned away. Install a database plugin such as @mavonengine/sqlite')
       state.warnedNoDatabase = true
@@ -1104,7 +1150,8 @@ export default {
       ctx.logger?.info('Auth: no mail plugin, so emails aren\'t confirmed and forgotten passwords can\'t be reset. Install @mavonengine/mail for both')
     else if (!ctx.appUrl && process.env.NODE_ENV === 'production')
       ctx.logger?.warn(`Auth: set "appUrl" in mavonengine.json (or ${APP_URL_ENV}) so mails can link to the game: until then, no confirmation or password reset mail is sent`)
-    await sweep(state)
+    // Core doesn't wait for setup(): the first sweep runs in the background, and catches what fails itself
+    void sweep(state)
     state.sweeper = setInterval(() => void sweep(state), HOUR_MS)
     state.sweeper.unref?.()
   },
@@ -1140,10 +1187,14 @@ export default {
     if (!channels)
       state.channels.set(identity.id, channels = new Set())
     channels.add(channel)
+    // Missing on cores before 0.0.32
+    ctx.triggerGraphEvent?.(CONNECTED_EVENT, accountValues(identity))
   },
   onDisconnect(channel: ServerChannel, ctx: ServerPluginContext) {
     const identity = ctx.identity(channel)
     const state = stateOf(ctx.server)
+    if (identity)
+      ctx.triggerGraphEvent?.(DISCONNECTED_EVENT, accountValues(identity))
     const channels = identity && state.channels.get(identity.id)
     if (!channels)
       return

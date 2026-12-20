@@ -164,7 +164,7 @@ export default class Wind extends WithEditorHelper(GameObject) implements SkyPar
 
   update(_delta: number): void {}
 
-  destroy(): void {
+  override destroy(): void {
     this.setDebug(false)
     skyState.useWind(undefined)
     skySystem.remove('wind', this)

@@ -1,6 +1,6 @@
 {
   "name": "@mavonengine/editor",
-  "version": "0.0.16",
+  "version": "0.0.17",
   "description": "Level editor for MavonEngine: boots inside the running Three.js game and stays connected to the game server",
   "author": "",
   "license": "MIT",
@@ -38,6 +38,7 @@
     "build": "vite build && tsc -p tsconfig.build.json",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
+    "typecheck": "tsc -p tsconfig.check.json",
     "test": "vitest",
     "test:ui": "vitest --ui --coverage.enabled true --coverage.reporter html",
     "test:coverage": "vitest --coverage.enabled true --coverage.reporter json-summary",
@@ -48,32 +49,32 @@
     "three": "0.187.0"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^5.3.0",
-    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@tweakpane/core": "^2.0.5",
     "@tweakpane/plugin-essentials": "^0.2.1",
     "@wavesurfer/react": "^1.0.12",
-    "@xyflow/react": "^13.0.3",
-    "react-resizable-panels": "^4.24.3",
-    "react-rnd": "^10.5.2",
-    "wavesurfer.js": "^8.1.1"
+    "@xyflow/react": "^13.1.0",
+    "react-resizable-panels": "^4.27.2",
+    "react-rnd": "^10.5.6",
+    "wavesurfer.js": "^8.1.2"
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
     "@mavonengine/core": "*",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.2",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.2.3",
     "@types/three": "0.187.0",
     "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "^5.1.0",
     "@vitest/ui": "^5.1.0",
-    "glob": "^14.0.6",
-    "jsdom": "^31.0.1",
+    "glob": "^15.0.5",
+    "jsdom": "^31.3.0",
     "three": "0.187.0",
     "typescript": "7.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.4",
     "vite-plugin-glsl": "^1.6.4",
     "vitest": "^5.1.2"
   }

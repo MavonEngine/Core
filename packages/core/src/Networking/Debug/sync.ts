@@ -23,7 +23,10 @@ export interface SyncSnapshot {
 export interface SyncStateSummary {
   tick: number
   bytes: number
+  /** How many entities it carried: those that changed, are new to the client, are its player or are due a refresh */
   entities: number
+  /** How many entities the client is synced, those left out of the update included */
+  tracked: number
 }
 
 export interface SyncPlayer {
@@ -32,7 +35,7 @@ export interface SyncPlayer {
   position: Vec3
   /** Sequence id of the last input of this player the server processed */
   ack: number
-  /** Ids of the entities in its last state update */
+  /** Ids of the entities it is synced: in its sync distance, whether or not its last state update carried them */
   tracked: string[]
   /** The last sv_state sent to it, null when none was yet */
   lastState: SyncStateSummary | null
@@ -49,7 +52,7 @@ export interface SyncEntity {
   player: boolean
   /** Changed since it was last marked synced */
   needsSync: boolean
-  /** How many players had it in their last state update. 0: no player is in range of it */
+  /** How many players are synced it, sent in their last state update or not. 0: no player is in range of it */
   trackedBy: number
   /** Tick it was last sent to a player or an editor in, null when it never was */
   lastSentTick: number | null

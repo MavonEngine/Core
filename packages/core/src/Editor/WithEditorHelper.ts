@@ -13,6 +13,8 @@ import EditorHelper from './EditorHelper'
  *   the gizmo (and vice-versa via `owner`).
  * - No-ops when no editor is active, safe in non-editor builds.
  */
+// A mixin's base class must take `...args: any[]` (TS2545), so the classes it mixes into keep their constructors
+// eslint-disable-next-line ts/no-explicit-any
 export function WithEditorHelper<TBase extends abstract new (...args: any[]) => { destroy(): void }>(Base: TBase) {
   abstract class Mixed extends Base {
     editorHelper: EditorHelper | undefined
@@ -32,7 +34,7 @@ export function WithEditorHelper<TBase extends abstract new (...args: any[]) => 
         mesh.userData.editorHelper = this.editorHelper
     }
 
-    destroy(): void {
+    override destroy(): void {
       if (this.editorHelper) {
         Game.instance().editor?.removeHelper(this.editorHelper)
         this.editorHelper.dispose()
