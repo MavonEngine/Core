@@ -46,7 +46,7 @@
     "lint:fix": "eslint . --fix"
   },
   "peerDependencies": {
-    "@mavonengine/core": ">=0.0.22"
+    "@mavonengine/core": ">=0.0.32"
   },
   "devDependencies": {
     "@mavonengine/core": "*",
@@ -63,6 +63,6 @@
     "target": "both",
     "client": "./dist/client.js",
     "server": "./dist/server.js",
-    "engine": ">=0.0.22"
+    "engine": ">=0.0.32"
   }
 }

@@ -191,7 +191,7 @@ The plugin adds nodes to logic graphs, under Accounts in the editor. Graphs know
 | On Account Connected | Server | A player joined the game, with their Account Id, Name and Is Guest |
 | On Account Disconnected | Server | A player left the game |
 
-The nodes need `@mavonengine/core` 0.0.28, the events 0.0.32. On an older core the rest of the plugin works as before.
+The plugin needs `@mavonengine/core` 0.0.32 or newer.
 
 ## Languages
 

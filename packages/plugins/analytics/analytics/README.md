@@ -70,7 +70,7 @@ const stats = await analytics(server)?.stats('7d')
 
 ### In logic graphs
 
-The plugin adds an **Analytics** category to the logic graph editor (core 0.0.28 or newer):
+The plugin adds an **Analytics** category to the logic graph editor (the plugin needs core 0.0.32 or newer):
 
 | Node | |
 | --- | --- |

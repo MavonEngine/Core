@@ -107,7 +107,7 @@ A game made of logic graphs needs no code for this: the plugin finishes the logi
 | Login Error | Whether the last login since the page loaded Failed, with its Code and a Message for the player. Read it on start: a login the player came back from without success is over before graphs run |
 | On Login Failed | A login couldn't be started, e.g. the server can't be reached. With Code and Message |
 
-A login that worked is the auth plugin's On Login, or its Get Account on start. The nodes only do something in the browser. They need `@mavonengine/core` 0.0.28, On Login Failed 0.0.32.
+A login that worked is the auth plugin's On Login, or its Get Account on start. The nodes only do something in the browser. The plugin needs `@mavonengine/core` 0.0.32 or newer.
 
 ## Options
 

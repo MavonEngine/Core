@@ -50,7 +50,7 @@
   },
   "peerDependencies": {
     "@mavonengine/auth": ">=0.0.8",
-    "@mavonengine/core": ">=0.0.25"
+    "@mavonengine/core": ">=0.0.32"
   },
   "devDependencies": {
     "@mavonengine/auth": "*",
@@ -68,6 +68,6 @@
     "target": "both",
     "client": "./dist/client.js",
     "server": "./dist/server.js",
-    "engine": ">=0.0.25"
+    "engine": ">=0.0.32"
   }
 }

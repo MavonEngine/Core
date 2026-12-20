@@ -47,7 +47,7 @@
     "lint:fix": "eslint . --fix"
   },
   "peerDependencies": {
-    "@mavonengine/core": ">=0.0.26"
+    "@mavonengine/core": ">=0.0.32"
   },
   "devDependencies": {
     "@geckos.io/server": "^3.1.0",
@@ -66,6 +66,6 @@
     "target": "both",
     "client": "./dist/client.js",
     "server": "./dist/server.js",
-    "engine": ">=0.0.26"
+    "engine": ">=0.0.32"
   }
 }

@@ -219,7 +219,7 @@ A plan made here lives in Stripe: its price carries the plan's id as the metadat
 
 ## Logic graphs
 
-The plugin adds these nodes under Subscriptions in the editor. They need `@mavonengine/core` 0.0.28, the events 0.0.32.
+The plugin adds these nodes under Subscriptions in the editor. The plugin needs `@mavonengine/core` 0.0.32 or newer.
 
 | Node | |
 | --- | --- |
