@@ -44,7 +44,7 @@
     "@mavonengine/core": ">=0.0.24"
   },
   "dependencies": {
-    "kysely": "^0.29.9"
+    "kysely": "^0.29.10"
   },
   "devDependencies": {
     "@mavonengine/core": "*",
