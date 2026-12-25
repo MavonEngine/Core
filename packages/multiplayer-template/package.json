@@ -21,10 +21,10 @@
     "@antfu/eslint-config": "^10.0.0",
     "@mavonengine/cli": "0.0.13",
     "@mavonengine/editor": "0.0.17",
-    "@types/three": "0.187.0",
+    "@types/three": "0.188.0",
     "eslint": "^10.17.0",
     "tsup": "^9.0.0",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "overrides": {
     "ts-api-utils": {

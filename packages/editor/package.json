@@ -46,7 +46,7 @@
   },
   "peerDependencies": {
     "@mavonengine/core": "*",
-    "three": "0.187.0"
+    "three": "0.188.0"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
@@ -66,15 +66,15 @@
     "@testing-library/react": "^16.3.2",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.2.3",
-    "@types/three": "0.187.0",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@types/three": "0.188.0",
+    "@vitejs/plugin-react": "^6.4.0",
     "@vitest/coverage-v8": "^5.1.0",
     "@vitest/ui": "^5.1.0",
-    "glob": "^15.0.5",
+    "glob": "^15.0.9",
     "jsdom": "^31.3.0",
-    "three": "0.187.0",
-    "typescript": "7.0.2",
-    "vite": "^8.4.4",
+    "three": "0.188.0",
+    "typescript": "7.1.2",
+    "vite": "^8.4.5",
     "vite-plugin-glsl": "^1.6.4",
     "vitest": "^5.1.2"
   }

@@ -63,9 +63,9 @@
     "@tweakpane/plugin-essentials": "^0.2.1",
     "express": "^5.3.0",
     "kysely": "^0.29.8",
-    "three": "0.187.0",
+    "three": "0.188.0",
     "tweakpane": "^4.0.5",
-    "vite": "^8.4.4",
+    "vite": "^8.4.5",
     "winston": "^3.19.0"
   },
   "peerDependenciesMeta": {
@@ -82,16 +82,16 @@
     "@testing-library/jest-dom": "^8.0.0",
     "@tweakpane/plugin-essentials": "^0.2.1",
     "@types/express": "^5.0.3",
-    "@types/three": "0.187.0",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@types/three": "0.188.0",
+    "@vitejs/plugin-react": "^6.4.0",
     "@vitest/coverage-v8": "^5.1.0",
     "@vitest/ui": "^5.1.0",
     "jsdom": "^31.3.0",
     "kysely": "0.29.10",
-    "three": "0.187.0",
+    "three": "0.188.0",
     "tweakpane": "^4.0.5",
-    "typescript": "7.0.2",
-    "vite": "^8.4.4",
+    "typescript": "7.1.2",
+    "vite": "^8.4.5",
     "vite-plugin-glsl": "^1.6.4",
     "vitest": "^5.1.2"
   }
