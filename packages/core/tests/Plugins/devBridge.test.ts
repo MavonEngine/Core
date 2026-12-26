@@ -195,6 +195,15 @@ describe('handleBridgeRequest', () => {
     expect((await request('/__mavonengine/clients', { method: 'POST' })).status).toBe(418)
   })
 
+  it('refuses what a tunnel or reverse proxy passed on', async () => {
+    const { request } = await serve()
+
+    expect((await request('/__mavonengine/clients', {
+      headers: { 'X-Forwarded-For': '203.0.113.9' },
+    })).status).toBe(403)
+    expect((await request('/__mavonengine/clients')).status).toBe(200)
+  })
+
   it('requires the token when MAVONENGINE_METRICS_TOKEN is set, and does not pass it on', async () => {
     const { connect, request } = await serve({ MAVONENGINE_METRICS_TOKEN: 'secret' })
     connect(tabInfo('a'), r => r.params)

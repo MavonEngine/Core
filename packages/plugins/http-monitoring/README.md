@@ -43,11 +43,11 @@ Supported hashes: bcrypt (`$2y$`, `$2b$`, `$2a$`), Apache MD5 (`$apr1$`, htpassw
 
 `MAVONENGINE_MONITORING_USER` and `MAVONENGINE_MONITORING_PASSWORD`, the plugin's own single login, still work but are deprecated: use the admin token instead. The server logs a warning when they are set.
 
-**No admin token and no htpasswd file**: in development the dashboard only answers requests from the server's own machine. With `NODE_ENV=production` it stays off, and the server logs why.
+**No admin token and no htpasswd file**: in development the dashboard only answers requests to `localhost` from the server's own machine that no reverse proxy passed on and no other site's page made. With `NODE_ENV=production` it stays off, and the server logs why.
 
 Basic auth sends the password with every request, readable to anyone in between unless the connection is encrypted. On a public server, put HTTPS in front of the game server, for example with a reverse proxy.
 
-Successful logins are cached for 10 minutes, so bcrypt doesn't run on every poll. After 10 failed logins, an address is locked out for 5 minutes. Failed logins show up as warnings in the server log.
+Successful logins are cached for 10 minutes, so bcrypt doesn't run on every poll. After 10 failed logins, an address is locked out for 5 minutes. Addresses are told apart by `req.ip`: behind a reverse proxy on the same machine, set `app.set('trust proxy', 'loopback')` in the server's `onHttp()`, or everyone shares the proxy's address and its lockout. Failed logins show up as warnings in the server log.
 
 ## Options
 

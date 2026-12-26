@@ -22,6 +22,7 @@ import { registerEnginePages } from '../Admin/enginePages'
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../Stats/DatabaseInspector'
 import { devEndpointsEnabled } from '../Stats/WorldInspector'
 import { devClientMiddleware, staticClientMiddleware } from './ClientMiddleware'
+import { isLocalRequest } from './localRequest'
 import RouteCatalog, { describeAuth, describeRoute } from './RouteCatalog'
 
 export { parseEntityQuery }
@@ -44,11 +45,16 @@ export interface MetricsEndpointOptions {
 /** Where the admin token is read from when the server's options don't give one */
 export const ADMIN_TOKEN_ENV = 'MAVONENGINE_ADMIN_TOKEN'
 
+/** Where the address to listen on is read from when the server's options don't give one */
+export const HTTP_HOST_ENV = 'MAVONENGINE_HTTP_HOST'
+
 export interface HttpServerOptions {
   port?: number
+  /** The address to listen on. Default: every address of the machine */
+  host?: string
   /**
    * The server's admin token: what `requireAdmin` asks for, and what the metrics endpoints take as well.
-   * Without one, `requireAdmin` only lets requests from localhost through.
+   * Without one, `requireAdmin` only lets requests from localhost through, and none in production.
    */
   adminToken?: string
   metrics?: MetricsEndpointOptions
@@ -79,8 +85,6 @@ export interface HttpServerOptions {
   appName?(): string | undefined
 }
 
-const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-
 /**
  * How recently metrics must have been requested for a dashboard to count as watching.
  * Comfortably above the dashboard's default 1s poll and its 10s retry backoff.
@@ -98,7 +102,8 @@ export default class HttpServer {
 
   /**
    * Guard for routes that change the server or tell what not everyone should know: put it in front of the handler.
-   * With an admin token it wants `Authorization: Bearer <token>`, without one it only lets localhost through.
+   * With an admin token it wants `Authorization: Bearer <token>`, without one it only lets localhost through, and in
+   * production nobody: behind a reverse proxy on the same machine, everyone comes from localhost.
    * One token for the engine and every plugin, so nothing needs a token of its own.
    */
   readonly requireAdmin: RequestHandler
@@ -113,6 +118,7 @@ export default class HttpServer {
   readonly admin: AdminPanel
 
   private port: number
+  private host?: string
   private adminSecret?: string
   private metricsOptions: MetricsEndpointOptions
   private logs?: LogBuffer
@@ -133,6 +139,7 @@ export default class HttpServer {
   ) {
     this.app = app
     this.port = options.port ?? 8050
+    this.host = options.host || undefined
     const secret = options.adminToken || undefined
     this.adminSecret = secret
     this.adminToken = {
@@ -143,7 +150,7 @@ export default class HttpServer {
       (req, res, next) => this.authorizeAdmin(req, res, next),
       secret
         ? 'The server\'s admin token as `Authorization: Bearer <token>`'
-        : `Requests from localhost only. Set the server's admin token (\`adminToken\` in its options, or ${ADMIN_TOKEN_ENV}) to use it from elsewhere`,
+        : `Requests from localhost only, and none in production. Set the server's admin token (\`adminToken\` in its options, or ${ADMIN_TOKEN_ENV}) to use it from elsewhere`,
     )
     this.metricsOptions = options.metrics ?? {}
     this.logs = options.logs
@@ -189,7 +196,9 @@ export default class HttpServer {
 
   start() {
     this.logger.info('Starting @mavon/engine - HTTP Server')
-    this.listener = this.app.listen(this.port)
+    this.listener = this.host
+      ? this.app.listen(this.port, this.host)
+      : this.app.listen(this.port)
     this.requests?.attach(this.listener)
 
     this.logger.info(`Visit game server status: http://localhost:${this.port}/api/game/health`)
@@ -522,7 +531,7 @@ export default class HttpServer {
         return
       }
     }
-    else if (!LOOPBACK_ADDRESSES.has(req.socket.remoteAddress ?? '')) {
+    else if (!isLocalRequest(req)) {
       res.status(403).json({ error: 'Metrics are only available from localhost unless a token is configured' })
       return
     }
@@ -539,8 +548,8 @@ export default class HttpServer {
         return
       }
     }
-    else if (!LOOPBACK_ADDRESSES.has(req.socket.remoteAddress ?? '')) {
-      res.status(403).json({ error: `Only available from localhost unless the server has an admin token (adminToken in its options, or ${ADMIN_TOKEN_ENV})` })
+    else if (!isLocalRequest(req)) {
+      res.status(403).json({ error: `Only available from localhost, and not in production, unless the server has an admin token (adminToken in its options, or ${ADMIN_TOKEN_ENV})` })
       return
     }
 

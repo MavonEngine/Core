@@ -4,9 +4,9 @@ import type { AdminToken } from '../../../Plugins/types'
 import type Logger from '../../../Utils/Logger'
 import type { LayoutNavGroup, LayoutNavItem } from './layout'
 import type { AdminApi, AdminLogin, AdminNavLink, AdminPage, AdminPageContent } from './types'
-import { Buffer } from 'node:buffer'
 import process from 'node:process'
 import express from 'express'
+import BasicAuth from '../Http/BasicAuth'
 import { describeAuth, describeRoute } from '../Http/RouteCatalog'
 import { ADMIN_SCRIPT, escapeHtml, renderLayout } from './layout'
 import { ADMIN_CSS } from './styles'
@@ -39,14 +39,9 @@ interface RegisteredPage {
   index: number
 }
 
-const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const BASIC_RE = /^Basic ([A-Z0-9+/=]+)$/i
-const BEARER_RE = /^Bearer (\S+)$/i
 const EDGE_SLASHES_RE = /^\/+|\/+$/g
 const ABSOLUTE_HREF_RE = /^(?:[a-z][a-z0-9+.-]*:|\/)/i
 const REALM = 'MavonEngine admin'
-const MAX_FAILURES = 10
-const LOCKOUT_MS = 5 * 60 * 1000
 const AUTHORIZED = Symbol('mavonengine.adminAuthorized')
 const ADMIN_AUTH = 'The admin login: the server\'s admin token as the password (any user name) or as `Authorization: Bearer <token>`, or a login a plugin added. Without either: localhost only, and off in production'
 
@@ -60,22 +55,6 @@ const SECURITY_HEADERS = {
 
 const trimSlashes = (path: string) => path.replace(EDGE_SLASHES_RE, '')
 
-function parseBasic(header: string | undefined): { user: string, password: string } | undefined {
-  const encoded = header
-    ? BASIC_RE.exec(header.trim())?.[1]
-    : undefined
-  if (!encoded)
-    return undefined
-  const decoded = Buffer.from(encoded, 'base64').toString('utf8')
-  const colon = decoded.indexOf(':')
-  return colon < 0
-    ? undefined
-    : {
-        user: decoded.slice(0, colon),
-        password: decoded.slice(colon + 1),
-      }
-}
-
 /**
  * The server's admin panel: one layout with a sidebar, served under `/admin`, that the engine and plugins add pages
  * to with `page()`. Everything under its path is behind the admin login: the server's admin token as the password of
@@ -88,11 +67,10 @@ export default class AdminPanel implements AdminApi {
 
   private pages = new Map<string, RegisteredPage>()
   private logins: AdminLogin[] = []
-  private failures = new Map<string, { count: number, since: number }>()
+  private readonly auth: BasicAuth
   private registered = 0
   private readonly turnedOn: boolean
   private readonly production: () => boolean
-  private readonly now: () => number
 
   constructor(private deps: AdminPanelDeps, options: AdminPanelOptions = {}) {
     const path = trimSlashes(options.path ?? '/admin')
@@ -102,7 +80,15 @@ export default class AdminPanel implements AdminApi {
     this.path = `/${path}`
     this.turnedOn = options.enabled !== false
     this.production = deps.production ?? (() => process.env.NODE_ENV === 'production')
-    this.now = deps.now ?? Date.now
+    this.auth = new BasicAuth({
+      realm: REALM,
+      name: 'Admin',
+      adminToken: deps.adminToken,
+      logins: this.logins,
+      localOnlyMessage: 'The admin panel only answers this machine until the server has an admin token (MAVONENGINE_ADMIN_TOKEN)',
+      logger: deps.logger,
+      now: deps.now,
+    })
     this.guard = describeAuth(
       (req, res, next) => void this.authorize(req, res).then(ok => ok && next(), next),
       ADMIN_AUTH,
@@ -326,89 +312,6 @@ export default class AdminPanel implements AdminApi {
 
   private async authorize(req: Request, res: Response): Promise<boolean> {
     const marked = req as unknown as Record<symbol, boolean>
-    if (marked[AUTHORIZED])
-      return true
-
-    const address = req.socket.remoteAddress ?? 'unknown'
-    const token = this.deps.adminToken
-
-    if (!token.configured && this.logins.length === 0) {
-      if (LOOPBACK_ADDRESSES.has(address))
-        return (marked[AUTHORIZED] = true)
-      res.status(403).type('text/plain').send('The admin panel only answers this machine until the server has an admin token (MAVONENGINE_ADMIN_TOKEN)\n')
-      return false
-    }
-
-    const lockedFor = this.lockedOutFor(address)
-    if (lockedFor > 0) {
-      res.setHeader('Retry-After', String(Math.ceil(lockedFor / 1000)))
-      res.status(429).type('text/plain').send('Too many failed logins, try again later\n')
-      return false
-    }
-
-    const bearer = BEARER_RE.exec(req.headers.authorization?.trim() ?? '')?.[1]
-    const basic = parseBasic(req.headers.authorization)
-    const allowed = (bearer !== undefined && token.matches(bearer))
-      || (!!basic && (token.matches(basic.password) || await this.checkLogins(basic.user, basic.password)))
-
-    if (allowed) {
-      this.failures.delete(address)
-      return (marked[AUTHORIZED] = true)
-    }
-
-    if (basic || bearer !== undefined) {
-      this.recordFailure(address)
-      this.deps.logger?.warn(`Admin: failed login ${basic
-        ? `for "${basic.user}"`
-        : 'with a token'} from ${address}`)
-    }
-
-    res.setHeader('WWW-Authenticate', `Basic realm="${REALM}", charset="UTF-8"`)
-    res.status(401).type('text/plain').send('Login required\n')
-    return false
-  }
-
-  private async checkLogins(user: string, password: string): Promise<boolean> {
-    for (const login of this.logins) {
-      try {
-        if (await login(user, password))
-          return true
-      }
-      catch (err) {
-        this.deps.logger?.error(`Admin: a login check failed: ${(err as Error)?.message ?? err}`)
-      }
-    }
-    return false
-  }
-
-  private lockedOutFor(address: string): number {
-    const entry = this.failures.get(address)
-    if (!entry)
-      return 0
-    const elapsed = this.now() - entry.since
-    if (elapsed >= LOCKOUT_MS) {
-      this.failures.delete(address)
-      return 0
-    }
-    return entry.count >= MAX_FAILURES
-      ? LOCKOUT_MS - elapsed
-      : 0
-  }
-
-  private recordFailure(address: string) {
-    const entry = this.failures.get(address)
-    if (entry) {
-      entry.count++
-    }
-    else {
-      this.failures.set(address, {
-        count: 1,
-        since: this.now(),
-      })
-    }
-
-    // Don't let an address scan grow this forever
-    if (this.failures.size > 10000)
-      this.failures.delete(this.failures.keys().next().value!)
+    return marked[AUTHORIZED] ||= await this.auth.check(req, res)
   }
 }

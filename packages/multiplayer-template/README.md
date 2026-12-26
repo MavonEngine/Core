@@ -189,6 +189,21 @@ npm start --prefix server
 
 The server serves the built client from `client/dist` on port `8050`, and the game socket is reachable on the same port, so a single process is enough. Vite is never loaded outside `npm run dev`. Behind a reverse proxy or CDN you can still serve `client/dist` yourself and forward `/socket` to the game server's port `8050`.
 
+`npm start` sets `NODE_ENV=production`. There the admin panel, the admin API and the metrics are off until the server has an admin token: set `MAVONENGINE_ADMIN_TOKEN`. If you start the server another way, set `NODE_ENV=production` yourself.
+
+Have a reverse proxy pass on who it answers for, which nginx doesn't do by itself:
+
+```nginx
+proxy_set_header Host $host;
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+```
+
+and trust it in the server's `onHttp()`, so failed admin logins lock out the visitor's address and not the proxy's:
+
+```ts
+app.set('trust proxy', 'loopback')
+```
+
 Before deploying, set where the game is in `mavonengine.json`, or as `MAVONENGINE_APP_URL` on the server:
 
 ```json
