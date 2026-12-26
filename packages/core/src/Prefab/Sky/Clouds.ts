@@ -457,19 +457,19 @@ class CloudPassNode extends ThreeNode {
   private blurDown
   private blurStep = uniform(new Vector2())
   readonly texture: TextureNode
-  private depth: TextureNode
+  private depthTexture: TextureNode
   private size = new Vector2()
 
   constructor(private scenePass: PassNode, private camera: PerspectiveCamera, private reversed: boolean) {
     super('vec4')
     this.updateBeforeType = NodeUpdateType.FRAME
     cloudShadowUniforms.map.value = this.shadowTarget.texture
-    this.depth = texture(scenePass.getTexture('depth'))
+    this.depthTexture = texture(scenePass.getTexture('depth'))
     this.texture = passTexture(this as unknown as PassNode, this.cloudTarget.texture)
     this.marchMaterial = quadMaterial(() => this.march())
     this.flatMaterial = quadMaterial(() => this.flat())
-    this.blurAcross = quadMaterial(() => this.blur(texture(this.cloudTarget.texture), vec2(this.blurStep.x, 0)))
-    this.blurDown = quadMaterial(() => this.blur(texture(this.blurTarget.texture), vec2(0, this.blurStep.y)))
+    this.blurAcross = quadMaterial(() => this.blurPass(texture(this.cloudTarget.texture), vec2(this.blurStep.x, 0)))
+    this.blurDown = quadMaterial(() => this.blurPass(texture(this.blurTarget.texture), vec2(0, this.blurStep.y)))
   }
 
   // the scene's depth, read the same with or without reversed depth: reversed, it's 1 at the near plane and 0 at the far
@@ -509,7 +509,7 @@ class CloudPassNode extends ThreeNode {
       [0, 1],
       [1, 1],
     ] as const)
-      z.assign(this.farther(z, this.depth.sample(uv().add(vec2(x - 0.5, y - 0.5).mul(view.depthTexel))).r))
+      z.assign(this.farther(z, this.depthTexture.sample(uv().add(vec2(x - 0.5, y - 0.5).mul(view.depthTexel))).r))
     return select(this.isSky(z), view.maxDistance, length(this.viewPos(uv(), z)))
   }
 
@@ -639,9 +639,9 @@ class CloudPassNode extends ThreeNode {
    * default blur (a tap a texel) the pattern averages out exactly; a Gaussian's unequal weights left a faint grid
    * where the march's steps are long
    */
-  private blur(source: TextureNode, stepNode: Vec2) {
+  private blurPass(source: TextureNode, stepNode: Vec2) {
     const sceneLogDistance = (at: Vec2) => {
-      const z = this.depth.sample(at).r.toVar()
+      const z = this.depthTexture.sample(at).r.toVar()
       return select(this.isSky(z), log(view.maxDistance), log(clamp(length(this.viewPos(at, z)), 1, view.maxDistance)))
     }
     const centre = sceneLogDistance(uv()).toVar()
