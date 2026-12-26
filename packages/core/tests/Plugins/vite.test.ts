@@ -582,6 +582,13 @@ describe('dev server', () => {
       expect(received).toEqual([])
     })
 
+    it('refuses requests a tunnel or reverse proxy passed on', async () => {
+      const res = await install(['forest'], { 'X-Forwarded-For': '203.0.113.9', 'Sec-Fetch-Site': 'same-origin' })
+
+      expect(res.status).toBe(403)
+      expect(received).toEqual([])
+    })
+
     it('refuses requests another site makes from the browser', async () => {
       const crossSite = await install(['forest'], { 'Sec-Fetch-Site': 'cross-site' })
       const otherOrigin = await install(['forest'], { Origin: 'https://evil.example' })

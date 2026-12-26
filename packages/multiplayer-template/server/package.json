@@ -5,8 +5,8 @@
   "private": true,
   "main": "src/index.ts",
   "scripts": {
-    "start": "cross-env LOG_LEVEL=debug node ./dist/index.js",
-    "dev": "tsup --watch --onSuccess \"cross-env MAVONENGINE_DEV_CLIENT=1 npm run start\"",
+    "start": "cross-env NODE_ENV=production LOG_LEVEL=debug node ./dist/index.js",
+    "dev": "tsup --watch --onSuccess \"cross-env MAVONENGINE_DEV_CLIENT=1 LOG_LEVEL=debug node ./dist/index.js\"",
     "build": "tsup",
     "typecheck": "tsc --noEmit"
   },

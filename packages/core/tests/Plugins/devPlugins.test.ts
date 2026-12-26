@@ -421,7 +421,7 @@ describe('devPluginHost', () => {
     const req = {
       url: `${devPluginBase('broken')}x`,
       method: 'GET',
-      headers: {},
+      headers: { host: 'localhost:5173' },
       socket: { remoteAddress: '127.0.0.1' },
     }
     expect(devHost.handle(req as never, res as never)).toBe(true)
@@ -436,7 +436,7 @@ describe('devPluginHost', () => {
     const req = {
       url: '/__mavonengine/plugins',
       method: 'GET',
-      headers: {},
+      headers: { host: 'localhost:5173' },
       socket: { remoteAddress: '127.0.0.1' },
     }
     expect(host().handle(req as never, {} as never)).toBe(false)

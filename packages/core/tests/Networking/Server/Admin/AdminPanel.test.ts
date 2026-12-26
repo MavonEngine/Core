@@ -216,6 +216,27 @@ describe('adminPanel', () => {
       expect(res.headers.get('retry-after')).toBeTruthy()
     })
 
+    it('locks out the visitor and not the reverse proxy once it is trusted', async () => {
+      const { get } = await serve({
+        token: 'secret',
+        setup: (_panel, app) => void app.set('trust proxy', 'loopback'),
+      })
+
+      for (let i = 0; i < 10; i++) {
+        await get('/admin/', {
+          'Authorization': basic('x', 'wrong'),
+          'X-Forwarded-For': '203.0.113.9',
+        })
+      }
+
+      const login = (address: string) => get('/admin/', {
+        'Authorization': basic('x', 'secret'),
+        'X-Forwarded-For': address,
+      })
+      expect((await login('203.0.113.9')).status).toBe(429)
+      expect((await login('198.51.100.7')).status).toBe(200)
+    })
+
     it('only answers this machine without a token or login, and stays off in production', async () => {
       const dev = await serve()
       expect(dev.panel.enabled).toBe(true)
