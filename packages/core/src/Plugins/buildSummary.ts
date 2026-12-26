@@ -45,8 +45,19 @@ export async function measureFiles(dir: string, files: string[], compressed: boo
   return measured.sort((a, b) => a.bytes - b.bytes)
 }
 
-function formatSize(bytes: number): string {
-  return `${(bytes / 1000).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kB`
+const formatNumber = (value: number) => value.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** Sizes as an aligned column, in kB like Vite's, with MB behind those of 1 MB or more: `1,792.84 kB (1.79 MB)` */
+function formatSizes(sizes: (number | undefined)[]): string[] {
+  const kilobytes = sizes.map(bytes => bytes === undefined
+    ? ''
+    : `${formatNumber(bytes / 1000)} kB`)
+  const megabytes = sizes.map(bytes => bytes === undefined || bytes < 1_000_000
+    ? ''
+    : ` (${formatNumber(bytes / 1_000_000)} MB)`)
+  const kilobytesWidth = Math.max(...kilobytes.map(text => text.length))
+  const megabytesWidth = Math.max(...megabytes.map(text => text.length))
+  return sizes.map((_, i) => kilobytes[i].padStart(kilobytesWidth) + megabytes[i].padEnd(megabytesWidth))
 }
 
 /**
@@ -58,41 +69,38 @@ export function formatBuildSummary(publicFiles: ServedFile[], bundled: ServedFil
     ...publicFiles,
     ...bundled,
   ]
-  const total = {
-    label: `Total, ${all.length} file${all.length === 1
-      ? ''
-      : 's'}`,
-    size: formatSize(all.reduce((sum, file) => sum + file.bytes, 0)),
-    // What isn't compressed is downloaded at its full size
-    gzip: compressed
-      ? formatSize(all.reduce((sum, file) => sum + (file.gzipBytes ?? file.bytes), 0))
-      : undefined,
-  }
-  const rows = publicFiles.map(({ file, bytes, gzipBytes }) => ({
-    file,
-    size: formatSize(bytes),
-    gzip: gzipBytes === undefined
-      ? undefined
-      : formatSize(gzipBytes),
-  }))
+  const totalLabel = `Total, ${all.length} file${all.length === 1
+    ? ''
+    : 's'}`
+  const totalBytes = all.reduce((sum, file) => sum + file.bytes, 0)
+  // What isn't compressed is downloaded at its full size
+  const totalGzipBytes = compressed
+    ? all.reduce((sum, file) => sum + (file.gzipBytes ?? file.bytes), 0)
+    : undefined
+
+  // The total is the last row of both columns
+  const sizes = formatSizes([
+    ...publicFiles.map(file => file.bytes),
+    totalBytes,
+  ])
+  const gzipBytes = [
+    ...publicFiles.map(file => file.gzipBytes),
+    totalGzipBytes,
+  ]
+  const gzipSizes = formatSizes(gzipBytes)
+  const columns = sizes.map((size, i) => (gzipBytes[i] === undefined
+    ? size
+    : `${size} │ gzip: ${gzipSizes[i]}`).trimEnd())
 
   const prefix = `${outDir}/`
-  const nameWidth = Math.max(total.label.length, ...rows.map(row => prefix.length + row.file.length))
-  const sizeWidth = Math.max(total.size.length, ...rows.map(row => row.size.length))
-  const gzipWidth = Math.max(total.gzip?.length ?? 0, ...rows.map(row => row.gzip?.length ?? 0))
-  const sizes = (size: string, gzip: string | undefined) => {
-    const column = gzip === undefined
-      ? ''
-      : ` │ gzip: ${gzip.padStart(gzipWidth)}`
-    return `${size.padStart(sizeWidth)}${column}`
-  }
+  const nameWidth = Math.max(totalLabel.length, ...publicFiles.map(({ file }) => prefix.length + file.length))
 
   return [
-    ...(rows.length
+    ...(publicFiles.length
       ? ['[mavonengine] From the public directory:']
       : []),
-    ...rows.map(({ file, size, gzip }) =>
-      `${styleText('dim', prefix)}${styleText('green', file.padEnd(nameWidth - prefix.length))}  ${styleText('dim', sizes(size, gzip))}`),
-    styleText('bold', `${total.label.padEnd(nameWidth)}  ${sizes(total.size, total.gzip)}`),
+    ...publicFiles.map(({ file }, i) =>
+      `${styleText('dim', prefix)}${styleText('green', file.padEnd(nameWidth - prefix.length))}  ${styleText('dim', columns[i])}`),
+    styleText('bold', `${totalLabel.padEnd(nameWidth)}  ${columns[publicFiles.length]}`),
   ].join('\n')
 }

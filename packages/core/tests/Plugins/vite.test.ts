@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import { build, createLogger, createServer } from 'vite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { formatBuildSummary } from '../../src/Plugins/buildSummary'
 import { DEV_CONTROL_TOKEN_HEADER, PLUGIN_INSTALL_PATH } from '../../src/Plugins/install'
 import { readConfig } from '../../src/Plugins/ProjectConfig'
 import { BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH } from '../../src/Plugins/types'
@@ -151,6 +152,21 @@ describe('fillAppName', () => {
     expect(fillAppName(`<title>${APP_NAME_PLACEHOLDER}</title>`, undefined)).toBe('<title>MavonEngine</title>')
     expect(fillAppName(`<title>${APP_NAME_PLACEHOLDER}</title>`, '  ')).toBe('<title>MavonEngine</title>')
     expect(fillAppName('<title>My own</title>', 'Space Game')).toBe('<title>My own</title>')
+  })
+})
+
+describe('formatBuildSummary', () => {
+  it('adds MB behind sizes of 1 MB or more, with the columns aligned', () => {
+    const summary = formatBuildSummary([
+      { file: 'a.js', bytes: 2000, gzipBytes: 500 },
+      { file: 'hero.glb', bytes: 1_792_836 },
+    ], [], 'dist', true)
+
+    expect(stripVTControlCharacters(summary).split('\n').slice(1)).toEqual([
+      'dist/a.js           2.00 kB           │ gzip:     0.50 kB',
+      'dist/hero.glb   1,792.84 kB (1.79 MB)',
+      'Total, 2 files  1,794.84 kB (1.79 MB) │ gzip: 1,793.34 kB (1.79 MB)',
+    ])
   })
 })
 
