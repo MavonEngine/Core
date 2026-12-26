@@ -187,6 +187,8 @@ npm run build
 npm start --prefix server
 ```
 
+Below Vite's list of built files, the build lists the files from `client/public` with their sizes, and the total of everything players can download. How much of it they do download depends on what the game loads.
+
 The server serves the built client from `client/dist` on port `8050`, and the game socket is reachable on the same port, so a single process is enough. Vite is never loaded outside `npm run dev`. Behind a reverse proxy or CDN you can still serve `client/dist` yourself and forward `/socket` to the game server's port `8050`.
 
 Before deploying, set where the game is in `mavonengine.json`, or as `MAVONENGINE_APP_URL` on the server:

@@ -4,7 +4,8 @@ import type { PluginInfo } from '../../src/Plugins/types'
 import { existsSync, readdirSync, readFileSync, rmSync, utimesSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { join } from 'node:path'
-import { build, createServer } from 'vite'
+import { stripVTControlCharacters } from 'node:util'
+import { build, createLogger, createServer } from 'vite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEV_CONTROL_TOKEN_HEADER, PLUGIN_INSTALL_PATH } from '../../src/Plugins/install'
 import { readConfig } from '../../src/Plugins/ProjectConfig'
@@ -236,6 +237,38 @@ describe('build', () => {
     })
 
     expect((JSON.parse(readFileSync(join(outDir, 'scenes', 'main.json'), 'utf8')) as { name: string }).name).toBe('main')
+  })
+
+  it('lists the files from public/ below Vite\'s summary, with the total of everything served', async () => {
+    writeFile(join(root, 'client', 'public', 'models', 'hero.glb'), 'x'.repeat(2500))
+    writeFile(join(root, 'client', 'public', 'data.json'), 'x'.repeat(1500))
+    writeFile(join(root, 'client', 'public', 'old.js.map'), '{}')
+    const outDir = join(root, 'client', 'dist')
+    const lines: string[] = []
+    const customLogger = createLogger('info')
+    customLogger.info = (message) => {
+      lines.push(...stripVTControlCharacters(message).split('\n'))
+    }
+    await build({
+      root: join(root, 'client'),
+      customLogger,
+      configFile: false,
+      plugins: [
+        mavonEnginePlugins(),
+      ],
+      build: { outDir, minify: false },
+    })
+
+    const start = lines.indexOf('[mavonengine] From the public directory:')
+    expect(start).toBeGreaterThan(lines.findIndex(line => line.includes('index.html')))
+    expect(lines[start + 1]).toMatch(/^dist\/data\.json +1\.50 kB │ gzip: +0\.0\d kB$/)
+    expect(lines[start + 2]).toMatch(/^dist\/models\/hero\.glb +2\.50 kB$/)
+
+    const served = readdirSync(outDir, { recursive: true, withFileTypes: true })
+      .filter(entry => entry.isFile() && !entry.name.endsWith('.map'))
+      .map(entry => readFileSync(join(entry.parentPath, entry.name)).length)
+    const total = (served.reduce((sum, bytes) => sum + bytes, 0) / 1000).toFixed(2)
+    expect(lines[start + 3]).toMatch(new RegExp(`^Total, ${served.length} files +${total.replace('.', '\\.')} kB │ gzip: +[\\d.]+ kB$`))
   })
 
   it('ships the translations and tells the game which there are', async () => {
