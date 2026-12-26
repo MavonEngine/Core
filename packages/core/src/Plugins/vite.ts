@@ -4,7 +4,7 @@ import type { ProjectLocales } from '../I18n/locale.js'
 import type { EnabledPlugin } from './ProjectConfig.js'
 import type { ReleaseFile } from './release.js'
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, extname, join, resolve } from 'node:path'
+import { dirname, extname, join, relative, resolve } from 'node:path'
 import process from 'node:process'
 import { graphFilePath, readGraphFile, resolveGraphFile, writeGraphFile } from '../Graph/loadGraphFile.js'
 import { GRAPH_NAME_RE, GRAPHS_DIR, isFunctionGraph } from '../Graph/types.js'
@@ -16,6 +16,7 @@ import { deleteBrushFile, listBrushes, writeBrushFile } from '../Scatter/loadBru
 import { BRUSH_NAME_RE } from '../Scatter/scatterBrush.js'
 import { sceneFilePath, writeSceneFile } from '../Scene/loadSceneFile.js'
 import { SCENE_NAME_RE, SCENES_DIR } from '../Scene/types.js'
+import { formatBuildSummary, listFiles, measureFiles } from './buildSummary.js'
 import { DevBridgeHub, handleBridgeRequest } from './devBridge.js'
 import { DevPluginHost, pluginFilesDir } from './DevPluginHost.js'
 import { fromLocalhost, fromThisPage, readBinaryBody, readBody } from './devRequest.js'
@@ -123,6 +124,7 @@ export function fillAppName(html: string, appName: string | undefined): string {
  * - in dev, under `mavonengine dev`, lets the editor install packages: the request is handed to that process
  * - on build, copies only the plugin assets the release needs into `plugins/<package>/`, with the files plugins brought
  *   into the project (their `filesDir`) that the scenes use, which their dev entries' `release()` fetch again if needed
+ * - on build, lists the sizes of the files from `public/`, which Vite's summary leaves out, and the total
  * - in dev, the dev bridge: tools can inspect the open game tabs (renderer, world, logs, screenshots)
  * - in dev, runs the plugins' dev entries and routes `/__mavonengine/plugins/<package>/` to them
  */
@@ -503,6 +505,31 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
           ? ''
           : 's'} plugins imported, those the scenes use`)
       }
+    },
+
+    writeBundle: {
+      // Below Vite's own summary
+      order: 'post',
+      sequential: true,
+      async handler(output, bundle) {
+        if (config.command !== 'build' || config.build.ssr || config.build.lib)
+          return
+
+        const outDir = output.dir ?? resolve(config.root, config.build.outDir)
+        const compressed = config.build.reportCompressedSize
+        const bundled = Object.keys(bundle)
+        const inBundle = new Set(bundled)
+        const publicFiles = config.publicDir && config.build.copyPublicDir && existsSync(config.publicDir)
+          ? listFiles(config.publicDir).filter(file => !inBundle.has(file))
+          : []
+
+        config.logger.info(formatBuildSummary(
+          await measureFiles(config.publicDir, publicFiles, compressed),
+          await measureFiles(outDir, bundled, compressed),
+          relative(config.root, outDir).split('\\').join('/'),
+          compressed,
+        ))
+      },
     },
   }
 
