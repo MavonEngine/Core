@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net'
 import type { HttpServerOptions } from '../../../../src/Networking/Server/Http/HttpServer'
 import type { HttpRouteInfo } from '../../../../src/Networking/Server/Http/RouteInfo'
 import type { RequestLogResponse } from '../../../../src/Networking/Server/Stats/RequestLog'
+import { once } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import NetRecorder from '../../../../src/Networking/Debug/NetRecorder'
 import HttpServer, { METRICS_CLIENT_TIMEOUT_MS, parseEntityQuery } from '../../../../src/Networking/Server/Http/HttpServer'
@@ -194,6 +195,18 @@ describe('httpServer', () => {
       expect(next).not.toHaveBeenCalled()
     })
 
+    it('lets nobody through without a token behind a reverse proxy, or in production', async () => {
+      const request = await serve()
+      adminRoute()
+
+      const proxied = { 'X-Forwarded-For': '203.0.113.9' }
+      expect((await request('/api/admin/reset', { method: 'POST', headers: proxied })).status).toBe(403)
+      expect((await request('/api/game/metrics', { headers: proxied })).status).toBe(403)
+
+      vi.stubEnv('NODE_ENV', 'production')
+      expect((await request('/api/admin/reset', { method: 'POST' })).status).toBe(403)
+    })
+
     it('wants the token as a bearer header when one is set, also from localhost', async () => {
       const request = await serve({ adminToken: 'secret' })
       adminRoute()
@@ -276,6 +289,26 @@ describe('httpServer', () => {
       const listed = await (await local('/api/game/routes')).json() as Routes
       expect(listed.routes.find(route => route.path === '/api/admin/reset')!.auth).toContain('Requests from localhost only')
     })
+  })
+
+  it('listens on the address it is given, and on every one without', async () => {
+    const started = async (options: HttpServerOptions) => {
+      const server = new HttpServer({
+        info: vi.fn(),
+      } as never, {} as never, { port: 0, ...options })
+      server.start()
+      const node = server.server!
+      if (!node.listening)
+        await once(node, 'listening')
+      const { address } = node.address() as AddressInfo
+      node.close()
+      return address
+    }
+
+    expect(await started({ host: '127.0.0.1' })).toBe('127.0.0.1')
+    expect(['::', '0.0.0.0']).toContain(await started({}))
+    // As an environment variable that's set to nothing
+    expect(['::', '0.0.0.0']).toContain(await started({ host: '' }))
   })
 
   it('serves metrics to localhost without a token', async () => {

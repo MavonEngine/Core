@@ -41,13 +41,23 @@ export interface BasicAuthOptions {
 }
 
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
+/** What a reverse proxy adds to the requests it passes on: behind one on this machine, everyone comes from localhost */
+const PROXY_HEADERS = [
+  'forwarded',
+  'x-forwarded-for',
+  'x-forwarded-host',
+  'x-real-ip',
+  'via',
+]
 const BASIC_RE = /^Basic ([A-Z0-9+/=]+)$/i
 const BEARER_RE = /^Bearer (\S+)$/i
 /** Don't re-stat the htpasswd file more often than this */
 const RELOAD_CHECK_MS = 2000
 
-export function isLoopback(address: string | undefined): boolean {
-  return LOOPBACK_ADDRESSES.has(address ?? '')
+/** Whether a request was made on this machine, and not passed on by a reverse proxy on it */
+function isLocalRequest(req: Request): boolean {
+  return LOOPBACK_ADDRESSES.has(req.socket.remoteAddress ?? '')
+    && !PROXY_HEADERS.some(header => req.headers[header] !== undefined)
 }
 
 /**
@@ -126,7 +136,7 @@ export default class BasicAuth {
     const address = req.socket.remoteAddress ?? 'unknown'
 
     if (!this.requiresLogin) {
-      if (isLoopback(address))
+      if (isLocalRequest(req))
         return true
       res.status(403).type('text/plain').send('Monitoring is only available from this machine until a login is configured, see the @mavonengine/http-monitoring README\n')
       return false

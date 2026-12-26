@@ -220,6 +220,8 @@ describe('adminPanel', () => {
       const dev = await serve()
       expect(dev.panel.enabled).toBe(true)
       expect((await dev.get('/admin/')).status).toBe(200)
+      // Passed on by a reverse proxy on this machine
+      expect((await dev.get('/admin/', { 'X-Forwarded-For': '203.0.113.9' })).status).toBe(403)
       listener?.close()
 
       const prod = await serve({ production: true })

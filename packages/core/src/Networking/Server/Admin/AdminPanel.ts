@@ -7,6 +7,7 @@ import type { AdminApi, AdminLogin, AdminNavLink, AdminPage, AdminPageContent } 
 import { Buffer } from 'node:buffer'
 import process from 'node:process'
 import express from 'express'
+import { isLocalRequest } from '../Http/localRequest'
 import { describeAuth, describeRoute } from '../Http/RouteCatalog'
 import { ADMIN_SCRIPT, escapeHtml, renderLayout } from './layout'
 import { ADMIN_CSS } from './styles'
@@ -39,7 +40,6 @@ interface RegisteredPage {
   index: number
 }
 
-const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 const BASIC_RE = /^Basic ([A-Z0-9+/=]+)$/i
 const BEARER_RE = /^Bearer (\S+)$/i
 const EDGE_SLASHES_RE = /^\/+|\/+$/g
@@ -333,7 +333,7 @@ export default class AdminPanel implements AdminApi {
     const token = this.deps.adminToken
 
     if (!token.configured && this.logins.length === 0) {
-      if (LOOPBACK_ADDRESSES.has(address))
+      if (isLocalRequest(req))
         return (marked[AUTHORIZED] = true)
       res.status(403).type('text/plain').send('The admin panel only answers this machine until the server has an admin token (MAVONENGINE_ADMIN_TOKEN)\n')
       return false

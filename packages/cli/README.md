@@ -320,7 +320,7 @@ const server = new MyServer(logger, physicsWorld, {
 })
 ```
 
-- With no token, the endpoint only answers requests from localhost.
+- With no token, the endpoint only answers requests from localhost that no reverse proxy passed on.
 - With `NODE_ENV=production` and no token, the endpoint is turned off.
 - The server's [admin token](#admin-token) is taken as well, and turns the endpoint on in production by itself.
 - Set `metrics.enabled: false` to turn it off everywhere.
@@ -334,11 +334,13 @@ A game server has one admin token, for everything that changes it or tells what 
 MAVONENGINE_ADMIN_TOKEN=… npm start
 ```
 
-or `adminToken` in the server's options. Requests send it as `Authorization: Bearer <token>`. Without a token, admin routes only answer requests from localhost.
+or `adminToken` in the server's options. Requests send it as `Authorization: Bearer <token>`. Without a token, admin routes only answer requests from localhost that no reverse proxy passed on, and none at all with `NODE_ENV=production`: behind a proxy on the same machine, everyone's requests come from localhost.
 
 - It also reads the metrics, so the dashboard and `mavonengine mcp` take it for `--token`. The metrics token stays read-only: it administers nothing.
 - [`@mavonengine/chat`](../plugins/chat) guards its admin API with it, and [`@mavonengine/http-monitoring`](../plugins/http-monitoring) takes it as the password of its login.
 - The Routes tab shows which routes ask for it.
+
+Behind a reverse proxy on the same machine, have the HTTP server listen on localhost only, so its port can't be reached around the proxy: `MAVONENGINE_HTTP_HOST=127.0.0.1`, or `httpHost` in the server's options. By default it listens on every address. The game's own traffic is UDP and isn't affected.
 
 ## `mavonengine mcp`
 

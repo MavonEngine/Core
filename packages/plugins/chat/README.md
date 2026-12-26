@@ -177,7 +177,7 @@ The same three arrive as events on the game, for code that would rather listen t
 | `POST /api/chat/mutes` | Mute a player: `{ "playerId": "…", "minutes": 10 }`, with the id of a connected player or an account id. Without `minutes` until it is lifted |
 | `DELETE /api/chat/mutes/:playerId` | Unmute a player, by the id of its connection or its account |
 
-The API is guarded by the game server's admin token, the same one as every other admin route of the server: set `MAVONENGINE_ADMIN_TOKEN` (or `adminToken` in the server's options) and send it as `Authorization: Bearer <token>`. Without one the API only answers requests from localhost. The chat has no token of its own.
+The API is guarded by the game server's admin token, the same one as every other admin route of the server: set `MAVONENGINE_ADMIN_TOKEN` (or `adminToken` in the server's options) and send it as `Authorization: Bearer <token>`. Without one the API only answers requests from localhost that no reverse proxy passed on, and none with `NODE_ENV=production`. The chat has no token of its own.
 
 ```sh
 curl -X POST localhost:8050/api/chat/mutes -d '{ "playerId": "abc123", "minutes": 10 }'

@@ -738,6 +738,19 @@ describe('chat server plugin', () => {
         socket: { remoteAddress: '::1' },
       } as never, res as never, next)
       expect(next).toHaveBeenCalledTimes(1)
+
+      // Passed on by a reverse proxy on this machine
+      guard({
+        headers: { 'x-forwarded-for': '203.0.113.9' },
+        socket: { remoteAddress: '::1' },
+      } as never, res as never, next)
+      vi.stubEnv('NODE_ENV', 'production')
+      guard({
+        headers: {},
+        socket: { remoteAddress: '::1' },
+      } as never, res as never, next)
+      expect(res.status).toHaveBeenCalledTimes(3)
+      expect(next).toHaveBeenCalledTimes(1)
     })
 
     it('is served under the configured path and says what its routes do', async () => {

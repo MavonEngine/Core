@@ -43,7 +43,7 @@ Supported hashes: bcrypt (`$2y$`, `$2b$`, `$2a$`), Apache MD5 (`$apr1$`, htpassw
 
 `MAVONENGINE_MONITORING_USER` and `MAVONENGINE_MONITORING_PASSWORD`, the plugin's own single login, still work but are deprecated: use the admin token instead. The server logs a warning when they are set.
 
-**No admin token and no htpasswd file**: in development the dashboard only answers requests from the server's own machine. With `NODE_ENV=production` it stays off, and the server logs why.
+**No admin token and no htpasswd file**: in development the dashboard only answers requests from the server's own machine that no reverse proxy passed on. With `NODE_ENV=production` it stays off, and the server logs why.
 
 Basic auth sends the password with every request, readable to anyone in between unless the connection is encrypted. On a public server, put HTTPS in front of the game server, for example with a reverse proxy.
 

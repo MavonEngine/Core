@@ -23,7 +23,7 @@ afterEach(() => {
 const basic = (user: string, password: string) => `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`
 
 /** Run the middleware on a fake request and report what happened */
-async function call(auth: BasicAuth, { authorization, address = '203.0.113.5' }: { authorization?: string, address?: string } = {}) {
+async function call(auth: BasicAuth, { authorization, address = '203.0.113.5', headers = {} }: { authorization?: string, address?: string, headers?: Record<string, string> } = {}) {
   const res = {
     statusCode: 200,
     headers: {} as Record<string, string>,
@@ -44,7 +44,7 @@ async function call(auth: BasicAuth, { authorization, address = '203.0.113.5' }:
   }
   const next = vi.fn()
   auth.middleware({
-    headers: { authorization },
+    headers: { ...headers, authorization },
     socket: { remoteAddress: address },
   } as never, res as never, next)
   await vi.waitFor(() => expect(next.mock.calls.length > 0 || res.body !== '').toBe(true))
@@ -306,6 +306,11 @@ describe('basicAuth', () => {
       expect((await call(auth, { address: '127.0.0.1' })).passed).toBe(true)
       expect((await call(auth, { address: '::1' })).passed).toBe(true)
       expect((await call(auth, { address: '203.0.113.5' })).status).toBe(403)
+      // Passed on by a reverse proxy on this machine
+      expect((await call(auth, {
+        address: '127.0.0.1',
+        headers: { 'x-forwarded-for': '203.0.113.5' },
+      })).status).toBe(403)
     })
   })
 })

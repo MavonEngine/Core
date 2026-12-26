@@ -2,6 +2,7 @@ import type { PluginMigration, ServerPlugin, ServerPluginContext } from '@mavone
 import type { Express, Request, RequestHandler, Response } from 'express'
 import type { ChatOptions, Mute } from './ChatRoom.js'
 import type { ChatHistory, ChatMessage, ChatNotice, ChatSend, ChatSender } from './protocol.js'
+import process from 'node:process'
 import { describeError } from '@mavonengine/core/Utils/describeError'
 import ChatRoom, { resolveChatOptions } from './ChatRoom.js'
 import { CHAT_HISTORY, CHAT_MESSAGE, CHAT_NOTICE, CHAT_SEND } from './protocol.js'
@@ -30,6 +31,14 @@ interface Position {
 }
 
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
+/** What a reverse proxy adds to the requests it passes on: behind one on this machine, everyone comes from localhost */
+const PROXY_HEADERS = [
+  'forwarded',
+  'x-forwarded-for',
+  'x-forwarded-host',
+  'x-real-ip',
+  'via',
+]
 const MAX_BODY_BYTES = 4096
 const RELIABLE = { reliable: true }
 
@@ -475,10 +484,13 @@ function readJson(req: Request): Promise<Record<string, unknown>> {
   })
 }
 
-/** What guards the admin API on a core without an admin token of its own: only this machine gets in */
+/** What guards the admin API on a core without an admin token of its own: only this machine gets in, and nobody in production */
 const localhostOnly: RequestHandler = (req, res, next) => {
-  if (!LOOPBACK_ADDRESSES.has(req.socket.remoteAddress ?? '')) {
-    res.status(403).json({ error: 'The chat admin API is only available from localhost: this @mavonengine/core has no admin token' })
+  const local = process.env.NODE_ENV !== 'production'
+    && LOOPBACK_ADDRESSES.has(req.socket.remoteAddress ?? '')
+    && !PROXY_HEADERS.some(header => req.headers[header] !== undefined)
+  if (!local) {
+    res.status(403).json({ error: 'The chat admin API is only available from localhost, and not in production: this @mavonengine/core has no admin token' })
     return
   }
 
