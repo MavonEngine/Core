@@ -219,4 +219,52 @@ describe('migrations', () => {
 
     expect(pendingMigrations(ctx('0.0.28')).map(m => m.id)).not.toContain('0.0.28-drop-three-perf')
   })
+
+  describe('production start', () => {
+    const id = '0.0.33-production-start'
+
+    function migrate(scripts: Record<string, string>) {
+      write('server/package.json', { scripts })
+      const migration = ctx('0.0.33')
+      const pending = pendingMigrations(migration).filter(m => m.id === id)
+      applyMigrations(migration, pending)
+      migration.files.commit()
+      return { applied: pending.length > 0, scripts: readJson('server/package.json').scripts }
+    }
+
+    it('gives a project the template\'s scripts', () => {
+      const template = JSON.parse(readFileSync(join(__dirname, '../../../multiplayer-template/server/package.json'), 'utf8')) as PackageJson
+
+      expect(migrate({
+        start: 'cross-env LOG_LEVEL=debug node ./dist/index.js',
+        dev: 'tsup --watch --onSuccess "cross-env MAVONENGINE_DEV_CLIENT=1 npm run start"',
+        build: 'tsup',
+        typecheck: 'tsc --noEmit',
+      })).toEqual({ applied: true, scripts: template.scripts })
+
+      // Not recorded, but done
+      rmSync(join(root, 'mavonengine.json'))
+      expect(pendingMigrations(ctx('0.0.33')).map(m => m.id)).not.toContain(id)
+    })
+
+    it.each(['', 'cross-env '])('changes the older template scripts (%j)', (crossEnv) => {
+      expect(migrate({
+        start: `${crossEnv}LOG_LEVEL=debug node ./dist/index.js`,
+        dev: 'tsup --watch --onSuccess "npm run start"',
+      }).scripts).toEqual({
+        start: `${crossEnv}NODE_ENV=production LOG_LEVEL=debug node ./dist/index.js`,
+        dev: `tsup --watch --onSuccess "${crossEnv}LOG_LEVEL=debug node ./dist/index.js"`,
+      })
+    })
+
+    it.each([
+      { start: 'cross-env NODE_ENV=staging node ./dist/index.js', dev: 'npm run start' },
+      { start: 'pm2 start dist/index.js', dev: 'npm run start' },
+      { start: 'cross-env A=1 node a.js && node b.js', dev: 'npm run start' },
+      // Would put dev in production
+      { start: 'cross-env A=1 node a.js', dev: 'npm run start -- --verbose' },
+    ])('leaves a project\'s own scripts alone: $start, $dev', (scripts) => {
+      expect(migrate(scripts)).toEqual({ applied: false, scripts })
+    })
+  })
 })
