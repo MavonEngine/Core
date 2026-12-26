@@ -4,8 +4,10 @@ import type { PluginInfo } from '../../src/Plugins/types'
 import { existsSync, readdirSync, readFileSync, rmSync, utimesSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { join } from 'node:path'
-import { build, createServer } from 'vite'
+import { stripVTControlCharacters } from 'node:util'
+import { build, createLogger, createServer } from 'vite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { formatBuildSummary } from '../../src/Plugins/buildSummary'
 import { DEV_CONTROL_TOKEN_HEADER, PLUGIN_INSTALL_PATH } from '../../src/Plugins/install'
 import { readConfig } from '../../src/Plugins/ProjectConfig'
 import { BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH, VEGETATION_PATH } from '../../src/Plugins/types'
@@ -153,6 +155,21 @@ describe('fillAppName', () => {
   })
 })
 
+describe('formatBuildSummary', () => {
+  it('adds MB behind sizes of 1 MB or more, with the columns aligned', () => {
+    const summary = formatBuildSummary([
+      { file: 'a.js', bytes: 2000, gzipBytes: 500 },
+      { file: 'hero.glb', bytes: 1_792_836 },
+    ], [], 'dist', true)
+
+    expect(stripVTControlCharacters(summary).split('\n').slice(1)).toEqual([
+      'dist/a.js           2.00 kB           │ gzip:     0.50 kB',
+      'dist/hero.glb   1,792.84 kB (1.79 MB)',
+      'Total, 2 files  1,794.84 kB (1.79 MB) │ gzip: 1,793.34 kB (1.79 MB)',
+    ])
+  })
+})
+
 describe('build', () => {
   const titledPage = `<!doctype html><html><head><title>${APP_NAME_PLACEHOLDER}</title></head><body><script type="module" src="./main.js"></script></body></html>`
 
@@ -236,6 +253,38 @@ describe('build', () => {
     })
 
     expect((JSON.parse(readFileSync(join(outDir, 'scenes', 'main.json'), 'utf8')) as { name: string }).name).toBe('main')
+  })
+
+  it('lists the files from public/ below Vite\'s summary, with the total of everything served', async () => {
+    writeFile(join(root, 'client', 'public', 'models', 'hero.glb'), 'x'.repeat(2500))
+    writeFile(join(root, 'client', 'public', 'data.json'), 'x'.repeat(1500))
+    writeFile(join(root, 'client', 'public', 'old.js.map'), '{}')
+    const outDir = join(root, 'client', 'dist')
+    const lines: string[] = []
+    const customLogger = createLogger('info')
+    customLogger.info = (message) => {
+      lines.push(...stripVTControlCharacters(message).split('\n'))
+    }
+    await build({
+      root: join(root, 'client'),
+      customLogger,
+      configFile: false,
+      plugins: [
+        mavonEnginePlugins(),
+      ],
+      build: { outDir, minify: false },
+    })
+
+    const start = lines.indexOf('[mavonengine] From the public directory:')
+    expect(start).toBeGreaterThan(lines.findIndex(line => line.includes('index.html')))
+    expect(lines[start + 1]).toMatch(/^dist\/data\.json +1\.50 kB │ gzip: +0\.0\d kB$/)
+    expect(lines[start + 2]).toMatch(/^dist\/models\/hero\.glb +2\.50 kB$/)
+
+    const served = readdirSync(outDir, { recursive: true, withFileTypes: true })
+      .filter(entry => entry.isFile() && !entry.name.endsWith('.map'))
+      .map(entry => readFileSync(join(entry.parentPath, entry.name)).length)
+    const total = (served.reduce((sum, bytes) => sum + bytes, 0) / 1000).toFixed(2)
+    expect(lines[start + 3]).toMatch(new RegExp(`^Total, ${served.length} files +${total.replace('.', '\\.')} kB │ gzip: +[\\d.]+ kB$`))
   })
 
   it('ships the translations and tells the game which there are', async () => {
