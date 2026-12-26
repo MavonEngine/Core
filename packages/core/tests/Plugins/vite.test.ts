@@ -8,7 +8,7 @@ import { build, createServer } from 'vite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEV_CONTROL_TOKEN_HEADER, PLUGIN_INSTALL_PATH } from '../../src/Plugins/install'
 import { readConfig } from '../../src/Plugins/ProjectConfig'
-import { BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH } from '../../src/Plugins/types'
+import { BRUSHES_PATH, GRAPH_SAVE_PATH, GRAPHS_LIST_PATH, PLUGINS_INFO_PATH, PREFAB_USED_PATH, SCENE_SAVE_PATH, VEGETATION_PATH } from '../../src/Plugins/types'
 import { APP_NAME_PLACEHOLDER, entryVersions, fillAppName, generatePluginsModule, mavonEnginePlugins } from '../../src/Plugins/vite'
 import { installPlugin, tempProject, writeConfig, writeFile } from './fixtures'
 
@@ -625,6 +625,22 @@ describe('dev server', () => {
     expect(readConfig(root).plugins.forest.prefabs).toEqual(['Tree', 'Rock'])
     // The rest of the entry is kept
     expect(readConfig(root).plugins.forest.options).toEqual({ density: 2 })
+  })
+
+  it.each([
+    SCENE_SAVE_PATH,
+    GRAPH_SAVE_PATH,
+    BRUSHES_PATH,
+    VEGETATION_PATH,
+    PREFAB_USED_PATH,
+  ])('refuses to save what another site posts to %s', async (path) => {
+    // An empty object gets past the guard and is then malformed, so 400 means it was let in
+    const post = async (headers: Record<string, string>) => (await fetch(`${base}${path}`, { method: 'POST', headers, body: '{}' })).status
+
+    expect(await post({ 'Sec-Fetch-Site': 'cross-site' })).toBe(403)
+    expect(await post({ Origin: 'https://evil.example' })).toBe(403)
+    expect(await post({ 'Sec-Fetch-Site': 'same-origin', 'Origin': base })).toBe(400)
+    expect(await post({})).toBe(400)
   })
 
   it('rejects malformed prefab-used requests', async () => {

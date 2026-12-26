@@ -821,8 +821,8 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       res.end(JSON.stringify(body))
     }
 
-    if (!fromLocalhost(req)) {
-      reply(403, { error: 'Only available from localhost' })
+    if (!fromLocalhost(req) || !fromThisPage(req)) {
+      reply(403, { error: 'Only available from this dev server\'s pages' })
       return
     }
 
@@ -871,8 +871,8 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       return
     }
 
-    if (!fromLocalhost(req)) {
-      reply(403, { error: 'Only available from localhost' })
+    if (!fromLocalhost(req) || !fromThisPage(req)) {
+      reply(403, { error: 'Only available from this dev server\'s pages' })
       return
     }
 
@@ -925,8 +925,8 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       return
     }
 
-    if (!fromLocalhost(req)) {
-      reply(403, { error: 'Only available from localhost' })
+    if (!fromLocalhost(req) || !fromThisPage(req)) {
+      reply(403, { error: 'Only available from this dev server\'s pages' })
       return
     }
 
@@ -1062,8 +1062,8 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       res.end(JSON.stringify(body))
     }
 
-    if (!fromLocalhost(req)) {
-      reply(403, { error: 'Only available from localhost' })
+    if (!fromLocalhost(req) || !fromThisPage(req)) {
+      reply(403, { error: 'Only available from this dev server\'s pages' })
       return
     }
 
@@ -1227,8 +1227,8 @@ export function mavonEnginePlugins(options: MavonEnginePluginsOptions = {}): Plu
       }
     }
 
-    if (!fromLocalhost(req)) {
-      reply(403, { error: 'Only available from localhost' })
+    if (!fromLocalhost(req) || !fromThisPage(req)) {
+      reply(403, { error: 'Only available from this dev server\'s pages' })
       return
     }
 
