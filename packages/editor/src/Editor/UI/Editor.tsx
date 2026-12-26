@@ -1,6 +1,6 @@
 import type { Activity } from './ActivityBar'
 import { useEffect, useState } from 'react'
-import { Group, Panel, useDefaultLayout } from 'react-resizable-panels'
+import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels'
 import ActivityBar from './ActivityBar'
 import Assets from './Assets/Assets'
 import BrushesPanel from './Brushes/BrushesPanel'
@@ -64,7 +64,7 @@ function Editor() {
             </div>
           )}
           <Group defaultLayout={defaultLayout} onLayoutChanged={onLayoutChanged} orientation="horizontal" className={styles.editor}>
-            <Panel id="left" panelRef={left.ref} onResize={left.onResize} collapsible minSize={140} defaultSize="268px" data-separator="active" className={styles.panel}>
+            <Panel id="left" panelRef={left.ref} onResize={left.onResize} collapsible minSize={140} defaultSize="268px" className={styles.panel}>
               <DockArea
                 location="left"
                 builtins={[
@@ -83,10 +83,12 @@ function Editor() {
                 ]}
               />
             </Panel>
+            <Separator className={styles.columnHandle} aria-label="Resize left dock" />
             <Panel id="middle">
               <div className={styles.panelContent}>
                 <Group orientation="vertical" className={styles.middleGroup}>
                   <CanvasPanel />
+                  <Separator className={styles.rowHandle} aria-label="Resize bottom dock" />
                   <Panel id="horizontal" panelRef={bottom.ref} onResize={bottom.onResize} collapsible minSize={100} defaultSize="240px" className={styles.panel}>
                     <DockArea
                       location="bottom"
@@ -103,6 +105,7 @@ function Editor() {
                 </Group>
               </div>
             </Panel>
+            <Separator className={styles.columnHandle} aria-label="Resize right dock" />
             <Panel id="right" panelRef={right.ref} onResize={right.onResize} collapsible minSize={180} defaultSize="300px" className={styles.panel}>
               <DockArea
                 location="right"

@@ -56,3 +56,28 @@
 .middleGroup {
     flex: 1;
 }
+
+/* The dividers between the docks and the viewport */
+.columnHandle,
+.rowHandle {
+    flex-shrink: 0;
+    outline: none;
+    background-color: var(--line);
+    transition: background-color 0.15s ease;
+}
+
+.columnHandle {
+    width: 4px;
+    cursor: ew-resize;
+}
+
+.rowHandle {
+    height: 4px;
+    cursor: ns-resize;
+}
+
+/* The library's state rather than :hover: it also covers the few pixels around the divider that grab it */
+.columnHandle:is([data-separator='hover'], [data-separator='active'], :focus-visible),
+.rowHandle:is([data-separator='hover'], [data-separator='active'], :focus-visible) {
+    background-color: var(--accent);
+}
