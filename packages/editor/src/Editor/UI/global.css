@@ -163,16 +163,6 @@ a:hover {
   scrollbar-width: thin;
 }
 
-[data-panel-resize-handle-id] {
-  background-color: var(--line);
-  transition: background-color 0.15s ease;
-}
-
-[data-panel-resize-handle-id]:hover,
-[data-panel-resize-handle-id][data-resize-handle-active] {
-  background-color: var(--accent);
-}
-
 /* The scene's object labels (.point, on <body>) would show through a view covering the scene */
 body.editor-full-view > .point {
   visibility: hidden;
