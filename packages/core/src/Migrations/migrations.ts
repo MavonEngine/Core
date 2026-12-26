@@ -179,7 +179,10 @@ function productionStartScripts(scripts: Record<string, string> | undefined): Re
       return [name, `${crossEnv}NODE_ENV=production ${command}`]
     // What dev ran through `start` until now, so it stays in development
     return DEV_SCRIPT_RE.test(name)
-      ? [name, script.replace(RUNS_START_RE, (_, before?: string) => `${before ?? crossEnv}${command}`)]
+      ? [
+          name,
+          script.replace(RUNS_START_RE, (_, before?: string) => `${before ?? crossEnv}${command}`),
+        ]
       : [name, script]
   }))
 
@@ -208,4 +211,9 @@ const productionStart: Migration = {
   },
 }
 
-export const MIGRATIONS: Migration[] = [devScript, appNameTitle, dropThreePerf, productionStart]
+export const MIGRATIONS: Migration[] = [
+  devScript,
+  appNameTitle,
+  dropThreePerf,
+  productionStart,
+]
