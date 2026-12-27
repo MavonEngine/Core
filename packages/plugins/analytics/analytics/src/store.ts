@@ -87,8 +87,16 @@ export function hourOf(at: number): string {
   return new Date(at).toISOString().slice(0, 13)
 }
 
+/** What the events of one slot of the chart add up to */
+export interface SlotCounts {
+  pageviews: number
+  visitors: number
+  visits: number
+  events: number
+}
+
 /** The chart's slots from `fromMs` to `now`, with the counts found for them */
-export function fillSeries(fromMs: number, now: number, slotMs: number, slotChars: number, bySlot: Map<string, { pageviews: number, visitors: number }>, playersBySlot: Map<string, number>): AnalyticsStats['series'] {
+export function fillSeries(fromMs: number, now: number, slotMs: number, slotChars: number, bySlot: Map<string, SlotCounts>, playersBySlot: Map<string, number>): AnalyticsStats['series'] {
   const series: AnalyticsStats['series'] = []
   for (let at = fromMs; at <= now; at += slotMs) {
     const iso = new Date(at).toISOString()
@@ -98,6 +106,8 @@ export function fillSeries(fromMs: number, now: number, slotMs: number, slotChar
       at: iso,
       pageviews: Number(row?.pageviews ?? 0),
       visitors: Number(row?.visitors ?? 0),
+      visits: Number(row?.visits ?? 0),
+      events: Number(row?.events ?? 0),
       players: Number(playersBySlot.get(slot) ?? 0),
     })
   }
@@ -186,22 +196,23 @@ export default class AnalyticsStore implements EventStore {
 
     // substr() is the same in SQLite, Postgres and MySQL
     const seriesRows = await inRange()
-      .where('type', '=', 'pageview')
       .select(eb => [
         eb.fn<string>('substr', [
           'created_at',
           eb.lit(1),
           eb.lit(slotChars),
         ]).as('slot'),
-        eb.fn.countAll<number>().as('pageviews'),
+        eb.fn.count<number>(eb.case().when('type', '=', 'pageview').then(1).end()).as('pageviews'),
+        eb.fn.count<number>(eb.case().when('type', '=', 'event').then(1).end()).as('events'),
         eb.fn.count<number>('visitor').distinct().as('visitors'),
+        eb.fn.count<number>('session').distinct().as('visits'),
       ])
       .groupBy(eb => eb.fn('substr', [
         'created_at',
         eb.lit(1),
         eb.lit(slotChars),
       ]))
-      .execute() as { slot: string, pageviews: number, visitors: number }[]
+      .execute() as (SlotCounts & { slot: string })[]
 
     const playerRows = await this.db.selectFrom(this.playersTable)
       .where('hour', '>=', hourOf(fromMs))

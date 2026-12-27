@@ -22,8 +22,11 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;')
 }
 
-function card(label: string, value: number): string {
-  return `<div class="adm-card"><h2>${escapeHtml(label)}</h2><div class="adm-stat">${value.toLocaleString('en')}</div></div>`
+/** A total that shows only its metric in the chart when clicked, and all of them when clicked again */
+function card(label: string, value: number, href: string, selected: boolean): string {
+  return `<a class="adm-card analytics-card" href="${escapeHtml(href)}"${selected
+    ? ' aria-current="true"'
+    : ''}><h2>${escapeHtml(label)}</h2><div class="adm-stat">${value.toLocaleString('en')}</div></a>`
 }
 
 function table(title: string, column: string, rows: StatsRow[], countLabel: string): string {
@@ -39,14 +42,25 @@ function table(title: string, column: string, rows: StatsRow[], countLabel: stri
 }
 
 /** Fixed per series, and told apart by colorblind readers too on the admin panel's background */
-const SERIES = [
-  { key: 'pageviews', label: 'Pageviews', color: '#338ced' },
-  { key: 'visitors', label: 'Visitors', color: '#e76624' },
-  { key: 'players', label: 'Peak players', color: '#00a888' },
-] as const
-const LINES = SERIES.filter(({ key }) => key !== 'pageviews')
+const METRICS = {
+  visitors: { label: 'Visitors', color: '#e76624' },
+  visits: { label: 'Visits', color: '#d28e05' },
+  pageviews: { label: 'Pageviews', color: '#338ced' },
+  events: { label: 'Events', color: '#e24d8b' },
+  players: { label: 'Peak players', color: '#00a888' },
+}
 
-/** Shows a slot's label while the pointer is over it. A file, as the admin panel's Content-Security-Policy blocks inline styles */
+export type Metric = keyof typeof METRICS
+
+const METRIC_KEYS = Object.keys(METRICS) as Metric[]
+/** What the chart shows until one metric is picked */
+const OVERVIEW: Metric[] = ['pageviews', 'visitors', 'players']
+
+export function isMetric(value: unknown): value is Metric {
+  return typeof value === 'string' && Object.hasOwn(METRICS, value)
+}
+
+/** Shows a slot's label while the pointer is over it, and styles the totals as links. A file, as the admin panel's Content-Security-Policy blocks inline styles */
 export const CHART_CSS = `.analytics-tip {
   pointer-events: none;
 }
@@ -54,14 +68,30 @@ export const CHART_CSS = `.analytics-tip {
 .analytics-slot:hover .analytics-tip {
   visibility: visible;
 }
+
+.adm .analytics-card {
+  color: inherit;
+  text-decoration: none;
+}
+
+.adm .analytics-card:hover,
+.adm .analytics-card[aria-current] {
+  border-color: var(--primary);
+}
 `
 
 /**
- * Pageviews as bars, visitors and connected players as lines, on one scale. Every slot has a label with its numbers
+ * Pageviews as bars, visitors and connected players as lines, on one scale, or only `metric`. The legend's names link
+ * to `metricUrl()`. Every slot has a label with its numbers
  * that `CHART_CSS` shows on hover. SVG with attributes only: the admin panel's Content-Security-Policy blocks style
  * attributes and inline scripts
  */
-export function chart(series: AnalyticsStats['series'], hourly: boolean): string {
+export function chart(series: AnalyticsStats['series'], hourly: boolean, metric?: Metric, metricUrl: (metric: Metric) => string = key => `?metric=${key}`): string {
+  const shown = (metric
+    ? [metric]
+    : OVERVIEW).map(key => ({ key, ...METRICS[key] }))
+  const shownBars = shown.filter(({ key }) => key === 'pageviews')
+  const shownLines = shown.filter(({ key }) => key !== 'pageviews')
   const width = 800
   const height = 240
   const left = 40
@@ -70,7 +100,7 @@ export function chart(series: AnalyticsStats['series'], hourly: boolean): string
   const bottom = 24
   const base = height - bottom
   // Even, so the line in the middle is a whole number too
-  const highest = Math.max(2, ...series.flatMap(slot => SERIES.map(({ key }) => slot[key])))
+  const highest = Math.max(2, ...series.flatMap(slot => shown.map(({ key }) => slot[key])))
   const max = highest + highest % 2
   const step = (width - left - right) / Math.max(1, series.length)
   const x = (i: number) => left + i * step + step / 2
@@ -81,12 +111,12 @@ export function chart(series: AnalyticsStats['series'], hourly: boolean): string
   const text = (at: number, baseline: number, content: string, attributes = '') =>
     `<text x="${at.toFixed(1)}" y="${baseline.toFixed(1)}" font-size="11" fill="currentColor" ${attributes}>${escapeHtml(content)}</text>`
 
-  const legend = SERIES.map(({ key, label: name, color }, i) => {
+  const legend = shown.map(({ key, label: name, color }, i) => {
     const at = left + i * 110
     const mark = key === 'pageviews'
       ? `<rect x="${at}" y="5" width="10" height="10" rx="2" fill="${color}"/>`
       : `<line x1="${at}" y1="10" x2="${at + 12}" y2="10" stroke="${color}" stroke-width="2"/>`
-    return mark + text(at + 17, 14, name)
+    return `<a href="${escapeHtml(metricUrl(key))}">${mark}${text(at + 17, 14, name)}</a>`
   }).join('')
 
   const grid = [0, max / 2, max].map(value =>
@@ -94,18 +124,18 @@ export function chart(series: AnalyticsStats['series'], hourly: boolean): string
       ? 0.1
       : 0.25}"/>${text(left - 6, y(value) + 4, value.toLocaleString('en'), 'text-anchor="end" opacity="0.7"')}`).join('')
 
-  const bars = series.map((slot, i) => {
-    const barTop = y(slot.pageviews)
-    return `<rect class="analytics-bar" x="${(x(i) - step * 0.35).toFixed(1)}" y="${barTop.toFixed(1)}" width="${(step * 0.7).toFixed(1)}" height="${(base - barTop).toFixed(1)}" fill="${SERIES[0].color}" opacity="0.6"/>`
-  }).join('')
+  const bars = shownBars.flatMap(({ key, color }) => series.map((slot, i) => {
+    const barTop = y(slot[key])
+    return `<rect class="analytics-bar" x="${(x(i) - step * 0.35).toFixed(1)}" y="${barTop.toFixed(1)}" width="${(step * 0.7).toFixed(1)}" height="${(base - barTop).toFixed(1)}" fill="${color}" opacity="0.6"/>`
+  })).join('')
 
-  const lines = LINES.map(({ key, color }) =>
+  const lines = shownLines.map(({ key, color }) =>
     `<polyline points="${series.map((slot, i) => `${x(i).toFixed(1)},${y(slot[key]).toFixed(1)}`).join(' ')}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`).join('')
 
   // Each line's name at its end, moved apart where the lines end close together
   const last = series.at(-1)
   const names = last
-    ? LINES.map(({ key, label: name }) => ({ name, at: y(last[key]) + 4 })).sort((a, b) => a.at - b.at)
+    ? shownLines.map(({ key, label: name }) => ({ name, at: y(last[key]) + 4 })).sort((a, b) => a.at - b.at)
     : []
   for (let i = names.length - 2; i >= 0; i--)
     names[i].at = Math.min(names[i].at, names[i + 1].at - 13)
@@ -117,17 +147,17 @@ export function chart(series: AnalyticsStats['series'], hourly: boolean): string
     : '').join('')
 
   const tipWidth = 134
-  const tipHeight = 72
+  const tipHeight = 24 + shown.length * 16
   const slots = series.map((slot, i) => {
     // Beside the slot, on the side with room
     const tipX = x(i) + 10 + tipWidth > width
       ? x(i) - 10 - tipWidth
       : x(i) + 10
-    const rows = SERIES.map(({ key, label: name, color }, row) => {
+    const rows = shown.map(({ key, label: name, color }, row) => {
       const rowY = top + 32 + row * 16
       return `<rect x="${(tipX + 8).toFixed(1)}" y="${rowY - 8}" width="8" height="8" rx="2" fill="${color}"/>${text(tipX + 21, rowY, name)}${text(tipX + tipWidth - 8, rowY, slot[key].toLocaleString('en'), 'text-anchor="end"')}`
     }).join('')
-    const dots = LINES.map(({ key, color }) =>
+    const dots = shownLines.map(({ key, color }) =>
       `<circle cx="${x(i).toFixed(1)}" cy="${y(slot[key]).toFixed(1)}" r="4" fill="${color}"/>`).join('')
     return `<g class="analytics-slot">
     <rect x="${(left + i * step).toFixed(1)}" y="${top}" width="${step.toFixed(1)}" height="${base - top}" fill="transparent"/>
@@ -139,7 +169,7 @@ export function chart(series: AnalyticsStats['series'], hourly: boolean): string
   </g>`
   }).join('')
 
-  return `<svg viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="Pageviews, visitors and peak connected players over time">
+  return `<svg viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${shown.map(({ label: name }) => name).join(', ')} over time">
   ${legend}
   ${grid}
   ${bars}
@@ -150,10 +180,17 @@ export function chart(series: AnalyticsStats['series'], hourly: boolean): string
 </svg>`
 }
 
-export function renderStats(stats: AnalyticsStats, providers: string[], pageUrl: string, inMemory = false): string {
+export function renderStats(stats: AnalyticsStats, providers: string[], pageUrl: string, inMemory = false, metric?: Metric): string {
+  const url = (range: StatsRange, only?: Metric) => `${pageUrl}?range=${range}${only
+    ? `&metric=${only}`
+    : ''}`
+  // The one that is picked leads back to all of them
+  const metricUrl = (key: Metric) => url(stats.range, key === metric
+    ? undefined
+    : key)
   const ranges = (Object.keys(RANGE_LABELS) as StatsRange[]).map(range => range === stats.range
     ? `<a class="adm-button adm-button-primary" aria-current="page">${RANGE_LABELS[range]}</a>`
-    : `<a class="adm-button" href="${escapeHtml(`${pageUrl}?range=${range}`)}">${RANGE_LABELS[range]}</a>`).join('')
+    : `<a class="adm-button" href="${escapeHtml(url(range, metric))}">${RANGE_LABELS[range]}</a>`).join('')
 
   const memoryNotice = inMemory
     ? `<p class="adm-notice">Kept in memory: these are gone when the server restarts. Add a database plugin such as <code>@mavonengine/sqlite</code> to keep them here, or a provider such as <code>@mavonengine/umami</code> to keep them with a third party.</p>`
@@ -163,13 +200,11 @@ export function renderStats(stats: AnalyticsStats, providers: string[], pageUrl:
   ${memoryNotice}
   <div class="adm-toolbar">${ranges}<span class="adm-spacer"></span><span class="adm-muted">Sent to: ${escapeHtml(providers.join(', ') || 'none')}</span></div>
   <div class="adm-cards">
-    ${card('Visitors', stats.visitors)}
-    ${card('Visits', stats.visits)}
-    ${card('Pageviews', stats.pageviews)}
-    ${card('Events', stats.events)}
-    ${card('Peak players', stats.players)}
+    ${METRIC_KEYS.map(key => card(METRICS[key].label, stats[key], metricUrl(key), key === metric)).join('')}
   </div>
-  <section><h2 class="adm-section-title">Pageviews, visitors and connected players</h2>${chart(stats.series, stats.range === '24h')}</section>
+  <section><h2 class="adm-section-title">${metric
+    ? `${METRICS[metric].label} · <a href="${escapeHtml(url(stats.range))}">Show all</a>`
+    : 'Pageviews, visitors and connected players'}</h2>${chart(stats.series, stats.range === '24h', metric, metricUrl)}</section>
   <div class="adm-sections">
     ${table('Pages', 'Page', stats.pages, 'Views')}
     ${table('Referrers', 'Site', stats.referrers, 'Visitors')}
@@ -202,8 +237,11 @@ export function mountAdminPage(app: Express, admin: AdminApi, store: () => Event
       const range = isRange(req.query.range)
         ? req.query.range
         : '7d'
+      const metric = isMetric(req.query.metric)
+        ? req.query.metric
+        : undefined
       return {
-        html: renderStats(await current.stats(range), providers(), pageUrl, current.kind === 'memory'),
+        html: renderStats(await current.stats(range), providers(), pageUrl, current.kind === 'memory', metric),
         title: 'Analytics',
         styles: [stylesUrl],
       }

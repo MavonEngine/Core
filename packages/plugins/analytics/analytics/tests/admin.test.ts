@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import type { AnalyticsStats } from '../src/types'
 import express from 'express'
 import { describe, expect, it } from 'vitest'
-import { chart, mountAdminPage, renderStats } from '../src/admin'
+import { chart, isMetric, mountAdminPage, renderStats } from '../src/admin'
 import MemoryStore from '../src/memoryStore'
 
 const stats: AnalyticsStats = {
@@ -20,12 +20,16 @@ const stats: AnalyticsStats = {
       at: '2026-12-05T00:00:00.000Z',
       pageviews: 4,
       visitors: 2,
+      visits: 2,
+      events: 0,
       players: 1,
     },
     {
       at: '2026-12-06T00:00:00.000Z',
       pageviews: 8,
       visitors: 3,
+      visits: 4,
+      events: 2,
       players: 9,
     },
   ],
@@ -70,6 +74,31 @@ describe('the admin page', () => {
     ])
       expect(tips[1]).toContain(shown)
     expect(svg).not.toContain('<title>')
+  })
+
+  it('shows only the metric that was clicked, and all again on the next click', () => {
+    const all = renderStats(stats, [], '/admin/analytics/')
+    for (const metric of [
+      'visitors',
+      'visits',
+      'pageviews',
+      'events',
+      'players',
+    ])
+      expect(all).toContain(`class="adm-card analytics-card" href="/admin/analytics/?range=7d&amp;metric=${metric}"`)
+
+    const one = renderStats(stats, [], '/admin/analytics/', false, 'visits')
+    expect(one).toContain('class="adm-card analytics-card" href="/admin/analytics/?range=7d" aria-current="true"><h2>Visits')
+    // The other ranges keep the metric
+    expect(one).toContain('href="/admin/analytics/?range=30d&amp;metric=visits"')
+    expect(one.match(/<polyline /g)).toHaveLength(1)
+    expect(one).not.toContain('class="analytics-bar"')
+    const tip = one.split('class="analytics-tip"')[2].split('</g>')[0]
+    expect(tip).toContain('>4<')
+    expect(tip).not.toContain('Visitors')
+
+    expect(chart(stats.series, false, 'pageviews')).not.toContain('<polyline')
+    expect(isMetric('constructor')).toBe(false)
   })
 
   it('stays inside the chart when there are more players than pageviews', () => {

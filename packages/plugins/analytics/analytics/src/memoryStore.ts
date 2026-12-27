@@ -69,19 +69,26 @@ export default class MemoryStore implements EventStore {
     const inRange = this.events.filter(event => event.at >= from)
     const pageviews = inRange.filter(event => event.type === 'pageview')
 
-    const bySlot = new Map<string, { pageviews: number, visitors: Set<string> }>()
-    for (const event of pageviews) {
+    const bySlot = new Map<string, { pageviews: number, events: number, visitors: Set<string>, visits: Set<string> }>()
+    for (const event of inRange) {
       const slot = event.at.slice(0, slotChars)
       let counts = bySlot.get(slot)
       if (!counts) {
         bySlot.set(slot, counts = {
           pageviews: 0,
+          events: 0,
           visitors: new Set(),
+          visits: new Set(),
         })
       }
-      counts.pageviews++
+      if (event.type === 'pageview')
+        counts.pageviews++
+      else
+        counts.events++
       if (event.visitorId)
         counts.visitors.add(event.visitorId)
+      if (event.sessionId)
+        counts.visits.add(event.sessionId)
     }
 
     const playersBySlot = new Map<string, number>()
@@ -94,6 +101,8 @@ export default class MemoryStore implements EventStore {
       {
         pageviews: counts.pageviews,
         visitors: counts.visitors.size,
+        visits: counts.visits.size,
+        events: counts.events,
       },
     ])), playersBySlot)
 
