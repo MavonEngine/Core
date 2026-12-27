@@ -40,7 +40,7 @@ import { tableName } from '../../Plugins/Database/tables'
 import { loadServerPlugins } from '../../Plugins/loadServerPlugins'
 import PluginHost from '../../Plugins/PluginHost'
 import { APP_URL_ENV, parseAppUrl, pluginInfos, readConfig } from '../../Plugins/ProjectConfig'
-import { publishedFile } from '../../Plugins/publish'
+import { ENGINE_PACKAGE, publishedFile } from '../../Plugins/publish'
 import { registerSkyServer } from '../../Prefab/Sky/skyServer'
 import DatabaseQueueDriver, { QUEUE_PACKAGE, queueMigrations } from '../../Queue/drivers/DatabaseQueueDriver'
 import Queue from '../../Queue/Queue'
@@ -388,6 +388,12 @@ export default abstract class Server<TClient extends GameObject> implements Serv
       database: new DatabaseInspector(this),
       admin: this.options.admin,
       appName: () => this.appName,
+      publishedFile: (path) => {
+        const root = this.projectRoot
+        return root
+          ? publishedFile(root, ENGINE_PACKAGE, path)
+          : undefined
+      },
     })
 
     this.gameSocket.onConnection((channel) => {
@@ -1456,8 +1462,9 @@ export default abstract class Server<TClient extends GameObject> implements Serv
 
     this.plugins.runAround('http', asPlugin, this.httpServer)
 
-    // Last, because the client answers every page request the routes above leave
+    // Last, because the client and then the error pages answer the page requests the routes above leave
     const servesClient = this.http.serveClient() && !!this.http.server
+    this.http.serveErrorPages()
     if (servesClient) {
       // geckos matches its /.wrtc/v2 routes anywhere in the path, so this also answers a client
       // that connects through a /socket prefix, like the template does

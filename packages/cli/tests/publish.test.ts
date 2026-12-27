@@ -105,6 +105,24 @@ describe('mavonengine asset:publish', () => {
     expect(forced.output()).toContain('replaced   resources/@mavonengine/mail/layout.html')
   })
 
+  it('copies the engine\'s error pages, and keeps changed ones', async () => {
+    const out = io()
+    const options = {
+      cwd: dir,
+      packages: ['@mavonengine/core'],
+      force: false,
+    }
+    expect(await runPublishCommand(options, out)).toBe(0)
+
+    const page = join(dir, 'resources', '@mavonengine', 'core', 'errors', '404.html')
+    expect(readFileSync(page, 'utf8')).toContain('Page not found')
+    expect(out.output()).toContain('published  resources/@mavonengine/core/errors/500.html')
+
+    writeFileSync(page, 'mine')
+    await runPublishCommand(options, io())
+    expect(readFileSync(page, 'utf8')).toBe('mine')
+  })
+
   it('says why for packages it can\'t publish, and publishes the others', async () => {
     const out = io()
     expect(await runPublishCommand({

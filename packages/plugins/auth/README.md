@@ -88,6 +88,8 @@ The links open the plugin's own pages, which work in any game. A game with pages
 { "verifyUrl": "https://mygame.com/verify?token={token}", "resetUrl": "https://mygame.com/reset?token={token}" }
 ```
 
+The game server only serves the game at `/`. Add the pages' paths to its options: `client: { root, routes: ['/verify', '/reset'] }`.
+
 ```ts
 import { resetPassword, verifyEmail } from '@mavonengine/auth/client'
 
