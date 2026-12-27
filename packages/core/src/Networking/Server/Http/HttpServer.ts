@@ -179,7 +179,14 @@ export default class HttpServer {
     this.plugins = options.plugins
     this.database = options.database
     this.routes = new RouteCatalog(app)
-    this.admin = new AdminPanel({ adminToken: this.adminToken, logger, appName: options.appName }, options.admin)
+    this.admin = new AdminPanel({
+      adminToken: this.adminToken,
+      logger,
+      appName: options.appName,
+      // Only to browsers opening a page: scripts, like the pages' own polling, keep the text
+      errorPage: (req, res, status, reason) => !!req.headers.accept?.includes('text/html')
+        && this.errorPages.send(req, res, status, { reason }),
+    }, options.admin)
     this.errorPages = new ErrorPages({
       logger,
       appName: options.appName,

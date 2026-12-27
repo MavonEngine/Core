@@ -141,7 +141,7 @@ The engine's error pages are published the same way:
 npx @mavonengine/cli asset:publish @mavonengine/core
 ```
 
-`resources/@mavonengine/core/errors/` then has `404.html`, `500.html` and `503.html`, see [Error pages](https://github.com/MavonEngine/Core/tree/dev/packages/core#error-pages). Delete the ones you don't change, so they stay the engine's.
+`resources/@mavonengine/core/errors/` then has a page per status, such as `404.html` and `500.html`, see [Error pages](https://github.com/MavonEngine/Core/tree/dev/packages/core#error-pages). Delete the ones you don't change, so they stay the engine's.
 
 A plugin offers files with `"publish": "<directory>"` under `mavonengine` in its `package.json`, and finds your copy with `ctx.publishedFile('<file>')`.
 

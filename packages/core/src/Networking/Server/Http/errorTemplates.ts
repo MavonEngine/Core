@@ -17,12 +17,13 @@ function errorPage({ title, text, details }: ErrorPageText): string {
   return `<!doctype html>
 <!--
   Change this page in your project after \`npx mavonengine asset:publish @mavonengine/core\`: the copy in
-  resources/@mavonengine/core/errors/ is used from then on. A file there named after another status, like 403.html,
+  resources/@mavonengine/core/errors/ is used from then on. A file there named after another status, like 400.html,
   is the page for that one.
 
   {{ name }} is filled in, escaped. What there is:
     status   the HTTP status, e.g. 404
     message  what the status means, e.g. Not Found
+    reason   why, for some errors, e.g. that there were too many failed logins
     path     the path that was asked for
     appName  the game's name, "appName" in mavonengine.json
     homeUrl  the game's page, empty when this server doesn't serve the game
@@ -55,6 +56,8 @@ function errorPage({ title, text, details }: ErrorPageText): string {
       .status { margin: 24px 0 0; color: #4fd6d9; font-size: 18px; font-weight: 600; }
       h1 { margin: 4px 0 8px; font-size: 32px; line-height: 1.2; }
       p { max-width: 480px; margin: 0 auto; color: #a3b1c6; }
+      .reason { margin-top: 8px; font-size: 14px; }
+      .reason:empty { display: none; }
       nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 24px; margin-top: 32px; }
       a { color: #4fd6d9; }
       a[href=""] { display: none; }
@@ -78,6 +81,7 @@ function errorPage({ title, text, details }: ErrorPageText): string {
       <div class="status">{{ status }}</div>
       <h1>${title}</h1>
       <p>${text}</p>
+      <p class="reason">{{ reason }}</p>
       <nav>
         <a href="{{ homeUrl }}">Back to the game</a>
         <a href="https://mavonengine.com/getting-started">Documentation</a>
@@ -93,9 +97,21 @@ function errorPage({ title, text, details }: ErrorPageText): string {
 
 /** The pages the engine has, by status. A project can have one for any other status */
 export const ERROR_TEMPLATES: Record<number, string> = {
+  401: errorPage({
+    title: 'Login required',
+    text: 'This page is only for people with a login. Reload it to log in.',
+  }),
+  403: errorPage({
+    title: 'No access',
+    text: 'You aren\'t allowed to see this page.',
+  }),
   404: errorPage({
     title: 'Page not found',
     text: 'There is nothing at this address. The link may be old or mistyped.',
+  }),
+  429: errorPage({
+    title: 'Too many requests',
+    text: 'Wait a few minutes, then try again.',
   }),
   500: errorPage({
     title: 'Something went wrong',

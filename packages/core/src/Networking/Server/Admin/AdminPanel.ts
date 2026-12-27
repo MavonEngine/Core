@@ -2,6 +2,7 @@ import type { Express, NextFunction, Request, RequestHandler, Response } from 'e
 import type winston from 'winston'
 import type { AdminToken } from '../../../Plugins/types'
 import type Logger from '../../../Utils/Logger'
+import type { BasicAuthOptions } from '../Http/BasicAuth'
 import type { LayoutNavGroup, LayoutNavItem } from './layout'
 import type { AdminApi, AdminLogin, AdminNavLink, AdminPage, AdminPageContent } from './types'
 import process from 'node:process'
@@ -29,6 +30,8 @@ export interface AdminPanelDeps {
   /** Whether the server runs in production. Default: NODE_ENV is `production` */
   production?(): boolean
   now?(): number
+  /** Answers refused logins with a page, see `BasicAuthOptions` */
+  errorPage?: BasicAuthOptions['errorPage']
 }
 
 interface RegisteredPage {
@@ -87,6 +90,7 @@ export default class AdminPanel implements AdminApi {
       logins: this.logins,
       localOnlyMessage: 'The admin panel only answers this machine until the server has an admin token (MAVONENGINE_ADMIN_TOKEN)',
       logger: deps.logger,
+      errorPage: deps.errorPage,
       now: deps.now,
     })
     this.guard = describeAuth(

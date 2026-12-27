@@ -28,6 +28,13 @@ export interface ErrorPagesOptions {
   homeUrl?(): string | undefined
 }
 
+export interface ErrorDetails {
+  /** What was thrown, shown outside production */
+  err?: unknown
+  /** Why, for the visitor. Always shown */
+  reason?: string
+}
+
 /**
  * Whether a browser asked for a page, rather than a script for data or a page for one of its files. Those get
  * Express's short answer
@@ -56,7 +63,7 @@ export default class ErrorPages {
   constructor(private options: ErrorPagesOptions) {}
 
   /** Answer with the page for `status`. False, with nothing sent, when there is none or the request wants no page */
-  send(req: Request, res: Response, status: number, err?: unknown): boolean {
+  send(req: Request, res: Response, status: number, { err, reason }: ErrorDetails = {}): boolean {
     if (res.headersSent || !wantsPage(req))
       return false
     const template = this.template(status)
@@ -66,6 +73,7 @@ export default class ErrorPages {
     const values: Record<string, string | undefined> = {
       status: String(status),
       message: STATUS_CODES[status],
+      reason,
       path: req.originalUrl.split('?')[0],
       appName: this.options.appName?.(),
       homeUrl: this.options.homeUrl?.(),
@@ -97,7 +105,7 @@ export default class ErrorPages {
   /** For errors routes threw or passed to `next()`. Without a page for one, Express answers and logs it */
   readonly onError: ErrorRequestHandler = (err: unknown, req, res, next) => {
     const status = statusOf(err)
-    if (!this.send(req, res, status, err)) {
+    if (!this.send(req, res, status, { err })) {
       next(err)
       return
     }

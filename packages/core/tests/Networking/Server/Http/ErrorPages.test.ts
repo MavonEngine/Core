@@ -29,7 +29,7 @@ async function serve(options: HttpServerOptions = {}) {
   http.app.get('/broken', () => {
     throw new Error('secret <detail>')
   })
-  http.app.get('/forbidden', (_req, _res, next) => next(Object.assign(new Error('no'), { status: 403 })))
+  http.app.get('/teapot', (_req, _res, next) => next(Object.assign(new Error('no'), { status: 418 })))
   http.serveClient()
   http.serveErrorPages()
   const { port } = listener.address() as AddressInfo
@@ -103,23 +103,52 @@ describe('error pages', () => {
     expect((await request('/wordpress/', HTML)).status).toBe(404)
   })
 
+  it('answers refused admin logins with pages, and scripts with text', async () => {
+    const { request } = await serve({ adminToken: 'secret' })
+    const res = await request('/admin/', HTML)
+    expect(res.status).toBe(401)
+    expect(res.headers.get('www-authenticate')).toContain('Basic')
+    expect(res.headers.get('content-security-policy')).toBeNull()
+    expect(await res.text()).toContain('<h1>Login required</h1>')
+    expect(await (await request('/admin/')).text()).toBe('Login required\n')
+
+    const wrong = {
+      headers: { ...HTML.headers, Authorization: `Basic ${btoa('a:wrong')}` },
+    }
+    for (let i = 0; i < 10; i++)
+      await request('/admin/', wrong)
+    const locked = await request('/admin/', wrong)
+    expect(locked.status).toBe(429)
+    expect(locked.headers.get('retry-after')).toBeTruthy()
+    expect(await locked.text()).toContain('Too many failed logins')
+  })
+
+  it('says why the admin panel is closed to other machines', async () => {
+    const { request } = await serve()
+    const res = await request('/admin/', {
+      headers: { ...HTML.headers, 'X-Forwarded-For': '203.0.113.5' },
+    })
+    expect(res.status).toBe(403)
+    expect(await res.text()).toContain('MAVONENGINE_ADMIN_TOKEN')
+  })
+
   it('uses the project\'s pages, also for statuses the engine has none for', async () => {
     writeFileSync(join(dir, '404.html'), '<!-- {{ path }} --><p>{{ appName }}: {{ path }} {{ nope }}</p>')
-    writeFileSync(join(dir, '403.html'), '<p>{{ status }} {{ message }}</p>')
+    writeFileSync(join(dir, '418.html'), '<p>{{ status }} {{ message }}</p>')
     const { request } = await serve({
       appName: () => 'Space & Game',
       publishedFile: (path) => {
         const name = path.replace('errors/', '')
-        return ['404.html', '403.html'].includes(name)
+        return ['404.html', '418.html'].includes(name)
           ? join(dir, name)
           : undefined
       },
     })
 
     expect(await (await request('/a\'b?token=x', HTML)).text()).toBe('<p>Space &amp; Game: /a&#39;b </p>')
-    const forbidden = await request('/forbidden', HTML)
-    expect(forbidden.status).toBe(403)
-    expect(await forbidden.text()).toBe('<p>403 Forbidden</p>')
+    const teapot = await request('/teapot', HTML)
+    expect(teapot.status).toBe(418)
+    expect(await teapot.text()).toBe('<p>418 I&#39;m a Teapot</p>')
 
     // Read again on every use
     writeFileSync(join(dir, '404.html'), 'changed')
