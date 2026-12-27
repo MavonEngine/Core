@@ -18,6 +18,7 @@ export interface RequestLogEntry {
   durationMs: number
   /** Bytes written to the connection for this response, headers included */
   bytes: number
+  /** Who made the request. Behind a reverse proxy the visitor once Express's `trust proxy` is set, else the proxy */
   address: string | null
 }
 
@@ -50,13 +51,17 @@ export default class RequestLog {
   private entries: RequestLogEntry[] = []
   private nextId = 1
   private ignoredPrefixes: string[] = []
+  private addressOf: (req: IncomingMessage) => string | undefined = req => req.socket.remoteAddress
 
   constructor(private capacity = 500) { }
 
   /**
-   * Record every request and WebSocket upgrade `server` receives from now on.
+   * Record every request and WebSocket upgrade `server` receives from now on. `addressOf` says who made one, the other
+   * end of the connection by default.
    */
-  attach(server: NodeServer) {
+  attach(server: NodeServer, addressOf?: (req: IncomingMessage) => string | undefined) {
+    if (addressOf)
+      this.addressOf = addressOf
     // First in line, so nothing has been written yet when a request is picked up
     server.prependListener('request', (req: IncomingMessage, res: ServerResponse) => this.onRequest(req, res))
     server.prependListener('upgrade', (req: IncomingMessage, socket: Duplex) => {
@@ -102,6 +107,8 @@ export default class RequestLog {
     const start = performance.now()
     // Keep-alive connections carry one request after another, so the difference is this response
     const written = req.socket.bytesWritten
+    // Now, as the socket forgets its address once it is closed
+    const address = this.addressOf(req) ?? null
 
     res.once('close', () => this.push({
       timestamp,
@@ -110,7 +117,7 @@ export default class RequestLog {
       status: res.headersSent ? res.statusCode : null,
       durationMs: performance.now() - start,
       bytes: req.socket.bytesWritten - written,
-      address: req.socket.remoteAddress ?? null,
+      address,
     }))
   }
 
@@ -120,6 +127,7 @@ export default class RequestLog {
   private onUpgrade(req: IncomingMessage, socket: Duplex) {
     const timestamp = Date.now()
     const start = performance.now()
+    const address = this.addressOf(req) ?? null
     let recorded = false
     const write = socket.write
 
@@ -135,7 +143,7 @@ export default class RequestLog {
         status,
         durationMs: performance.now() - start,
         bytes,
-        address: req.socket.remoteAddress ?? null,
+        address,
       })
     }
 

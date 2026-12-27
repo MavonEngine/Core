@@ -4,6 +4,7 @@ import type { HttpServerOptions } from '../../../../src/Networking/Server/Http/H
 import type { HttpRouteInfo } from '../../../../src/Networking/Server/Http/RouteInfo'
 import type { RequestLogResponse } from '../../../../src/Networking/Server/Stats/RequestLog'
 import { once } from 'node:events'
+import { request as httpRequest } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import NetRecorder from '../../../../src/Networking/Debug/NetRecorder'
 import HttpServer, { METRICS_CLIENT_TIMEOUT_MS, parseEntityQuery } from '../../../../src/Networking/Server/Http/HttpServer'
@@ -456,6 +457,51 @@ describe('httpServer', () => {
     const newer = await json<RequestLogResponse>(await request('/api/game/requests?after=1&token=secret'))
     expect(newer.latestId).toBe(2)
     expect(newer.entries.map(e => e.path)).toEqual(['/two'])
+  })
+
+  it.each([
+    { trust: undefined, forwarded: '203.0.113.7', address: '127.0.0.1' },
+    { trust: 'loopback', forwarded: '203.0.113.7', address: '203.0.113.7' },
+    // What the visitor sent itself, before the address the proxy added
+    { trust: 'loopback', forwarded: '1.2.3.4, 203.0.113.7', address: '203.0.113.7' },
+  ])('logs $address for "$forwarded" with trust proxy $trust', async ({ trust, forwarded, address }) => {
+    const requests = new RequestLog()
+    http = new HttpServer({
+      info: vi.fn(),
+    } as never, {} as never, { requests, port: 0, host: '127.0.0.1' })
+    http.start()
+    listener = http.server!
+    await once(listener, 'listening')
+    if (trust)
+      http.app.set('trust proxy', trust)
+    http.app.get('/page', (_req, res) => void res.send('ok'))
+    listener.on('upgrade', (_req, socket) => socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'))
+
+    const headers = { 'X-Forwarded-For': forwarded }
+    const { port } = listener.address() as AddressInfo
+    await (await fetch(`http://127.0.0.1:${port}/page`, { headers })).text()
+    await new Promise<void>((resolve) => {
+      const req = httpRequest({
+        port,
+        host: '127.0.0.1',
+        path: '/ws',
+        headers: { ...headers, Connection: 'Upgrade', Upgrade: 'websocket' },
+      })
+      req.on('response', res => res.resume())
+      req.on('error', () => resolve())
+      req.on('close', () => resolve())
+      req.end()
+    })
+
+    await vi.waitFor(() => {
+      expect(requests.since().entries.map(e => [
+        e.method,
+        e.address?.replace('::ffff:', ''),
+      ])).toEqual([
+        ['GET', address],
+        ['WS', address],
+      ])
+    })
   })
 
   it('404s requests without a request log', async () => {

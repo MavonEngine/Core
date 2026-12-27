@@ -200,7 +200,7 @@ proxy_set_header Host $host;
 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 ```
 
-and trust it in the server's `onHttp()`, so failed admin logins lock out the visitor's address and not the proxy's:
+and trust it in the server's `onHttp()`, so failed admin logins lock out the visitor's address and not the proxy's, and the HTTP request log shows the visitor's:
 
 ```ts
 app.set('trust proxy', 'loopback')

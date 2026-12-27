@@ -349,7 +349,7 @@ proxy_set_header Host $host;
 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 ```
 
-and set Express's `trust proxy` in the server's `onHttp()`. Failed logins to the admin panel are counted by `req.ip`, so without it they are all counted for the proxy, and anyone's wrong passwords lock everyone out:
+and set Express's `trust proxy` in the server's `onHttp()`. Failed logins to the admin panel are counted by `req.ip`, so without it they are all counted for the proxy, and anyone's wrong passwords lock everyone out. The HTTP request log shows the proxy's address for everyone without it, too:
 
 ```ts
 app.set('trust proxy', 'loopback')
