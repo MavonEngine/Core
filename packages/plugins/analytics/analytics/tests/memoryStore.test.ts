@@ -97,13 +97,44 @@ describe('the memory store', () => {
   it('counts like the database', async () => {
     const db = memoryDb()
     await runPluginMigrations(db, PKG, migrations)
-    const database = new AnalyticsStore(db, tableName(PKG, 'events'), () => NOW)
+    const database = new AnalyticsStore(db, tableName(PKG, 'events'), tableName(PKG, 'players'), () => NOW)
     const memory = new MemoryStore(100, () => NOW)
     await database.add(EVENTS)
     await memory.add(EVENTS)
 
     for (const range of ['24h', '7d', '30d', '90d'] as const)
       expect(await memory.stats(range)).toEqual(await database.stats(range))
+    await db.destroy()
+  })
+
+  it('keeps the most players of each hour, like the database', async () => {
+    const db = memoryDb()
+    await runPluginMigrations(db, PKG, migrations)
+    let now = NOW
+    const stores = [
+      new AnalyticsStore(db, tableName(PKG, 'events'), tableName(PKG, 'players'), () => now),
+      new MemoryStore(100, () => now),
+    ]
+    for (const store of stores) {
+      for (const [ago, count] of [
+        [40 * 24, 9],
+        [2, 4],
+        [0, 2],
+        [0, 5],
+        [0, 3],
+      ]) {
+        now = NOW - ago * HOUR
+        await store.addPlayers(count)
+      }
+      now = NOW
+      const day = await store.stats('24h')
+      expect(day.players).toBe(5)
+      expect(day.series.slice(-3).map(slot => slot.players)).toEqual([4, 0, 5])
+      expect((await store.stats('7d')).series.at(-1)!.players).toBe(5)
+      expect((await store.stats('90d')).players).toBe(9)
+      await store.prune(30)
+      expect((await store.stats('90d')).players).toBe(5)
+    }
     await db.destroy()
   })
 

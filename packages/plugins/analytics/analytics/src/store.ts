@@ -40,6 +40,16 @@ export const migrations: Record<string, PluginMigration> = {
         .execute()
     },
   },
+  '002_create_players': {
+    async up(db, { table }) {
+      // The most players connected at once in each hour, named like `2026-12-06T15`. Only the number, not who
+      await db.schema
+        .createTable(table('players'))
+        .addColumn('hour', 'varchar(13)', c => c.primaryKey())
+        .addColumn('peak', 'integer', c => c.notNull())
+        .execute()
+    },
+  },
 }
 
 const RANGES: Record<StatsRange, { ms: number, slotMs: number, slotChars: number }> = {
@@ -72,16 +82,23 @@ export function statsWindow(range: StatsRange, now: number): { fromMs: number, f
   }
 }
 
+/** The hour player counts are kept under: `2026-12-06T15` */
+export function hourOf(at: number): string {
+  return new Date(at).toISOString().slice(0, 13)
+}
+
 /** The chart's slots from `fromMs` to `now`, with the counts found for them */
-export function fillSeries(fromMs: number, now: number, slotMs: number, slotChars: number, bySlot: Map<string, { pageviews: number, visitors: number }>): AnalyticsStats['series'] {
+export function fillSeries(fromMs: number, now: number, slotMs: number, slotChars: number, bySlot: Map<string, { pageviews: number, visitors: number }>, playersBySlot: Map<string, number>): AnalyticsStats['series'] {
   const series: AnalyticsStats['series'] = []
   for (let at = fromMs; at <= now; at += slotMs) {
     const iso = new Date(at).toISOString()
-    const row = bySlot.get(iso.slice(0, slotChars))
+    const slot = iso.slice(0, slotChars)
+    const row = bySlot.get(slot)
     series.push({
       at: iso,
       pageviews: Number(row?.pageviews ?? 0),
       visitors: Number(row?.visitors ?? 0),
+      players: Number(playersBySlot.get(slot) ?? 0),
     })
   }
   return series
@@ -92,6 +109,8 @@ export interface EventStore {
   /** Shown on the admin page: `database` or `memory` */
   readonly kind: 'database' | 'memory'
   add(events: AnalyticsEvent[]): Promise<void>
+  /** `count` players are connected now: kept when it is the most of this hour */
+  addPlayers(count: number): Promise<void>
   /** Delete what is older than `days`. Returns how many */
   prune(days: number): Promise<number>
   stats(range?: StatsRange): Promise<AnalyticsStats>
@@ -101,7 +120,7 @@ export interface EventStore {
 export default class AnalyticsStore implements EventStore {
   readonly kind = 'database'
 
-  constructor(private db: PluginDatabase, private table: string, private now: () => number = Date.now) {}
+  constructor(private db: PluginDatabase, private table: string, private playersTable: string, private now: () => number = Date.now) {}
 
   async add(events: AnalyticsEvent[]): Promise<void> {
     if (!events.length)
@@ -130,9 +149,23 @@ export default class AnalyticsStore implements EventStore {
     }))).onConflict(oc => oc.column('id').doNothing()).execute()
   }
 
-  /** Delete what is older than `days`. Returns how many */
+  async addPlayers(count: number): Promise<void> {
+    await this.db.insertInto(this.playersTable)
+      .values({
+        hour: hourOf(this.now()),
+        peak: count,
+      })
+      .onConflict(oc => oc.column('hour')
+        .doUpdateSet({ peak: count })
+        .where(`${this.playersTable}.peak`, '<', count))
+      .execute()
+  }
+
+  /** Delete what is older than `days`. Returns how many events */
   async prune(days: number): Promise<number> {
-    const before = new Date(this.now() - days * 86_400_000).toISOString()
+    const beforeMs = this.now() - days * 86_400_000
+    const before = new Date(beforeMs).toISOString()
+    await this.db.deleteFrom(this.playersTable).where('hour', '<', hourOf(beforeMs)).execute()
     const result = await this.db.deleteFrom(this.table).where('created_at', '<', before).executeTakeFirst()
     return Number(result.numDeletedRows)
   }
@@ -169,7 +202,34 @@ export default class AnalyticsStore implements EventStore {
         eb.lit(slotChars),
       ]))
       .execute() as { slot: string, pageviews: number, visitors: number }[]
-    const series = fillSeries(fromMs, now, slotMs, slotChars, new Map(seriesRows.map(row => [row.slot, row])))
+
+    const playerRows = await this.db.selectFrom(this.playersTable)
+      .where('hour', '>=', hourOf(fromMs))
+      .select(eb => [
+        eb.fn<string>('substr', [
+          'hour',
+          eb.lit(1),
+          eb.lit(slotChars),
+        ]).as('slot'),
+        eb.fn.max<number>('peak').as('players'),
+      ])
+      .groupBy(eb => eb.fn('substr', [
+        'hour',
+        eb.lit(1),
+        eb.lit(slotChars),
+      ]))
+      .execute() as { slot: string, players: number }[]
+    const series = fillSeries(
+      fromMs,
+      now,
+      slotMs,
+      slotChars,
+      new Map(seriesRows.map(row => [row.slot, row])),
+      new Map(playerRows.map(row => [
+        row.slot,
+        Number(row.players),
+      ])),
+    )
 
     const top = async (column: string, type?: 'pageview' | 'event', count: 'rows' | 'visitors' = 'rows'): Promise<StatsRow[]> => {
       let query = inRange().where(column, 'is not', null)
@@ -211,6 +271,7 @@ export default class AnalyticsStore implements EventStore {
       visitors: Number(totals?.visitors ?? 0),
       visits: Number(totals?.visits ?? 0),
       events: Number(totals?.events ?? 0),
+      players: Math.max(0, ...series.map(slot => slot.players)),
       series,
       pages,
       referrers,

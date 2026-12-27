@@ -113,8 +113,13 @@ export interface AnalyticsStats {
   visitors: number
   visits: number
   events: number
-  /** Pageviews per hour (24h) or day, oldest first, every slot there even when nothing happened */
-  series: { at: string, pageviews: number, visitors: number }[]
+  /** The most players connected to the game server at once */
+  players: number
+  /**
+   * Pageviews, visitors and the most players connected at once, per hour (24h) or day, oldest first, every slot there
+   * even when nothing happened
+   */
+  series: { at: string, pageviews: number, visitors: number, players: number }[]
   pages: StatsRow[]
   referrers: StatsRow[]
   browsers: StatsRow[]

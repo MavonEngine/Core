@@ -1,5 +1,8 @@
+import type { ServerChannel } from '@geckos.io/server'
+import type ServerWorld from '@mavonengine/core/Networking/Server/World'
 import type { ServerPlugin, ServerPluginContext } from '@mavonengine/core/Plugins/types'
 import type { JobContext } from '@mavonengine/core/Queue/Job'
+import type GameObject from '@mavonengine/core/World/GameObject'
 import type { Express, Request, RequestHandler, Response } from 'express'
 import type { IpMode } from './privacy'
 import type { CollectEvent, EventData } from './protocol'
@@ -13,7 +16,7 @@ import MemoryStore, { MEMORY_EVENTS } from './memoryStore'
 import { registerAnalyticsNodes } from './nodes'
 import { DailySalt, ipFor, Sessions, visitorId } from './privacy'
 import { cleanUrl, COLLECT_ROUTE, DEFAULT_PATH, MAX_BODY_BYTES, MAX_DATA_KEYS, MAX_DATA_VALUE, MAX_EVENTS, MAX_NAME, MAX_URL, referrerOrigin, TRACKING_PARAMS } from './protocol'
-import AnalyticsStore, { isRange, migrations, storeProvider } from './store'
+import AnalyticsStore, { hourOf, isRange, migrations, storeProvider } from './store'
 import { isBot, parseUserAgent } from './userAgent'
 
 export type { IpMode } from './privacy'
@@ -114,6 +117,9 @@ interface AnalyticsState {
   sessions: Sessions
   store?: EventStore
   pruner?: ReturnType<typeof setInterval>
+  playerSampler?: ReturnType<typeof setInterval>
+  /** The most players this server kept for the hour, so the store is only written to when there are more */
+  playersKept: { hour: string, peak: number }
   requests: Map<string, { count: number, resetAt: number }>
   /** When a provider's failure was last logged, so one that is down doesn't flood the log */
   loggedAt: Map<string, number>
@@ -464,6 +470,7 @@ function createState(ctx: ServerPluginContext): AnalyticsState {
     sessions: new Sessions(options.sessionMinutes * 60_000),
     requests: new Map(),
     loggedAt: new Map(),
+    playersKept: { hour: '', peak: 0 },
   } as unknown as AnalyticsState
 
   state.api = {
@@ -506,6 +513,32 @@ function createState(ctx: ServerPluginContext): AnalyticsState {
   return state
 }
 
+/** How often connected players are counted, besides when one connects: for those who stay into the next hour */
+const PLAYERS_EVERY_MS = 30_000
+
+/** Keep how many players are connected now, when it is the most of this hour. Bots and editors aren't counted */
+async function samplePlayers(state: AnalyticsState) {
+  if (!state.store)
+    return
+  const world = state.ctx.server.game?.world as ServerWorld | undefined
+  const count = world?.players.filter(player => player.channel && !player.garbageCollect).length ?? 0
+  const hour = hourOf(Date.now())
+  const before = state.playersKept
+  if (!count || (before.hour === hour && before.peak >= count))
+    return
+  const kept = { hour, peak: count }
+  state.playersKept = kept
+  try {
+    await state.store.addPlayers(count)
+  }
+  catch (err) {
+    // Tried again with the next sample
+    if (state.playersKept === kept)
+      state.playersKept = before
+    state.ctx.logger?.error(`Analytics: could not keep the player count: ${describeError(err)}`)
+  }
+}
+
 async function prune(state: AnalyticsState) {
   if (!state.store || !state.options.retentionDays)
     return
@@ -538,7 +571,7 @@ export default {
     if (!state.options.store)
       return
     if (ctx.db) {
-      state.store = new AnalyticsStore(ctx.db, ctx.table('events'))
+      state.store = new AnalyticsStore(ctx.db, ctx.table('events'), ctx.table('players'))
     }
     else {
       state.store = new MemoryStore(state.options.memoryEvents)
@@ -548,6 +581,14 @@ export default {
     void prune(state)
     state.pruner = setInterval(() => void prune(state), 3_600_000)
     state.pruner.unref?.()
+    state.playerSampler = setInterval(() => void samplePlayers(state), PLAYERS_EVERY_MS)
+    state.playerSampler.unref?.()
+  },
+
+  onConnection(_channel: ServerChannel, _client: GameObject, ctx: ServerPluginContext) {
+    const state = registry().get(ctx.server)
+    if (state)
+      void samplePlayers(state)
   },
 
   http(app: Express, ctx: ServerPluginContext) {
@@ -568,7 +609,7 @@ export default {
     // Every pageview would bury the rest of the dashboard's HTTP tab
     ctx.server.requests?.ignorePrefix?.(`${state.options.path}/`)
     if (ctx.admin)
-      mountAdminPage(ctx.admin, () => state.store, () => state.api.providers)
+      mountAdminPage(app, ctx.admin, () => state.store, () => state.api.providers)
   },
 
   async destroy(ctx: ServerPluginContext) {
@@ -577,6 +618,7 @@ export default {
       return
     registry().delete(ctx.server)
     clearInterval(state.pruner)
+    clearInterval(state.playerSampler)
     await Promise.all([
       ...state.providers.values(),
     ].map(registered => flush(state, registered)))
