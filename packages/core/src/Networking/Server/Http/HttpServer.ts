@@ -1,5 +1,5 @@
 import type { Express, NextFunction, Request, RequestHandler, Response } from 'express'
-import type { Server as NodeServer } from 'node:http'
+import type { IncomingMessage, Server as NodeServer } from 'node:http'
 import type winston from 'winston'
 import type { AdminToken, ServerPluginInfo } from '../../../Plugins/types'
 import type { NetDebugSource } from '../../Debug/sync'
@@ -93,6 +93,18 @@ export const METRICS_CLIENT_TIMEOUT_MS = 15000
 
 /** Shown as the `auth` of the engine's protected routes in GET /api/game/routes */
 const METRICS_AUTH = 'The metrics token as `Authorization: Bearer <token>` or `?token=`. Without a configured token: requests from localhost only, and off in production'
+
+/**
+ * What `req.ip` is for a request, by the app's `trust proxy`. Also for those that never go through Express and so have
+ * no `ip`, like WebSocket upgrades
+ */
+function clientAddress(app: Express, req: IncomingMessage): string | undefined {
+  const asExpress = Object.create(app.request, {
+    headers: { value: req.headers },
+    socket: { value: req.socket },
+  }) as Request
+  return asExpress.ip
+}
 
 export default class HttpServer {
   readonly app: Express
@@ -199,7 +211,7 @@ export default class HttpServer {
     this.listener = this.host
       ? this.app.listen(this.port, this.host)
       : this.app.listen(this.port)
-    this.requests?.attach(this.listener)
+    this.requests?.attach(this.listener, req => clientAddress(this.app, req))
 
     this.logger.info(`Visit game server status: http://localhost:${this.port}/api/game/health`)
     if (this.admin.enabled)
