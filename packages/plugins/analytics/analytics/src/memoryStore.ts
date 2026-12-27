@@ -1,6 +1,6 @@
 import type { EventStore } from './store'
 import type { AnalyticsEvent, AnalyticsStats, StatsRange, StatsRow } from './types'
-import { fillSeries, statsWindow, TOP } from './store'
+import { fillSeries, hourOf, statsWindow, TOP } from './store'
 
 /** What memory keeps of an event: the same as the database's table, so never the visitor's address or user agent */
 type Kept = Omit<AnalyticsEvent, 'client'>
@@ -19,6 +19,8 @@ export default class MemoryStore implements EventStore {
   /** Oldest first, as they came */
   private events: Kept[] = []
   private ids = new Set<string>()
+  /** The most players connected at once, by hour */
+  private players = new Map<string, number>()
 
   constructor(private limit = MEMORY_EVENTS, private now: () => number = Date.now) {}
 
@@ -40,8 +42,18 @@ export default class MemoryStore implements EventStore {
     }
   }
 
+  async addPlayers(count: number): Promise<void> {
+    const hour = hourOf(this.now())
+    this.players.set(hour, Math.max(count, this.players.get(hour) ?? 0))
+  }
+
   async prune(days: number): Promise<number> {
-    const before = new Date(this.now() - days * 86_400_000).toISOString()
+    const beforeMs = this.now() - days * 86_400_000
+    const before = new Date(beforeMs).toISOString()
+    for (const hour of this.players.keys()) {
+      if (hour < hourOf(beforeMs))
+        this.players.delete(hour)
+    }
     const kept = this.events.filter(event => event.at >= before)
     const deleted = this.events.length - kept.length
     if (deleted) {
@@ -57,20 +69,42 @@ export default class MemoryStore implements EventStore {
     const inRange = this.events.filter(event => event.at >= from)
     const pageviews = inRange.filter(event => event.type === 'pageview')
 
-    const bySlot = new Map<string, { pageviews: number, visitors: Set<string> }>()
-    for (const event of pageviews) {
+    const bySlot = new Map<string, { pageviews: number, events: number, visitors: Set<string>, visits: Set<string> }>()
+    for (const event of inRange) {
       const slot = event.at.slice(0, slotChars)
       let counts = bySlot.get(slot)
       if (!counts) {
         bySlot.set(slot, counts = {
           pageviews: 0,
+          events: 0,
           visitors: new Set(),
+          visits: new Set(),
         })
       }
-      counts.pageviews++
+      if (event.type === 'pageview')
+        counts.pageviews++
+      else
+        counts.events++
       if (event.visitorId)
         counts.visitors.add(event.visitorId)
+      if (event.sessionId)
+        counts.visits.add(event.sessionId)
     }
+
+    const playersBySlot = new Map<string, number>()
+    for (const [hour, peak] of this.players) {
+      const slot = hour.slice(0, slotChars)
+      playersBySlot.set(slot, Math.max(peak, playersBySlot.get(slot) ?? 0))
+    }
+    const series = fillSeries(fromMs, now, slotMs, slotChars, new Map([...bySlot].map(([slot, counts]) => [
+      slot,
+      {
+        pageviews: counts.pageviews,
+        visitors: counts.visitors.size,
+        visits: counts.visits.size,
+        events: counts.events,
+      },
+    ])), playersBySlot)
 
     // Like the database's: a count of rows or of distinct visitors, most first, then by value
     const top = (column: TopColumn, events: Kept[], count: 'rows' | 'visitors' = 'rows'): StatsRow[] => {
@@ -115,13 +149,8 @@ export default class MemoryStore implements EventStore {
       visitors: distinct('visitorId'),
       visits: distinct('sessionId'),
       events: inRange.length - pageviews.length,
-      series: fillSeries(fromMs, now, slotMs, slotChars, new Map([...bySlot].map(([slot, counts]) => [
-        slot,
-        {
-          pageviews: counts.pageviews,
-          visitors: counts.visitors.size,
-        },
-      ]))),
+      players: Math.max(0, ...series.map(slot => slot.players)),
+      series,
       pages: top('url', pageviews),
       referrers: top('referrer', pageviews, 'visitors'),
       browsers: top('browser', pageviews, 'visitors'),

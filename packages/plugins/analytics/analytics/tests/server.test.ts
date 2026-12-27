@@ -1,4 +1,6 @@
+import type { ServerChannel } from '@geckos.io/server'
 import type { ServerPluginContext } from '@mavonengine/core/Plugins/types'
+import type GameObject from '@mavonengine/core/World/GameObject'
 import type { AddressInfo } from 'node:net'
 import type { AnalyticsEvent, AnalyticsProvider } from '../src/server'
 import { runPluginMigrations } from '@mavonengine/core/Plugins/Database/migrate'
@@ -481,6 +483,33 @@ describe('the database', () => {
     const { api } = await started({ store: false })
     expect(api.providers).toEqual([])
     expect(await api.stats()).toBeUndefined()
+  })
+})
+
+describe('connected players', () => {
+  it.each([true, false])('counts those connected when one joins, without bots and leavers (database: %s)', async (database) => {
+    const { api, ctx, server } = await started({}, { database })
+    const players: { channel?: object, garbageCollect: boolean }[] = [
+      { channel: {}, garbageCollect: false },
+      { channel: {}, garbageCollect: false },
+      { channel: {}, garbageCollect: true },
+      { garbageCollect: false },
+    ]
+    Object.assign(server, {
+      game: {
+        world: { players },
+      },
+    })
+    const join = () => plugin.onConnection({} as ServerChannel, {} as GameObject, ctx)
+    join()
+    await vi.waitFor(async () => {
+      expect((await api.stats('24h'))!.players).toBe(2)
+    })
+
+    // Fewer later doesn't lower the hour's peak
+    players.splice(0, 1)
+    join()
+    expect((await api.stats('24h'))!.players).toBe(2)
   })
 })
 
