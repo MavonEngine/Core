@@ -21,7 +21,8 @@ import AdminPanel from '../Admin/AdminPanel'
 import { registerEnginePages } from '../Admin/enginePages'
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../Stats/DatabaseInspector'
 import { devEndpointsEnabled } from '../Stats/WorldInspector'
-import { devClientMiddleware, staticClientMiddleware } from './ClientMiddleware'
+import { devClientMiddleware, indexMatcher, staticClientMiddleware } from './ClientMiddleware'
+import ErrorPages from './ErrorPages'
 import { isLocalRequest } from './localRequest'
 import RouteCatalog, { describeAuth, describeRoute } from './RouteCatalog'
 
@@ -81,8 +82,10 @@ export interface HttpServerOptions {
   database?: DatabaseInspector
   /** The admin panel under `/admin`, see `AdminPanel` */
   admin?: AdminPanelOptions
-  /** The game's name, shown in the admin panel */
+  /** The game's name, shown in the admin panel and given to the error pages */
   appName?(): string | undefined
+  /** The project's own copy of a file the engine publishes, e.g. `errors/404.html`, undefined when it has none */
+  publishedFile?(path: string): string | undefined
 }
 
 /**
@@ -129,6 +132,9 @@ export default class HttpServer {
    */
   readonly admin: AdminPanel
 
+  /** The HTML pages for errors, see `serveErrorPages()` */
+  readonly errorPages: ErrorPages
+
   private port: number
   private host?: string
   private adminSecret?: string
@@ -173,7 +179,20 @@ export default class HttpServer {
     this.plugins = options.plugins
     this.database = options.database
     this.routes = new RouteCatalog(app)
-    this.admin = new AdminPanel({ adminToken: this.adminToken, logger, appName: options.appName }, options.admin)
+    this.admin = new AdminPanel({
+      adminToken: this.adminToken,
+      logger,
+      appName: options.appName,
+      // Only to browsers opening a page: scripts, like the pages' own polling, keep the text
+      errorPage: (req, res, status, reason) => !!req.headers.accept?.includes('text/html')
+        && this.errorPages.send(req, res, status, { reason }),
+    }, options.admin)
+    this.errorPages = new ErrorPages({
+      logger,
+      appName: options.appName,
+      publishedFile: options.publishedFile,
+      homeUrl: () => this.clientOptions && '/',
+    })
 
     this.routes.registerAs({ source: 'engine' }, () => {
       this.admin.mount(app)
@@ -227,7 +246,7 @@ export default class HttpServer {
 
   /**
    * Mount the game client configured in `options.client`. Call it after every other route is registered,
-   * because the client answers any page request that is left.
+   * because the client answers the page requests that are left.
    * Returns whether a client is being served.
    */
   serveClient(): boolean {
@@ -236,20 +255,34 @@ export default class HttpServer {
       return false
 
     if (client.dev) {
-      this.app.use(devClientMiddleware(client.root, this.listener, this.logger))
+      this.app.use(devClientMiddleware(client.root, this.listener, this.logger, client.routes))
       return true
     }
 
     const dist = client.dist ?? join(client.root, 'dist')
-    const middleware = staticClientMiddleware(dist)
+    const middleware = staticClientMiddleware(dist, client.routes)
     if (!middleware) {
       this.logger.warn(`No built client at ${dist}, run the client build to serve it from the game server`)
+      const isIndex = indexMatcher(client.routes)
+      this.app.use((req, res, next) => {
+        if (!isIndex(req) || !this.errorPages.send(req, res, 503))
+          next()
+      })
       return false
     }
 
     this.app.use(middleware)
     this.logger.info(`Serving the built client from ${dist}: http://localhost:${this.port}/`)
     return true
+  }
+
+  /**
+   * Answer page requests nothing else does with the 404 page, and errors of routes with the page for their status.
+   * Call it last, after `serveClient()`. API requests and missing files keep Express's short answer.
+   */
+  serveErrorPages() {
+    this.app.use(this.errorPages.notFound)
+    this.app.use(this.errorPages.onError)
   }
 
   get metricsEnabled() {

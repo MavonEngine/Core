@@ -1,15 +1,17 @@
+import type { PublishedFile } from '@mavonengine/core/Plugins/publish'
 import { relative, resolve } from 'node:path'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
 import { PluginConfigError, readPluginManifest } from '@mavonengine/core/Plugins/ProjectConfig'
-import { PUBLISHED_DIR, publishFiles } from '@mavonengine/core/Plugins/publish'
+import { ENGINE_PACKAGE, PUBLISHED_DIR, publishEngineFiles, publishFiles } from '@mavonengine/core/Plugins/publish'
 import { UsageError } from './dashboard'
 import { findProjectRoot } from './dev'
 
 export const PUBLISH_HELP = `Usage: mavonengine asset:publish <package...> [options]
 
-Copy the files a plugin lets you change, like the mail plugin's layout, into the project's
+Copy the files a plugin or the engine lets you change, like the mail plugin's layout, into the project's
 ${PUBLISHED_DIR}/<package>/. The plugin uses your copy from then on, so change it there.
+${ENGINE_PACKAGE} has the error pages, such as the one for 404.
 
 Files you have already are kept, so publishing again only adds the plugin's new files.
 
@@ -68,6 +70,11 @@ export async function runPublishCommand(options: PublishOptions, io: PublishIO =
 
   let failed = false
   for (const pkg of options.packages) {
+    if (pkg === ENGINE_PACKAGE) {
+      report(io, root, pkg, publishEngineFiles(root, { force: options.force }))
+      continue
+    }
+
     const plugin = (() => {
       try {
         return readPluginManifest(root, pkg)
@@ -88,16 +95,7 @@ export async function runPublishCommand(options: PublishOptions, io: PublishIO =
     }
 
     try {
-      const files = publishFiles(root, plugin, { force: options.force })
-      io.write(`${pkg}:\n`)
-      for (const file of files) {
-        const shown = relative(root, file.to).split('\\').join('/')
-        io.write(file.status === 'kept'
-          ? `  kept       ${shown} (you have it already, --force replaces it)\n`
-          : `  ${file.status.padEnd(10)} ${shown}\n`)
-      }
-      if (files.length === 0)
-        io.write('  nothing to publish\n')
+      report(io, root, pkg, publishFiles(root, plugin, { force: options.force }))
     }
     catch (err) {
       if (!(err instanceof PluginConfigError))
@@ -108,4 +106,16 @@ export async function runPublishCommand(options: PublishOptions, io: PublishIO =
   }
 
   return failed ? 1 : 0
+}
+
+function report(io: PublishIO, root: string, pkg: string, files: PublishedFile[]) {
+  io.write(`${pkg}:\n`)
+  for (const file of files) {
+    const shown = relative(root, file.to).split('\\').join('/')
+    io.write(file.status === 'kept'
+      ? `  kept       ${shown} (you have it already, --force replaces it)\n`
+      : `  ${file.status.padEnd(10)} ${shown}\n`)
+  }
+  if (files.length === 0)
+    io.write('  nothing to publish\n')
 }

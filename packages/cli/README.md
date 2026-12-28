@@ -135,6 +135,14 @@ npx @mavonengine/cli asset:publish @mavonengine/mail
 
 They go to `resources/<package>/`, here `resources/@mavonengine/mail/layout.html`. The plugin uses your copy from then on, so change it there and commit it. Files you have already are kept, so publishing again after an update only adds the plugin's new files. `--force` replaces yours with the plugin's.
 
+The engine's error pages are published the same way:
+
+```sh
+npx @mavonengine/cli asset:publish @mavonengine/core
+```
+
+`resources/@mavonengine/core/errors/` then has a page per status, such as `404.html` and `500.html`, see [Error pages](https://github.com/MavonEngine/Core/tree/dev/packages/core#error-pages). Delete the ones you don't change, so they stay the engine's.
+
 A plugin offers files with `"publish": "<directory>"` under `mavonengine` in its `package.json`, and finds your copy with `ctx.publishedFile('<file>')`.
 
 | Option | Default | |

@@ -16,6 +16,11 @@ export interface BasicAuthOptions {
   logins?: readonly AdminLogin[]
   /** What a request from elsewhere is told while there is nothing to log in with, and only this machine gets in */
   localOnlyMessage: string
+  /**
+   * Answers a refused request with a page for `status`, telling `reason`. False when it sent nothing, e.g. because a
+   * script asked: then the answer is plain text
+   */
+  errorPage?(req: Request, res: Response, status: number, reason: string): boolean
   logger?: { warn(message: string): unknown, error?(message: string): unknown } | null
   /** Failed logins per address before it is locked out. Default 10 */
   maxFailures?: number
@@ -78,7 +83,7 @@ export default class BasicAuth {
     if (!this.requiresLogin) {
       if (isLocalRequest(req))
         return true
-      res.status(403).type('text/plain').send(`${this.options.localOnlyMessage}\n`)
+      this.refuse(req, res, 403, this.options.localOnlyMessage)
       return false
     }
 
@@ -87,7 +92,7 @@ export default class BasicAuth {
     const lockedFor = this.lockedOutFor(address)
     if (lockedFor > 0) {
       res.setHeader('Retry-After', String(Math.ceil(lockedFor / 1000)))
-      res.status(429).type('text/plain').send('Too many failed logins, try again later\n')
+      this.refuse(req, res, 429, 'Too many failed logins, try again later')
       return false
     }
 
@@ -109,8 +114,13 @@ export default class BasicAuth {
     }
 
     res.setHeader('WWW-Authenticate', `Basic realm="${realm.replace(/"/g, '')}", charset="UTF-8"`)
-    res.status(401).type('text/plain').send('Login required\n')
+    this.refuse(req, res, 401, 'Login required')
     return false
+  }
+
+  private refuse(req: Request, res: Response, status: number, reason: string) {
+    if (!this.options.errorPage?.(req, res, status, reason))
+      res.status(status).type('text/plain').send(`${reason}\n`)
   }
 
   private async checkLogins(user: string, password: string): Promise<boolean> {

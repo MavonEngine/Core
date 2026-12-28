@@ -15,6 +15,10 @@ const health = {
   physics: {},
 }
 
+const HTML = {
+  headers: { Accept: 'text/html' },
+}
+
 let dir: string
 let http: HttpServer
 
@@ -35,6 +39,7 @@ async function serve(options: HttpServerOptions = {}) {
   await new Promise(resolve => listener.once('listening', resolve))
 
   const served = http.serveClient()
+  http.serveErrorPages()
   const { port } = listener.address() as AddressInfo
 
   return {
@@ -77,17 +82,51 @@ describe('serveClient', () => {
       expect(await (await request('/assets/app.js')).text()).toBe('console.log(1)')
     })
 
-    it('falls back to index.html for page routes', async () => {
+    it('serves index.html for / and the declared routes only', async () => {
+      const { request } = await serve({
+        client: {
+          root: dir,
+          routes: ['/lobby/:id'],
+        },
+      })
+
+      for (const path of [
+        '/',
+        '/?ref=mail',
+        '/lobby/42',
+        '/lobby/42/',
+      ]) {
+        const res = await request(path, HTML)
+        expect(res.status).toBe(200)
+        expect(await res.text()).toBe('<html>game</html>')
+      }
+      for (const path of [
+        '/wordpress/',
+        '/wordpress',
+        '/lobby',
+        '/lobby/42/x',
+        '/assets',
+        '/%E0%A4%A',
+      ])
+        expect((await request(path, HTML)).status).toBeGreaterThanOrEqual(400)
+    })
+
+    it('serves index.html for every page with routes: true', async () => {
+      const { request } = await serve({
+        client: { root: dir, routes: true },
+      })
+
+      expect(await (await request('/any/where', HTML)).text()).toBe('<html>game</html>')
+      expect((await request('/api/nope', HTML)).status).toBe(404)
+    })
+
+    it('serves the client\'s other HTML files without their extension', async () => {
+      writeFileSync(join(dir, 'dist', 'about.html'), '<html>about</html>')
       const { request } = await serve({
         client: { root: dir },
       })
 
-      const res = await request('/lobby/42', {
-        headers: { Accept: 'text/html' },
-      })
-
-      expect(res.status).toBe(200)
-      expect(await res.text()).toBe('<html>game</html>')
+      expect(await (await request('/about', HTML)).text()).toBe('<html>about</html>')
     })
 
     it('leaves missing assets and api routes alone', async () => {
@@ -132,7 +171,11 @@ describe('serveClient', () => {
     writeFileSync(join(dir, 'index.html'), '<html><body><script type="module" src="/main.js"></script></body></html>')
     writeFileSync(join(dir, 'main.js'), 'export const answer = 42')
     const { served, request } = await serve({
-      client: { root: dir, dev: true },
+      client: {
+        root: dir,
+        dev: true,
+        routes: ['/lobby/:id'],
+      },
     })
 
     expect(served).toBe(true)
@@ -143,6 +186,13 @@ describe('serveClient', () => {
     expect(page).toContain('/@vite/client')
 
     expect(await (await request('/main.js')).text()).toContain('answer = 42')
+
+    writeFileSync(join(dir, 'about.html'), '<html><body>about</body></html>')
+    expect(await (await request('/about', HTML)).text()).toContain('about')
+    expect((await request('/lobby/42', HTML)).status).toBe(200)
+    const missing = await request('/wordpress/', HTML)
+    expect(missing.status).toBe(404)
+    expect(await missing.text()).toContain('Page not found')
     expect(await (await request('/api/game/health')).json()).toEqual(health)
   }, 20000)
 })
