@@ -55,9 +55,9 @@
     "@tweakpane/plugin-essentials": "^0.2.1",
     "@wavesurfer/react": "^1.0.12",
     "@xyflow/react": "^13.1.0",
-    "react-resizable-panels": "^4.27.5",
+    "react-resizable-panels": "^4.28.1",
     "react-rnd": "^10.5.6",
-    "wavesurfer.js": "^8.1.2"
+    "wavesurfer.js": "^8.1.6"
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",

@@ -12,7 +12,7 @@
   "dependencies": {
     "@geckos.io/client": "^3.0.2",
     "@template/server": "*",
-    "vue": "^3.5.47"
+    "vue": "^3.5.48"
   },
   "devDependencies": {
     "@tweakpane/plugin-essentials": "^0.2.1",
