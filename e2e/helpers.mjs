@@ -139,6 +139,27 @@ export function snapshotFiles(paths) {
   }
 }
 
+/**
+ * Open the editor with `.`, pressing it again until the editor exists. The template only listens for the key once
+ * `import('@mavonengine/editor')` resolves, which the dev server builds from source first: on a slow runner that can
+ * be after the scene loaded, and a press before it does nothing. The key's handler constructs the editor, which sets
+ * `Game.editor` right away, and a press resolves once the page handled it, so a press that was lost can't open a second one
+ */
+export async function openEditor(page, timeout = 120000) {
+  const started = Date.now()
+  while (true) {
+    await page.keyboard.press('Period')
+    if (await page.evaluate(() => !!window.Game.editor))
+      break
+    if (Date.now() - started > timeout)
+      throw new Error(`the editor did not open within ${timeout / 1000}s of pressing . (its key listener never registered)`)
+    await delay(500)
+  }
+  const waited = (Date.now() - started) / 1000
+  if (waited > 1)
+    log(`  the editor's key listener took ${waited.toFixed(1)}s to register`)
+}
+
 /** How long the editor's UI may take to load: it is built from source by the dev server, next to a game that renders in software */
 const EDITOR_UI_TIMEOUT = 120000
 

@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { chromium } from 'playwright-core'
-import { base, check, chrome, cli, log, PORT, run, startServer, template, waitForEditorUi } from '../helpers.mjs'
+import { base, check, chrome, cli, log, openEditor, PORT, run, startServer, template, waitForEditorUi } from '../helpers.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const screenshots = join(here, 'screenshots')
@@ -220,7 +220,10 @@ async function main() {
     const shot = await call('client_screenshot', { maxWidth: 600 })
     const image = Buffer.from(shot.content[0].data, 'base64')
     writeFileSync(join(screenshots, 'client.jpg'), image)
-    check(shot.content[0].type === 'image' && image[0] === 0xFF && image[1] === 0xD8 && image.length > 5000, `client_screenshot returns a JPEG (${image.length} bytes, ${shot.content[1].text})`)
+    // Not checked by size: a slow runner can take it while the camera still looks at the bare ground, which
+    // compresses to under 5kB, where a fast one has the sky and trees in view (about 9kB)
+    const whole = image[0] === 0xFF && image[1] === 0xD8 && image.at(-2) === 0xFF && image.at(-1) === 0xD9
+    check(shot.content[0].type === 'image' && whole && image.length > 1000 && shot.content[1].text.startsWith('600x'), `client_screenshot returns a whole JPEG of the width asked for (${image.length} bytes, ${shot.content[1].text})`)
 
     // A CI runner without a GPU renders a few frames a second, so the count only has to show that frames were recorded
     const traced = await data('client_trace', { durationMs: 3000, savePath: join(screenshots, 'trace.json') })
@@ -236,8 +239,7 @@ async function main() {
     await editor.goto(base)
     await waitFor(editor, () => window.Game?.activeScene?.name === 'main')
     await editor.locator('canvas').click({ position: { x: 600, y: 400 }, force: true })
-    await editor.keyboard.press('Period')
-    await waitFor(editor, () => !!window.Game.editor)
+    await openEditor(editor)
 
     let both
     for (let tries = 0; tries < 20; tries++) {
