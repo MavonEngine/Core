@@ -19,7 +19,7 @@ import process from 'node:process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
-import { base, check, chrome, log, run, snapshotFiles, startServer, template, waitForEditorUi } from '../helpers.mjs'
+import { base, check, chrome, log, openEditor, run, snapshotFiles, startServer, template, waitForEditorUi } from '../helpers.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const screenshots = join(here, 'screenshots')
@@ -107,8 +107,8 @@ async function main() {
     check(before.players.length === 2, 'both clients are players before the editor opens')
 
     await editor.locator('canvas').click({ position: { x: 700, y: 450 } })
-    await editor.keyboard.press('Period')
-    await waitFor(editor, () => !!window.Game.editor && document.title === 'MavonEngine | Editor')
+    await openEditor(editor)
+    await waitFor(editor, () => document.title === 'MavonEngine | Editor')
     await delay(1000)
 
     const after = await (await fetch(`${base}/api/game/metrics`)).json()
@@ -153,9 +153,8 @@ async function main() {
     await watcher.goto(base)
     await waitFor(watcher, () => window.Game?.activeScene?.name === 'main')
     await watcher.locator('canvas').click({ position: { x: 700, y: 450 }, force: true })
-    await watcher.keyboard.press('Period')
-    // A third WebGL page on a Windows runner's software GL: opening the editor and connecting can take well over 30s
-    await waitFor(watcher, () => !!window.Game.editor, undefined, 120000)
+    // A third WebGL page on a Windows runner's software GL: the editor's key listener can take well over 30s to register
+    await openEditor(watcher)
     check(true, 'the editor opens from the main menu')
     await waitFor(watcher, () => (window.Game.world.entities.items.get('trees')?.instancedMeshes?.[0]?.count ?? 0) === 40, undefined, 120000)
     check(true, 'it connects anyway and shows the trees the server seeded')
