@@ -1,12 +1,13 @@
 import type { AdminApi } from '@mavonengine/core/Plugins/types'
 import type { Express, Request, RequestHandler, Response } from 'express'
 import type AuthStore from './store'
-import type { AccountListing, AccountQuery } from './store'
+import type { AccountColumns, AccountListing, AccountQuery } from './store'
 import { escapeHtml } from './pages'
 
 /**
  * The plugin's pages in the game server's admin panel (`/admin/accounts/`): every account with how it logs in, its
- * sessions and whether it is online, searchable, with buttons to disable, enable and log out. Plain HTML forms, no
+ * sessions and whether it is online, searchable and filtered by column, with buttons to disable, enable and log out.
+ * Plain HTML forms, no
  * script, behind the panel's login.
  */
 
@@ -18,6 +19,8 @@ export interface AdminPageDeps {
   endSessions(accountId: string): Promise<number>
   /** Open game connections of an account */
   online(accountId: string): number
+  /** Ids of the accounts with open game connections */
+  onlineIds(): string[]
   /** Open game connections of every account */
   onlineTotal(): number
   logger?: { info(message: string): void, warn(message: string): void } | null
@@ -26,7 +29,34 @@ export interface AdminPageDeps {
 export const ADMIN_PAGE = 'accounts'
 export const PAGE_SIZE = 50
 
-const MAX_FORM_BYTES = 4096
+// Room for a page's address with every filter filled in
+const MAX_FORM_BYTES = 16384
+const MAX_FILTER_LENGTH = 200
+const FILTER_FORM = 'accounts-filter'
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+
+/** The choices of the columns with a select, by value */
+const EMAIL_STATUS = { verified: 'Verified', unverified: 'Unverified', none: 'No email' }
+const SESSIONS = { some: 'Logged in', none: 'None' }
+const STATUS = { online: 'Online', offline: 'Offline', disabled: 'Disabled' }
+
+/** What the filter row needs on top of the panel's stylesheet, whose inputs are too wide for a column */
+const ADMIN_PAGE_CSS = `.auth-filters th {
+  vertical-align: top;
+}
+
+.auth-filters .adm-input {
+  display: block;
+  width: 100%;
+  min-width: 7rem;
+  padding: 0.25rem 0.4rem;
+}
+
+.auth-filters .adm-input + .adm-input {
+  margin-top: 0.25rem;
+}
+`
+
 const ACTIONS = ['disable', 'enable', 'logout'] as const
 type Action = typeof ACTIONS[number]
 
@@ -169,21 +199,90 @@ function accountRow(account: AccountListing, online: number, actionBase: string,
     </tr>`
 }
 
-async function renderAccounts(req: Request, admin: AdminApi, deps: AdminPageDeps, filter?: AccountQuery['filter']): Promise<{ html: string, title?: string }> {
+/** A text of the query string, trimmed, or undefined without one */
+function textParam(req: Request, name: string): string | undefined {
+  const value = req.query[name]
+  return typeof value === 'string'
+    ? value.trim().slice(0, MAX_FILTER_LENGTH) || undefined
+    : undefined
+}
+
+function choiceParam<T extends string>(req: Request, name: string, choices: Record<T, string>): T | undefined {
+  const value = textParam(req, name)
+  return value !== undefined && Object.hasOwn(choices, value)
+    ? value as T
+    : undefined
+}
+
+function dayParam(req: Request, name: string): string | undefined {
+  const value = textParam(req, name)
+  return value && DAY_RE.test(value) && !Number.isNaN(Date.parse(value))
+    ? value
+    : undefined
+}
+
+/** The column filters in the page's address, without those that make no sense */
+function columnFilters(req: Request) {
+  return {
+    name: textParam(req, 'name'),
+    login: textParam(req, 'login'),
+    email: textParam(req, 'email'),
+    emailStatus: choiceParam(req, 'emailStatus', EMAIL_STATUS),
+    sessions: choiceParam(req, 'sessions', SESSIONS),
+    status: choiceParam(req, 'status', STATUS),
+    createdFrom: dayParam(req, 'createdFrom'),
+    createdTo: dayParam(req, 'createdTo'),
+    lastLoginFrom: dayParam(req, 'lastLoginFrom'),
+    lastLoginTo: dayParam(req, 'lastLoginTo'),
+  } satisfies AccountColumns
+}
+
+/** The table's second heading row: a filter for each column, part of the search form above the table */
+function filterRow(columns: ReturnType<typeof columnFilters>): string {
+  const input = (name: keyof typeof columns, label: string, type = 'search') =>
+    `<input class="adm-input" form="${FILTER_FORM}" type="${type}" name="${name}" value="${escapeHtml(columns[name] ?? '')}" aria-label="${label}" title="${label}"${type === 'search'
+      ? ' placeholder="Contains"'
+      : ''}>`
+  const select = (name: keyof typeof columns, label: string, choices: Record<string, string>) =>
+    `<select class="adm-input" form="${FILTER_FORM}" name="${name}" aria-label="${label}"><option value="">All</option>${Object.entries(choices).map(([value, text]) =>
+      `<option value="${value}"${columns[name] === value
+        ? ' selected'
+        : ''}>${text}</option>`).join('')}</select>`
+
+  return `<tr class="auth-filters">
+      <th>${input('name', 'Filter by name or id')}</th>
+      <th>${input('login', 'Filter by username or login provider')}</th>
+      <th>${input('email', 'Filter by email')}${select('emailStatus', 'Filter by email status', EMAIL_STATUS)}</th>
+      <th>${select('sessions', 'Filter by sessions', SESSIONS)}</th>
+      <th>${select('status', 'Filter by status', STATUS)}</th>
+      <th>${input('createdFrom', 'Created from (UTC)', 'date')}${input('createdTo', 'Created until (UTC)', 'date')}</th>
+      <th>${input('lastLoginFrom', 'Last login from (UTC)', 'date')}${input('lastLoginTo', 'Last login until (UTC)', 'date')}</th>
+      <th><button type="submit" form="${FILTER_FORM}" class="adm-button">Filter</button></th>
+    </tr>`
+}
+
+async function renderAccounts(req: Request, admin: AdminApi, deps: AdminPageDeps, filter?: AccountQuery['filter']): Promise<{ html: string, styles?: string[] }> {
   const store = deps.store()
   if (!store) {
     return { html: `<div class="adm-page"><p class="adm-notice adm-danger">Accounts are unavailable: the auth plugin has no database. Install a database plugin such as <code>@mavonengine/sqlite</code>.</p></div>` }
   }
 
-  const search = typeof req.query.q === 'string'
-    ? req.query.q.trim().slice(0, 200)
-    : ''
+  const search = textParam(req, 'q') ?? ''
+  const columns = columnFilters(req)
+  const filtered = Object.values(columns).some(value => value !== undefined)
   const offset = Math.max(0, Math.floor(Number(req.query.offset) || 0))
   const pageUrl = `${admin.url(filter
     ? `${ADMIN_PAGE}/${filter}`
     : ADMIN_PAGE)}/`
   const [{ accounts, total }, stats] = await Promise.all([
-    store.listAccounts(PAGE_SIZE, offset, { search: search || undefined, filter }),
+    store.listAccounts(PAGE_SIZE, offset, {
+      search: search || undefined,
+      filter,
+      columns: {
+        ...columns,
+        onlineIds: deps.onlineIds(),
+      },
+    }),
     store.stats(),
   ])
 
@@ -191,7 +290,7 @@ async function renderAccounts(req: Request, admin: AdminApi, deps: AdminPageDeps
     ? NOTICES[req.query.notice]?.(req)
     : undefined
   // Where an action sends the admin back to: this page as it is, without the notice of the last action
-  const back = `${pageUrl}${queryString({ q: search, offset })}`
+  const back = `${pageUrl}${queryString({ q: search, ...columns, offset })}`
   const actionBase = admin.url(`${ADMIN_PAGE}/actions`)
 
   const from = total === 0
@@ -201,22 +300,25 @@ async function renderAccounts(req: Request, admin: AdminApi, deps: AdminPageDeps
   const previous = offset > 0
     ? `${pageUrl}${queryString({
       q: search,
+      ...columns,
       offset: Math.max(0, offset - PAGE_SIZE),
     })}`
     : undefined
   const next = to < total
-    ? `${pageUrl}${queryString({ q: search, offset: offset + PAGE_SIZE })}`
+    ? `${pageUrl}${queryString({ q: search, ...columns, offset: offset + PAGE_SIZE })}`
     : undefined
   const pagerLink = (href: string | undefined, label: string) => href
     ? `<a class="adm-button" href="${escapeHtml(href)}">${label}</a>`
     : `<a class="adm-button" aria-disabled="true">${label}</a>`
 
-  const empty = search
-    ? `No accounts match “${escapeHtml(search)}”.`
-    : filter === 'guests'
-      ? 'No guest accounts.'
-      : filter === 'disabled'
-        ? 'No disabled accounts.'
+  const empty = filtered
+    ? 'No accounts match these filters.'
+    : search
+      ? `No accounts match “${escapeHtml(search)}”.`
+      : filter
+        ? `No ${filter === 'guests'
+          ? 'guest'
+          : filter} accounts.`
         : 'No accounts yet.'
 
   const html = `<div class="adm-page">
@@ -232,20 +334,21 @@ async function renderAccounts(req: Request, admin: AdminApi, deps: AdminPageDeps
     ${card('Guests', stats.guests)}
     ${card('Disabled', stats.disabled)}
   </div>`}
-  <form class="adm-toolbar" method="get" action="${escapeHtml(pageUrl)}" role="search">
+  <form class="adm-toolbar" id="${FILTER_FORM}" method="get" action="${escapeHtml(pageUrl)}" role="search">
     <input class="adm-input" type="search" name="q" value="${escapeHtml(search)}" placeholder="Name, email, username or id" aria-label="Search accounts">
     <button type="submit" class="adm-button adm-button-primary">Search</button>
-    ${search
+    ${search || filtered
       ? `<a class="adm-button" href="${escapeHtml(pageUrl)}">Clear</a>`
       : ''}
     <span class="adm-spacer"></span>
     <span class="adm-muted">${from}–${to} of ${total}</span>
   </form>
-  ${accounts.length
+  ${accounts.length || filtered
     ? `<div class="adm-table-wrap"><table class="adm-table">
-    <thead><tr><th>Name</th><th>Login</th><th>Email</th><th>Sessions</th><th>Status</th><th>Created</th><th>Last login</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>Login</th><th>Email</th><th>Sessions</th><th>Status</th><th>Created</th><th>Last login</th><th></th></tr>
+    ${filterRow(columns)}</thead>
     <tbody>
-    ${accounts.map(account => accountRow(account, deps.online(account.id), actionBase, back)).join('\n    ')}
+    ${accounts.map(account => accountRow(account, deps.online(account.id), actionBase, back)).join('\n    ') || `<tr><td colspan="8" class="adm-muted">${empty}</td></tr>`}
     </tbody>
   </table></div>`
     : `<p class="adm-muted">${empty}</p>`}
@@ -254,11 +357,14 @@ async function renderAccounts(req: Request, admin: AdminApi, deps: AdminPageDeps
     : ''}
 </div>`
 
-  return { html }
+  return {
+    html,
+    styles: [`${admin.url(ADMIN_PAGE)}/style.css`],
+  }
 }
 
 /**
- * Add the Accounts page, with Guests and Disabled below it, and the routes its buttons post to.
+ * Add the Accounts page, with Registered, Guests and Disabled below it, and the routes its buttons post to.
  */
 export function mountAdminPages(app: Express, admin: AdminApi, deps: AdminPageDeps): void {
   const base = admin.url(ADMIN_PAGE)
@@ -269,6 +375,11 @@ export function mountAdminPages(app: Express, admin: AdminApi, deps: AdminPageDe
     icon: 'users',
     order: 20,
     children: [
+      {
+        label: 'Registered',
+        href: 'registered',
+        render: req => renderAccounts(req, admin, deps, 'registered'),
+      },
       {
         label: 'Guests',
         href: 'guests',
@@ -281,6 +392,13 @@ export function mountAdminPages(app: Express, admin: AdminApi, deps: AdminPageDe
       },
     ],
     render: req => renderAccounts(req, admin, deps),
+  })
+
+  app.get(`${base}/style.css`, describe({
+    summary: 'Stylesheet of the admin panel\'s account pages',
+    response: 'CSS',
+  }), (_req, res) => {
+    res.type('text/css').send(ADMIN_PAGE_CSS)
   })
 
   // Under the panel's path, so behind its login already
