@@ -10,7 +10,7 @@ Documentation: [Game server monitoring dashboard](https://mavonengine.com/toolin
 npx @mavonengine/cli install @mavonengine/http-monitoring
 ```
 
-Then open `http://<your server>:8050/admin/monitoring/`: the dashboard is a page of the game server's admin panel, with its tabs in the panel's sidebar. `/monitoring/` leads there. On a `@mavonengine/core` from before the admin panel, or with `standalone: true`, it is served as a page of its own at `/monitoring/`.
+Then open `http://<your server>:8050/admin/monitoring/`: the dashboard is a page of the game server's admin panel, with its tabs in the panel's sidebar. `/monitoring/` leads there. With `standalone: true` it is served as a page of its own at `/monitoring/`.
 
 ## Logging in
 
@@ -88,4 +88,4 @@ The page's own polling is left out of the HTTP tab, like the CLI dashboard's is.
 
 Keys: `1`–`4` switch tabs, `r` refreshes now, and on the Players tab the arrow keys (or `j`/`k`) select a player and `Esc` clears the selection.
 
-Needs a `@mavonengine/core` release with engine plugins (0.0.22 or newer).
+Needs `@mavonengine/core` 0.0.33 or newer.

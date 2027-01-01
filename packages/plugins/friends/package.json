@@ -1,7 +1,7 @@
 {
   "name": "@mavonengine/friends",
   "type": "module",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "MavonEngine plugin: friends for a multiplayer game, with requests, blocks, who is online and logic graph nodes",
   "license": "MIT",
   "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/friends",

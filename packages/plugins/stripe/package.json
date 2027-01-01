@@ -1,7 +1,7 @@
 {
   "name": "@mavonengine/stripe",
   "type": "module",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "MavonEngine plugin: subscriptions and one-off purchases by Stripe for the accounts of @mavonengine/auth, with Checkout, the customer portal, webhooks and an admin panel page",
   "license": "MIT",
   "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/stripe",
