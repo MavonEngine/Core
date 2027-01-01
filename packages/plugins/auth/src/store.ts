@@ -51,8 +51,32 @@ export interface AccountListing extends Account {
 export interface AccountQuery {
   /** Part of the name, email or username, in any case, or the whole id */
   search?: string
-  /** Only guests, or only disabled accounts */
-  filter?: 'guests' | 'disabled'
+  /** Only accounts that aren't guests, only guests, or only disabled accounts */
+  filter?: 'registered' | 'guests' | 'disabled'
+  /** What each column has to match, all of them */
+  columns?: AccountColumns
+}
+
+/** Filters by column. Texts match a part, in any case */
+export interface AccountColumns {
+  /** Part of the name, or the whole id */
+  name?: string
+  /** Part of the username, or of a provider it logs in with, e.g. `google` */
+  login?: string
+  email?: string
+  /** Whether its email is confirmed, or it has none */
+  emailStatus?: 'verified' | 'unverified' | 'none'
+  /** With or without sessions that haven't run out */
+  sessions?: 'some' | 'none'
+  /** A disabled account is neither online nor offline. The store doesn't know who is online: see `onlineIds` */
+  status?: 'online' | 'offline' | 'disabled'
+  /** Ids of the accounts in the game, for `status` */
+  onlineIds?: string[]
+  /** Days in UTC, `2026-11-22`, both included */
+  createdFrom?: string
+  createdTo?: string
+  lastLoginFrom?: string
+  lastLoginTo?: string
 }
 
 export interface AccountStats {
@@ -65,6 +89,18 @@ export interface AccountStats {
 
 /** Escapes LIKE's wildcards with `!`, which every database takes as an ESCAPE character */
 const LIKE_SPECIAL_RE = /[!%_]/g
+
+/** A LIKE pattern for `text` anywhere in a lowercased column */
+function containing(text: string): string {
+  return `%${text.toLowerCase().replace(LIKE_SPECIAL_RE, c => `!${c}`)}%`
+}
+
+/** The day after `day`, both like `2026-11-22` */
+function dayAfter(day: string): string {
+  const date = new Date(`${day}T00:00:00.000Z`)
+  date.setUTCDate(date.getUTCDate() + 1)
+  return date.toISOString().slice(0, 10)
+}
 
 /** Names of the plugin's tables, from `ctx.table()` */
 export type TableNames = (name: 'accounts' | 'identities' | 'sessions' | 'tokens') => string
@@ -493,6 +529,82 @@ export default class AuthStore {
     return ids.length
   }
 
+  /** `qb` on the accounts table, with only the accounts that match every column filter */
+  private whereColumns<Q extends WhereInterface<Record<string, AccountRecord>, string>>(qb: Q, columns: AccountColumns): Q {
+    let q = qb
+    const name = columns.name?.trim()
+    if (name) {
+      q = q.where(eb => eb.or([
+        eb('id', '=', name),
+        sql<boolean>`lower(name) like ${containing(name)} escape '!'`,
+      ])) as Q
+    }
+
+    const login = columns.login?.trim()
+    if (login) {
+      const pattern = containing(login)
+      // Of other providers only their name: their user ids aren't shown either
+      const matching = rowsOf<IdentityRecord>(this.db).selectFrom(this.table('identities')).select('account_id').where(eb => eb.or([
+        eb.and([
+          eb('provider', '=', 'password'),
+          sql<boolean>`external_id like ${pattern} escape '!'`,
+        ]),
+        eb.and([
+          eb('provider', '!=', 'password'),
+          sql<boolean>`lower(provider) like ${pattern} escape '!'`,
+        ]),
+      ]))
+      q = q.where('id', 'in', matching) as Q
+    }
+
+    const email = columns.email?.trim()
+    if (email)
+      q = q.where(sql<boolean>`email_key like ${containing(email)} escape '!'`) as Q
+    if (columns.emailStatus === 'none') {
+      q = q.where('email_key', 'is', null) as Q
+    }
+    else if (columns.emailStatus) {
+      q = q.where('email_key', 'is not', null).where('email_verified_at', columns.emailStatus === 'verified'
+        ? 'is not'
+        : 'is', null) as Q
+    }
+
+    if (columns.sessions) {
+      const live = rowsOf<SessionRecord>(this.db).selectFrom(this.table('sessions')).select('account_id').where('expires_at', '>', this.now().toISOString())
+      q = q.where('id', columns.sessions === 'some'
+        ? 'in'
+        : 'not in', live) as Q
+    }
+
+    if (columns.status === 'disabled') {
+      q = q.where('disabled_at', 'is not', null) as Q
+    }
+    else if (columns.status) {
+      const online = columns.onlineIds ?? []
+      q = q.where('disabled_at', 'is', null) as Q
+      // Not every database takes an empty list
+      if (online.length) {
+        q = q.where('id', columns.status === 'online'
+          ? 'in'
+          : 'not in', online) as Q
+      }
+      else if (columns.status === 'online') {
+        q = q.where(sql<boolean>`1 = 0`) as Q
+      }
+    }
+
+    // ISO times sort after the day they start with, and before the next one
+    if (columns.createdFrom)
+      q = q.where('created_at', '>=', columns.createdFrom) as Q
+    if (columns.createdTo)
+      q = q.where('created_at', '<', dayAfter(columns.createdTo)) as Q
+    if (columns.lastLoginFrom)
+      q = q.where('last_login_at', '>=', columns.lastLoginFrom) as Q
+    if (columns.lastLoginTo)
+      q = q.where('last_login_at', '<', dayAfter(columns.lastLoginTo)) as Q
+    return q
+  }
+
   /** A page of accounts, newest first, with how they log in and how many sessions they have */
   async listAccounts(limit: number, offset: number, query: AccountQuery = {}): Promise<{ accounts: AccountListing[], total: number }> {
     const accounts = this.table('accounts')
@@ -500,12 +612,14 @@ export default class AuthStore {
     // where() gives the same kind of query back
     const where = <Q extends WhereInterface<Record<string, AccountRecord>, string>>(qb: Q): Q => {
       let q = qb
-      if (query.filter === 'guests')
+      if (query.filter === 'registered')
+        q = q.where('guest', '=', 0) as Q
+      else if (query.filter === 'guests')
         q = q.where('guest', '=', 1) as Q
       else if (query.filter === 'disabled')
         q = q.where('disabled_at', 'is not', null) as Q
       if (search) {
-        const pattern = `%${search.toLowerCase().replace(LIKE_SPECIAL_RE, c => `!${c}`)}%`
+        const pattern = containing(search)
         const usernames = rowsOf<IdentityRecord>(this.db).selectFrom(this.table('identities')).select('account_id').where('provider', '=', 'password').where(sql<boolean>`external_id like ${pattern} escape '!'`)
         q = q.where(eb => eb.or([
           eb('id', '=', search),
@@ -514,7 +628,9 @@ export default class AuthStore {
           eb('id', 'in', usernames),
         ])) as Q
       }
-      return q
+      return query.columns
+        ? this.whereColumns(q, query.columns)
+        : q
     }
 
     const rows = await where(rowsOf<AccountRecord>(this.db).selectFrom(accounts).selectAll()).orderBy('created_at', 'desc').orderBy('id').limit(limit).offset(offset).execute()

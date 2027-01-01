@@ -1,3 +1,4 @@
+import type { AccountColumns } from '../src/store'
 import { runPluginMigrations } from '@mavonengine/core/Plugins/Database/migrate'
 import { tableName } from '@mavonengine/core/Plugins/Database/tables'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -176,6 +177,63 @@ describe('auth store', () => {
       disabled: 1,
       sessions: 1,
     })
+  })
+
+  it('filters accounts by column, all of them at once', async () => {
+    const ada = await store.createAccount('Ada', { email: 'ada@example.com', emailVerified: true })
+    await store.addIdentity({
+      provider: 'password',
+      externalId: 'countess',
+      accountId: ada.id,
+      secret: 'x',
+    })
+    now = new Date('2026-11-16T23:59:59.999Z')
+    const bob = await store.createAccount('Bob', { email: 'bob@example.com' })
+    await store.addIdentity({
+      provider: 'google',
+      externalId: 'countess-at-google',
+      accountId: bob.id,
+      secret: null,
+    })
+    await store.createSession(bob.id, DAY)
+    now = new Date('2026-11-17T00:00:00.000Z')
+    const cleo = await store.createAccount('Cleo')
+    await store.setDisabled(cleo.id, true)
+    await store.createAccount('Guest-1', { guest: true })
+
+    const names = async (columns: AccountColumns) => (await store.listAccounts(10, 0, { filter: 'registered', columns })).accounts.map(a => a.name).sort()
+    expect(await names({})).toEqual(['Ada', 'Bob', 'Cleo'])
+    expect(await names({ name: 'B' })).toEqual(['Bob'])
+    expect(await names({ name: cleo.id })).toEqual(['Cleo'])
+    expect(await names({ name: '%' })).toEqual([])
+    expect(await names({ login: 'Count' })).toEqual(['Ada'])
+    expect(await names({ login: 'google' })).toEqual(['Bob'])
+    expect(await names({ email: 'EXAMPLE' })).toEqual(['Ada', 'Bob'])
+    expect(await names({ emailStatus: 'verified' })).toEqual(['Ada'])
+    expect(await names({ emailStatus: 'unverified' })).toEqual(['Bob'])
+    expect(await names({ emailStatus: 'none' })).toEqual(['Cleo'])
+    expect(await names({ sessions: 'some' })).toEqual(['Bob'])
+    expect(await names({ sessions: 'none' })).toEqual(['Ada', 'Cleo'])
+    // Disabled comes before online, as the list shows it
+    expect(await names({
+      status: 'online',
+      onlineIds: [ada.id, cleo.id],
+    })).toEqual(['Ada'])
+    expect(await names({
+      status: 'offline',
+      onlineIds: [ada.id],
+    })).toEqual(['Bob'])
+    expect(await names({ status: 'online', onlineIds: [] })).toEqual([])
+    expect(await names({ status: 'offline' })).toEqual(['Ada', 'Bob'])
+    expect(await names({ status: 'disabled' })).toEqual(['Cleo'])
+    expect(await names({ createdFrom: '2026-11-16', createdTo: '2026-11-16' })).toEqual(['Bob'])
+    expect(await names({ createdFrom: '2026-11-17' })).toEqual(['Cleo'])
+    expect(await names({ lastLoginFrom: '2026-11-16', lastLoginTo: '2026-11-16' })).toEqual(['Bob'])
+    expect(await names({ email: 'example', sessions: 'none' })).toEqual(['Ada'])
+    expect((await store.listAccounts(1, 0, {
+      filter: 'registered',
+      columns: { email: 'example' },
+    })).total).toBe(2)
   })
 
   it('makes guest accounts and turns them into full ones with the same id', async () => {

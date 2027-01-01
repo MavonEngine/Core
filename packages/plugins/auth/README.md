@@ -264,6 +264,8 @@ The admin routes ask for the server's admin token (`Authorization: Bearer <admin
 | `POST /api/auth/accounts/:id/enable` | It can log in again |
 | `DELETE /api/auth/accounts/:id/sessions` | Logs it out everywhere and closes its connections. `{ ended }` |
 
+The server's admin panel has the same under **Accounts** (`/admin/accounts/`), with pages for only registered accounts, only guests and only disabled ones. Each can be searched, and filtered by column with the row below the table's headings: name, login, email, sessions, status, and the days (UTC) accounts were created or last logged in.
+
 The tables are `auth_accounts`, `auth_identities`, `auth_sessions` and `auth_tokens` (mailed links, by the hash of their token only), and show in the dashboard's Database tab.
 
 ## Login plugins
