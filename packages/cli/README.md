@@ -135,6 +135,14 @@ npx @mavonengine/cli asset:publish @mavonengine/mail
 
 They go to `resources/<package>/`, here `resources/@mavonengine/mail/layout.html`. The plugin uses your copy from then on, so change it there and commit it. Files you have already are kept, so publishing again after an update only adds the plugin's new files. `--force` replaces yours with the plugin's.
 
+The engine's error pages are published the same way:
+
+```sh
+npx @mavonengine/cli asset:publish @mavonengine/core
+```
+
+`resources/@mavonengine/core/errors/` then has a page per status, such as `404.html` and `500.html`, see [Error pages](https://github.com/MavonEngine/Core/tree/dev/packages/core#error-pages). Delete the ones you don't change, so they stay the engine's.
+
 A plugin offers files with `"publish": "<directory>"` under `mavonengine` in its `package.json`, and finds your copy with `ctx.publishedFile('<file>')`.
 
 | Option | Default | |
@@ -320,7 +328,7 @@ const server = new MyServer(logger, physicsWorld, {
 })
 ```
 
-- With no token, the endpoint only answers requests from localhost.
+- With no token, the endpoint only answers requests to and from localhost that no reverse proxy passed on and no other site's page made.
 - With `NODE_ENV=production` and no token, the endpoint is turned off.
 - The server's [admin token](#admin-token) is taken as well, and turns the endpoint on in production by itself.
 - Set `metrics.enabled: false` to turn it off everywhere.
@@ -334,11 +342,28 @@ A game server has one admin token, for everything that changes it or tells what 
 MAVONENGINE_ADMIN_TOKEN=… npm start
 ```
 
-or `adminToken` in the server's options. Requests send it as `Authorization: Bearer <token>`. Without a token, admin routes only answer requests from localhost.
+or `adminToken` in the server's options. Requests send it as `Authorization: Bearer <token>`. Without a token, admin routes only answer requests to and from localhost that no reverse proxy passed on and no other site's page made, and none at all with `NODE_ENV=production`: behind a proxy on the same machine, everyone's requests come from localhost.
 
 - It also reads the metrics, so the dashboard and `mavonengine mcp` take it for `--token`. The metrics token stays read-only: it administers nothing.
 - [`@mavonengine/chat`](../plugins/chat) guards its admin API with it, and [`@mavonengine/http-monitoring`](../plugins/http-monitoring) takes it as the password of its login.
 - The Routes tab shows which routes ask for it.
+
+Behind a reverse proxy on the same machine, have the HTTP server listen on localhost only, so its port can't be reached around the proxy: `MAVONENGINE_HTTP_HOST=127.0.0.1`, or `httpHost` in the server's options. By default it listens on every address. The game's own traffic is UDP and isn't affected.
+
+Set `NODE_ENV=production` on any server others can reach. A proxy that doesn't say it passed a request on can't be told from a request made on the machine, and nginx's `proxy_pass` doesn't by itself. Have it say so:
+
+```nginx
+proxy_set_header Host $host;
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+```
+
+and set Express's `trust proxy` in the server's `onHttp()`. Failed logins to the admin panel are counted by `req.ip`, so without it they are all counted for the proxy, and anyone's wrong passwords lock everyone out. The HTTP request log shows the proxy's address for everyone without it, too:
+
+```ts
+app.set('trust proxy', 'loopback')
+```
+
+`'loopback'` trusts a proxy on the same machine only. Don't set it to `true`: visitors could then make up their address.
 
 ## `mavonengine mcp`
 

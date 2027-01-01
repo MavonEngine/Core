@@ -40,7 +40,7 @@ import { tableName } from '../../Plugins/Database/tables'
 import { loadServerPlugins } from '../../Plugins/loadServerPlugins'
 import PluginHost from '../../Plugins/PluginHost'
 import { APP_URL_ENV, parseAppUrl, pluginInfos, readConfig } from '../../Plugins/ProjectConfig'
-import { publishedFile } from '../../Plugins/publish'
+import { ENGINE_PACKAGE, publishedFile } from '../../Plugins/publish'
 import { registerSkyServer } from '../../Prefab/Sky/skyServer'
 import DatabaseQueueDriver, { QUEUE_PACKAGE, queueMigrations } from '../../Queue/drivers/DatabaseQueueDriver'
 import Queue from '../../Queue/Queue'
@@ -55,7 +55,7 @@ import Player from '../Entities/Player'
 import { accountOf, identityOf, isIdentity } from '../identity'
 import NetworkedGameObject from '../NetworkedGameObject'
 import { ClientCommand, ServerCommand } from './Commands'
-import HttpServer, { ADMIN_TOKEN_ENV } from './Http/HttpServer'
+import HttpServer, { ADMIN_TOKEN_ENV, HTTP_HOST_ENV } from './Http/HttpServer'
 import LatencySimulator from './LatencySimulator'
 import DatabaseInspector from './Stats/DatabaseInspector'
 import LogBuffer from './Stats/LogBuffer'
@@ -79,9 +79,16 @@ export interface ServerOptions {
   httpPort?: number
 
   /**
+   * The address the HTTP server listens on, also read from `MAVONENGINE_HTTP_HOST`. Default every address of the
+   * machine. `127.0.0.1` behind a reverse proxy on the same machine, so the port can't be reached around it. The game
+   * socket's own traffic is UDP and isn't affected.
+   */
+  httpHost?: string
+
+  /**
    * The admin token of this server, also read from `MAVONENGINE_ADMIN_TOKEN`. It is what `server.http.requireAdmin`
    * and `ctx.requireAdmin` of plugins ask for, as `Authorization: Bearer <token>`, and the metrics endpoints take it too.
-   * Without one, admin routes only answer requests from localhost.
+   * Without one, admin routes only answer requests from localhost, and none in production.
    */
   adminToken?: string
 
@@ -369,6 +376,7 @@ export default abstract class Server<TClient extends GameObject> implements Serv
     this.metrics = new ServerMetrics(this, this.logger, this.options.metrics)
     this.http = new HttpServer(this.logger, this.metrics, {
       port: this.options.httpPort,
+      host: this.options.httpHost ?? process.env[HTTP_HOST_ENV],
       adminToken: this.options.adminToken ?? process.env[ADMIN_TOKEN_ENV],
       metrics: this.options.metrics,
       logs: this.logs,
@@ -380,6 +388,12 @@ export default abstract class Server<TClient extends GameObject> implements Serv
       database: new DatabaseInspector(this),
       admin: this.options.admin,
       appName: () => this.appName,
+      publishedFile: (path) => {
+        const root = this.projectRoot
+        return root
+          ? publishedFile(root, ENGINE_PACKAGE, path)
+          : undefined
+      },
     })
 
     this.gameSocket.onConnection((channel) => {
@@ -1448,8 +1462,9 @@ export default abstract class Server<TClient extends GameObject> implements Serv
 
     this.plugins.runAround('http', asPlugin, this.httpServer)
 
-    // Last, because the client answers every page request the routes above leave
+    // Last, because the client and then the error pages answer the page requests the routes above leave
     const servesClient = this.http.serveClient() && !!this.http.server
+    this.http.serveErrorPages()
     if (servesClient) {
       // geckos matches its /.wrtc/v2 routes anywhere in the path, so this also answers a client
       // that connects through a /socket prefix, like the template does

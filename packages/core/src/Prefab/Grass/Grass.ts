@@ -306,14 +306,14 @@ export default class Grass extends WithEditorHelper(GameObject) implements Veget
     // Each type's look, by its index (linear colours, as the shaders work in)
     p.types.forEach((type, i) => {
       _color.set(type.baseColor)
-      ;(u.typeBase.array[i] as Vector4).set(_color.r, _color.g, _color.b, type.colorVariation)
+      ;(u.typeBase.array![i] as Vector4).set(_color.r, _color.g, _color.b, type.colorVariation)
       _color.set(type.tipColor)
-      ;(u.typeTip.array[i] as Vector4).set(_color.r, _color.g, _color.b, type.roughness)
-      ;(u.typeMotion.array[i] as Vector4).set(type.windResponse, type.sway, type.translucency, 0)
+      ;(u.typeTip.array![i] as Vector4).set(_color.r, _color.g, _color.b, type.roughness)
+      ;(u.typeMotion.array![i] as Vector4).set(type.windResponse, type.sway, type.translucency, 0)
       _color.set(type.headColor)
-      ;(u.typeHead.array[i] as Vector4).set(_color.r, _color.g, _color.b, type.headLength)
+      ;(u.typeHead.array![i] as Vector4).set(_color.r, _color.g, _color.b, type.headLength)
       _color.set(type.headCenterColor)
-      ;(u.typeHeadCentre.array[i] as Vector4).set(_color.r, _color.g, _color.b, type.headWidth)
+      ;(u.typeHeadCentre.array![i] as Vector4).set(_color.r, _color.g, _color.b, type.headWidth)
     })
     for (const chunk of this.chunks.values()) {
       for (const mesh of [

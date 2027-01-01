@@ -46,6 +46,28 @@ describe('base World tests', () => {
     expect(world.entities.length).toBe(0)
   })
 
+  it('logs which entity it destroys without handing it to the logger', () => {
+    class Car extends GameObject {
+      update(_delta: number): void {}
+    }
+    const game = BaseGame.instance()
+    const debug = vi.fn()
+    const { logger } = game
+    game.logger = { debug } as unknown as typeof logger
+    try {
+      const world = new BaseWorld()
+      const car = new Car('car-1')
+      world.add({ 'car-1': car })
+      car.destroy()
+      world.update(1)
+    }
+    finally {
+      game.logger = logger
+    }
+
+    expect(debug).toHaveBeenCalledExactlyOnceWith('Destroying entity car-1 (Car)')
+  })
+
   it('calls destroy on chunkmanager and added world items when destroyed', () => {
     const testChunkManager = new TestChunkManager()
     const testItem = new class extends GameObject {

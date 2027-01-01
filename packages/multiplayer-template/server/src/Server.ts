@@ -41,6 +41,12 @@ export default class Server extends BaseServer<Player> {
   constructor(logger: winston.Logger, physicsWorld?: RAPIER.World, options?: ServerOptions) {
     super(logger, physicsWorld, options)
 
+    // Behind a reverse proxy on this machine (Caddy, nginx), take the visitor's address from what it passes on.
+    // Give the proxy's address or subnet instead when it runs elsewhere, never `true`: visitors could make theirs up
+    this.onHttp((app) => {
+      app.set('trust proxy', 'loopback')
+    })
+
     // Also runs when the scene file changes (the editor saved it): every client gets the new trees
     this.game.on('sceneLoaded', () => {
       this.gameSocket.emit(ServerCommand.SV_TREES, this.treesPacket(), { reliable: true })

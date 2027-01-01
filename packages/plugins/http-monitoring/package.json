@@ -1,7 +1,7 @@
 {
   "name": "@mavonengine/http-monitoring",
   "type": "module",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "description": "MavonEngine plugin: the game server dashboard in the browser, behind HTTP Basic auth",
   "license": "MIT",
   "homepage": "https://mavonengine.com/tooling/monitoring",
@@ -43,7 +43,7 @@
     "lint:fix": "eslint . --fix"
   },
   "peerDependencies": {
-    "@mavonengine/core": ">=0.0.22"
+    "@mavonengine/core": ">=0.0.33"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3"
@@ -54,12 +54,12 @@
     "@types/node": "^22.20.8",
     "express": "5.3.0",
     "tsup": "^9.0.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "^5.1.2"
   },
   "mavonengine": {
     "target": "server",
     "server": "./dist/index.js",
-    "engine": ">=0.0.22"
+    "engine": ">=0.0.33"
   }
 }

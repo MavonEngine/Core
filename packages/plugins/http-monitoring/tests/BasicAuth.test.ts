@@ -2,8 +2,9 @@ import { Buffer } from 'node:buffer'
 import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { parseBasicAuth } from '@mavonengine/core/Networking/Server/Http/BasicAuth'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import BasicAuth, { parseBasicAuth } from '../src/auth/BasicAuth'
+import BasicAuth from '../src/auth/BasicAuth'
 
 // htpasswd -nbm bob hunter2
 const BOB = 'bob:$apr1$/JmjNbl4$7OwIOno5XIdi.TZFKCN801'
@@ -23,7 +24,7 @@ afterEach(() => {
 const basic = (user: string, password: string) => `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`
 
 /** Run the middleware on a fake request and report what happened */
-async function call(auth: BasicAuth, { authorization, address = '203.0.113.5' }: { authorization?: string, address?: string } = {}) {
+async function call(auth: BasicAuth, { authorization, address = '203.0.113.5', ip, headers = {} }: { authorization?: string, address?: string, ip?: string, headers?: Record<string, string> } = {}) {
   const res = {
     statusCode: 200,
     headers: {} as Record<string, string>,
@@ -44,7 +45,8 @@ async function call(auth: BasicAuth, { authorization, address = '203.0.113.5' }:
   }
   const next = vi.fn()
   auth.middleware({
-    headers: { authorization },
+    headers: { host: 'localhost:8050', ...headers, authorization },
+    ip,
     socket: { remoteAddress: address },
   } as never, res as never, next)
   await vi.waitFor(() => expect(next.mock.calls.length > 0 || res.body !== '').toBe(true))
@@ -198,6 +200,23 @@ describe('basicAuth', () => {
     })).passed).toBe(true)
   })
 
+  it('locks out the address Express sees, not the proxy\'s', async () => {
+    const auth = new BasicAuth({
+      realm: 'r',
+      credentials: { kind: 'user', user: 'ops', password: 'pw' },
+      maxFailures: 1,
+    })
+    const login = (ip: string, password: string) => call(auth, {
+      authorization: basic('ops', password),
+      address: '127.0.0.1',
+      ip,
+    })
+
+    await login('203.0.113.5', 'nope')
+    expect((await login('203.0.113.5', 'pw')).status).toBe(429)
+    expect((await login('198.51.100.7', 'pw')).passed).toBe(true)
+  })
+
   it('picks up htpasswd changes and logs out removed users', async () => {
     let now = 0
     const path = htpasswdFile(`${BOB}\n${CAROL}\n`)
@@ -306,6 +325,20 @@ describe('basicAuth', () => {
       expect((await call(auth, { address: '127.0.0.1' })).passed).toBe(true)
       expect((await call(auth, { address: '::1' })).passed).toBe(true)
       expect((await call(auth, { address: '203.0.113.5' })).status).toBe(403)
+      // Passed on by a reverse proxy on this machine
+      expect((await call(auth, {
+        address: '127.0.0.1',
+        headers: { 'x-forwarded-for': '203.0.113.5' },
+      })).status).toBe(403)
+      expect((await call(auth, {
+        address: '127.0.0.1',
+        headers: { host: 'mygame.com' },
+      })).status).toBe(403)
+      // Another site's page in this machine's browser
+      expect((await call(auth, {
+        address: '127.0.0.1',
+        headers: { 'sec-fetch-site': 'cross-site' },
+      })).status).toBe(403)
     })
   })
 })

@@ -88,6 +88,37 @@ and state reconciliation.
   compared on server and client, and the game's database. It also reads the documentation on mavonengine.com
 - **Full TypeScript** — Comprehensive types throughout
 
+## Error pages
+
+The game server answers with an HTML page when a browser asks for something it can't show:
+
+| Page | When |
+| --- | --- |
+| `401.html` | The admin panel's login prompt was cancelled |
+| `403.html` | The admin panel has no token or login yet, and the request isn't from this machine |
+| `404.html` | Nothing is at the address |
+| `429.html` | Too many failed logins to the admin panel |
+| `500.html` | A route threw. Shows the error, except in production (`NODE_ENV=production`) |
+| `503.html` | The client isn't built, so there is no game to serve |
+
+`mavonengine asset:publish @mavonengine/core` copies them to `resources/@mavonengine/core/errors/` to change. A file
+there named after another status, like `400.html`, is the page for that one. Routes get these pages by
+passing an error with a `status` to `next()`. The
+comment at the top of each page lists the placeholders, such as `{{ path }}` and `{{ appName }}`. Changes show on the
+next request. Deploy `resources/` with the server. Requests under `/api/` and missing files get a short answer instead.
+
+Only `/` and the client's HTML files are pages. A client with a router of its own lists its paths, or uses `true` for
+all of them and shows its own page for unknown ones:
+
+```ts
+const server = new Server(logger, physicsWorld, {
+  client: {
+    root,
+    routes: ['/lobby/:id', '/settings']
+  },
+})
+```
+
 ## Translations
 
 A game's texts live in `locales/<locale>.json` in the project root, one file per language, named after its locale

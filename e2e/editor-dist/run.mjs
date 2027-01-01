@@ -19,7 +19,7 @@ import process from 'node:process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
-import { base, check, chrome, log, repo, run, startServer, template } from '../helpers.mjs'
+import { base, check, chrome, log, openEditor, repo, run, startServer, template } from '../helpers.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const screenshots = join(here, 'screenshots')
@@ -62,8 +62,8 @@ async function main() {
     check(true, 'the game loads with core from dist')
 
     await page.locator('canvas').click({ position: { x: 700, y: 450 }, force: true })
-    await page.keyboard.press('Period')
-    await page.waitForFunction(() => !!window.Game.editor && document.title === 'MavonEngine | Editor', null, { timeout: 30000, polling: 200 })
+    await openEditor(page)
+    await page.waitForFunction(() => document.title === 'MavonEngine | Editor', null, { timeout: 30000, polling: 200 })
     check(true, 'the editor boots')
 
     // The UI is loaded with a dynamic import after the editor boots; a chunk that fails to load is logged, not thrown,

@@ -155,4 +155,65 @@ const dropThreePerf: Migration = {
   },
 }
 
-export const MIGRATIONS: Migration[] = [devScript, appNameTitle, dropThreePerf]
+const SERVER_PACKAGE_JSON = 'server/package.json'
+/** A start script like the template's: environment variables, then node. Anything else is the project's own. */
+const START_SCRIPT_RE = /^(cross-env\s+)?((?:\w+=[^\s"'&|;]*\s+)+node\s[^"'&|;]+)$/
+const SETS_NODE_ENV_RE = /\bNODE_ENV=/
+/** `npm run start` without arguments, with the cross-env and variables before it */
+const RUNS_START_RE = /(\bcross-env\s+(?:\w+=[^\s"'&|;]*\s+)*)?\b(?:npm|pnpm|yarn|bun)(?:\s+run)?\s+start(?![\w:-]|\s+-)/g
+const MENTIONS_START_RE = /\b(?:npm|pnpm|yarn|bun)(?:\s+run)?\s+start(?![\w:-])/
+const DEV_SCRIPT_RE = /^dev(?::|$)/
+
+/** The server's scripts with a production start, or undefined when there is nothing to change or it can't be done safely */
+function productionStartScripts(scripts: Record<string, string> | undefined): Record<string, string> | undefined {
+  const start = scripts?.start
+  const match = typeof start === 'string' && !SETS_NODE_ENV_RE.test(start)
+    ? START_SCRIPT_RE.exec(start)
+    : null
+  if (!match)
+    return undefined
+
+  const [, crossEnv = '', command] = match
+  const changed = Object.fromEntries(Object.entries(scripts!).map(([name, script]) => {
+    if (name === 'start')
+      return [name, `${crossEnv}NODE_ENV=production ${command}`]
+    // What dev ran through `start` until now, so it stays in development
+    return DEV_SCRIPT_RE.test(name)
+      ? [
+          name,
+          script.replace(RUNS_START_RE, (_, before?: string) => `${before ?? crossEnv}${command}`),
+        ]
+      : [name, script]
+  }))
+
+  // A dev script that still runs `start` would end up in production
+  return Object.entries(changed).some(([name, script]) => DEV_SCRIPT_RE.test(name) && MENTIONS_START_RE.test(script))
+    ? undefined
+    : changed
+}
+
+/**
+ * Without an admin token, core only keeps admin routes and metrics closed for certain in production: a request a bare
+ * reverse proxy passed on can't be told from a local one. The server's `start` sets NODE_ENV=production for that, and
+ * `dev`, which ran `start`, runs the server itself.
+ */
+const productionStart: Migration = {
+  id: '0.0.33-production-start',
+  since: '0.0.33',
+  description: 'The server\'s `npm start` sets NODE_ENV=production, where admin and metrics need MAVONENGINE_ADMIN_TOKEN; dev no longer runs it',
+
+  applies: ({ files }) => !!productionStartScripts(files.readJson<PackageJson>(SERVER_PACKAGE_JSON)?.scripts),
+
+  run({ files }) {
+    const pkg = files.readJson<PackageJson>(SERVER_PACKAGE_JSON)!
+    pkg.scripts = productionStartScripts(pkg.scripts)
+    files.writeJson(SERVER_PACKAGE_JSON, pkg)
+  },
+}
+
+export const MIGRATIONS: Migration[] = [
+  devScript,
+  appNameTitle,
+  dropThreePerf,
+  productionStart,
+]

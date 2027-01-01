@@ -1,7 +1,7 @@
 {
   "name": "@mavonengine/friends",
   "type": "module",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "MavonEngine plugin: friends for a multiplayer game, with requests, blocks, who is online and logic graph nodes",
   "license": "MIT",
   "homepage": "https://github.com/MavonEngine/Core/tree/main/packages/plugins/friends",
@@ -55,9 +55,9 @@
     "@mavonengine/core": "*",
     "@types/node": "^22.20.7",
     "jsdom": "^31.0.1",
-    "kysely": "^0.29.9",
+    "kysely": "^0.29.10",
     "tsup": "^9.0.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "^5.1.2",
     "winston": "^3.19.0"
   },

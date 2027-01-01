@@ -310,9 +310,9 @@ export class SunShadow {
     const node = this.node
     if (!node)
       return
-    const shadow = this.light?.shadow as { shadowNode?: unknown } | undefined
+    const shadow = this.light?.shadow
     if (shadow?.shadowNode === node)
-      delete shadow.shadowNode
+      shadow.shadowNode = null // not deleted: three takes anything but null as a custom node
     if (node instanceof CSMShadowNode)
       node.dispose()
     this.node = undefined

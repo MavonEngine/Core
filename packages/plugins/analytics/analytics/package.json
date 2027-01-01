@@ -1,7 +1,7 @@
 {
   "name": "@mavonengine/analytics",
   "type": "module",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "MavonEngine plugin: cookieless, GDPR-friendly analytics of visits, pageviews and game events, kept in the game's database and sent on to providers such as Umami",
   "license": "MIT",
   "homepage": "https://mavonengine.com/tooling/analytics",
@@ -56,9 +56,9 @@
     "@types/node": "^22.20.8",
     "express": "5.3.0",
     "jsdom": "^31.3.0",
-    "kysely": "^0.29.9",
+    "kysely": "^0.29.10",
     "tsup": "^9.0.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "^5.1.2",
     "winston": "^3.19.0"
   },

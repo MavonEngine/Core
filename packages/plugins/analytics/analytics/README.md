@@ -17,7 +17,8 @@ Without a database plugin, events are kept in the server's memory until it resta
 - **Custom events** from the game: `track('level_complete', { level: 3 })` in the browser, and `analytics(server)?.track('match_finished')` on the server.
 - **Visitors and visits**, worked out on the server without cookies or anything stored in the browser (see [Privacy](#privacy-and-gdpr)).
 - **Referrers, pages, browsers, systems, devices and countries**: countries come from the headers a CDN adds (Cloudflare, Vercel, CloudFront). Without a CDN there are none, as the plugin has no geo database.
-- **A dashboard** under `/admin/analytics/` with totals, a chart and the top pages, referrers, events and so on for the last 24 hours, 7, 30 or 90 days.
+- **Connected players**: the most players connected to the game server at once, per hour. Only the number is kept, in the plugin's own store: it isn't an event, so providers don't get it. Servers that share a database keep the highest of their counts, not the sum.
+- **A dashboard** under `/admin/analytics/` with totals, a chart (click a total to see only that one) and the top pages, referrers, events and so on for the last 24 hours, 7, 30 or 90 days.
 - **Providers**: every event also goes to the providers other plugins add, such as Umami. Those that call another service get their events in batches on the server's queue, so they are retried while the service is down and survive a restart.
 
 ## Privacy and GDPR

@@ -1,6 +1,7 @@
 import type { InstalledPlugin } from './ProjectConfig'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
+import { ERROR_TEMPLATES } from '../Networking/Server/Http/errorTemplates.js'
 import { PluginConfigError, resolveInside } from './ProjectConfig'
 
 /**
@@ -10,6 +11,9 @@ import { PluginConfigError, resolveInside } from './ProjectConfig'
 
 /** Where published files go in a project: `resources/<package>/…` */
 export const PUBLISHED_DIR = 'resources'
+
+/** The engine publishes files as well: its error pages, `errors/<status>.html` */
+export const ENGINE_PACKAGE = '@mavonengine/core'
 
 /** The project's directory of the files `pkg` published */
 export function publishedDir(root: string, pkg: string): string {
@@ -70,16 +74,29 @@ export function publishFiles(root: string, plugin: InstalledPlugin, { force = fa
   if (!existsSync(source) || !statSync(source).isDirectory())
     throw new PluginConfigError(`${plugin.package}: its publish directory ${relative(plugin.dir, source)} is missing`)
 
-  const target = publishedDir(root, plugin.package)
-  return filesIn(source).map((from) => {
-    const path = relative(source, from).split(sep).join('/')
+  return writeFiles(publishedDir(root, plugin.package), filesIn(source).map(from => ({
+    path: relative(source, from).split(sep).join('/'),
+    read: () => readFileSync(from),
+  })), force)
+}
+
+/** Write the engine's own files into the project, like `publishFiles()` does a plugin's */
+export function publishEngineFiles(root: string, { force = false } = {}): PublishedFile[] {
+  return writeFiles(publishedDir(root, ENGINE_PACKAGE), Object.entries(ERROR_TEMPLATES).map(([status, html]) => ({
+    path: `errors/${status}.html`,
+    read: () => html,
+  })), force)
+}
+
+function writeFiles(target: string, files: { path: string, read(): string | Uint8Array }[], force: boolean): PublishedFile[] {
+  return files.map(({ path, read }) => {
     const to = join(target, ...path.split('/'))
     const existed = existsSync(to)
     if (existed && !force)
       return { path, to, status: 'kept' as const }
 
     mkdirSync(dirname(to), { recursive: true })
-    copyFileSync(from, to)
+    writeFileSync(to, read())
     return {
       path,
       to,

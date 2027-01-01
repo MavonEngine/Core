@@ -1,6 +1,6 @@
-import type { AdminApi, ServerPlugin, ServerPluginContext } from '@mavonengine/core/Plugins/types'
+import type { AdminApi, AdminToken, ServerPlugin, ServerPluginContext } from '@mavonengine/core/Plugins/types'
 import type { Express, Request, RequestHandler, Response } from 'express'
-import type { AdminToken, CredentialSource, Logger } from './auth/BasicAuth'
+import type { CredentialSource, Logger } from './auth/BasicAuth'
 import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
 import process from 'node:process'
@@ -8,8 +8,9 @@ import { fileURLToPath } from 'node:url'
 import BasicAuth from './auth/BasicAuth'
 
 export { apr1 } from './auth/apr1'
-export { default as BasicAuth, parseBasicAuth } from './auth/BasicAuth'
+export { default as BasicAuth } from './auth/BasicAuth'
 export { parseHtpasswd, verifierFor } from './auth/htpasswd'
+export { parseBasicAuth } from '@mavonengine/core/Networking/Server/Http/BasicAuth'
 
 export interface HttpMonitoringOptions {
   /** URL path the dashboard is served under. Default `/monitoring` */

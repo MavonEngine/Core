@@ -1,11 +1,10 @@
 import type { IncomingMessage } from 'node:http'
 import { Buffer } from 'node:buffer'
+import { fromThisMachine } from '../Networking/Server/Http/localRequest.js'
 
-export const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-
-/** Whether a request comes from this machine */
+/** Whether a request comes from this machine, and not through a tunnel or reverse proxy on it */
 export function fromLocalhost(req: IncomingMessage): boolean {
-  return LOOPBACK_ADDRESSES.has(req.socket.remoteAddress ?? '')
+  return fromThisMachine(req)
 }
 
 /**

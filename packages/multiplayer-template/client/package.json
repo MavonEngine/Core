@@ -12,17 +12,17 @@
   "dependencies": {
     "@geckos.io/client": "^3.0.2",
     "@template/server": "*",
-    "vue": "^3.5.46"
+    "vue": "^3.5.48"
   },
   "devDependencies": {
     "@tweakpane/plugin-essentials": "^0.2.1",
-    "@vitejs/plugin-vue": "^6.1.1",
+    "@vitejs/plugin-vue": "^6.1.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "three": "0.187.0",
+    "three": "0.188.0",
     "tweakpane": "^4.0.5",
-    "typescript": "7.0.2",
-    "vite": "^8.4.1",
+    "typescript": "7.1.2",
+    "vite": "^8.4.6",
     "vite-plugin-glsl": "^1.6.4"
   }
 }

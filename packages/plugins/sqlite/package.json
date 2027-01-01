@@ -1,7 +1,7 @@
 {
   "name": "@mavonengine/sqlite",
   "type": "module",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "description": "MavonEngine plugin: a SQLite database for the game server and its plugins, on Node's built-in node:sqlite",
   "license": "MIT",
   "homepage": "https://mavonengine.com/tooling/database",
@@ -44,13 +44,13 @@
     "@mavonengine/core": ">=0.0.24"
   },
   "dependencies": {
-    "kysely": "^0.29.9"
+    "kysely": "^0.29.10"
   },
   "devDependencies": {
     "@mavonengine/core": "*",
     "@types/node": "^22.20.8",
     "tsup": "^9.0.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "^5.1.2"
   },
   "mavonengine": {

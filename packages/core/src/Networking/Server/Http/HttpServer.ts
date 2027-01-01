@@ -1,5 +1,5 @@
 import type { Express, NextFunction, Request, RequestHandler, Response } from 'express'
-import type { Server as NodeServer } from 'node:http'
+import type { IncomingMessage, Server as NodeServer } from 'node:http'
 import type winston from 'winston'
 import type { AdminToken, ServerPluginInfo } from '../../../Plugins/types'
 import type { NetDebugSource } from '../../Debug/sync'
@@ -21,7 +21,9 @@ import AdminPanel from '../Admin/AdminPanel'
 import { registerEnginePages } from '../Admin/enginePages'
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../Stats/DatabaseInspector'
 import { devEndpointsEnabled } from '../Stats/WorldInspector'
-import { devClientMiddleware, staticClientMiddleware } from './ClientMiddleware'
+import { devClientMiddleware, indexMatcher, staticClientMiddleware } from './ClientMiddleware'
+import ErrorPages from './ErrorPages'
+import { isLocalRequest } from './localRequest'
 import RouteCatalog, { describeAuth, describeRoute } from './RouteCatalog'
 
 export { parseEntityQuery }
@@ -44,11 +46,16 @@ export interface MetricsEndpointOptions {
 /** Where the admin token is read from when the server's options don't give one */
 export const ADMIN_TOKEN_ENV = 'MAVONENGINE_ADMIN_TOKEN'
 
+/** Where the address to listen on is read from when the server's options don't give one */
+export const HTTP_HOST_ENV = 'MAVONENGINE_HTTP_HOST'
+
 export interface HttpServerOptions {
   port?: number
+  /** The address to listen on. Default: every address of the machine */
+  host?: string
   /**
    * The server's admin token: what `requireAdmin` asks for, and what the metrics endpoints take as well.
-   * Without one, `requireAdmin` only lets requests from localhost through.
+   * Without one, `requireAdmin` only lets requests from localhost through, and none in production.
    */
   adminToken?: string
   metrics?: MetricsEndpointOptions
@@ -75,11 +82,11 @@ export interface HttpServerOptions {
   database?: DatabaseInspector
   /** The admin panel under `/admin`, see `AdminPanel` */
   admin?: AdminPanelOptions
-  /** The game's name, shown in the admin panel */
+  /** The game's name, shown in the admin panel and given to the error pages */
   appName?(): string | undefined
+  /** The project's own copy of a file the engine publishes, e.g. `errors/404.html`, undefined when it has none */
+  publishedFile?(path: string): string | undefined
 }
-
-const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 
 /**
  * How recently metrics must have been requested for a dashboard to count as watching.
@@ -90,6 +97,18 @@ export const METRICS_CLIENT_TIMEOUT_MS = 15000
 /** Shown as the `auth` of the engine's protected routes in GET /api/game/routes */
 const METRICS_AUTH = 'The metrics token as `Authorization: Bearer <token>` or `?token=`. Without a configured token: requests from localhost only, and off in production'
 
+/**
+ * What `req.ip` is for a request, by the app's `trust proxy`. Also for those that never go through Express and so have
+ * no `ip`, like WebSocket upgrades
+ */
+function clientAddress(app: Express, req: IncomingMessage): string | undefined {
+  const asExpress = Object.create(app.request, {
+    headers: { value: req.headers },
+    socket: { value: req.socket },
+  }) as Request
+  return asExpress.ip
+}
+
 export default class HttpServer {
   readonly app: Express
 
@@ -98,7 +117,8 @@ export default class HttpServer {
 
   /**
    * Guard for routes that change the server or tell what not everyone should know: put it in front of the handler.
-   * With an admin token it wants `Authorization: Bearer <token>`, without one it only lets localhost through.
+   * With an admin token it wants `Authorization: Bearer <token>`, without one it only lets localhost through, and in
+   * production nobody: behind a reverse proxy on the same machine, everyone comes from localhost.
    * One token for the engine and every plugin, so nothing needs a token of its own.
    */
   readonly requireAdmin: RequestHandler
@@ -112,7 +132,11 @@ export default class HttpServer {
    */
   readonly admin: AdminPanel
 
+  /** The HTML pages for errors, see `serveErrorPages()` */
+  readonly errorPages: ErrorPages
+
   private port: number
+  private host?: string
   private adminSecret?: string
   private metricsOptions: MetricsEndpointOptions
   private logs?: LogBuffer
@@ -133,6 +157,7 @@ export default class HttpServer {
   ) {
     this.app = app
     this.port = options.port ?? 8050
+    this.host = options.host || undefined
     const secret = options.adminToken || undefined
     this.adminSecret = secret
     this.adminToken = {
@@ -143,7 +168,7 @@ export default class HttpServer {
       (req, res, next) => this.authorizeAdmin(req, res, next),
       secret
         ? 'The server\'s admin token as `Authorization: Bearer <token>`'
-        : `Requests from localhost only. Set the server's admin token (\`adminToken\` in its options, or ${ADMIN_TOKEN_ENV}) to use it from elsewhere`,
+        : `Requests from localhost only, and none in production. Set the server's admin token (\`adminToken\` in its options, or ${ADMIN_TOKEN_ENV}) to use it from elsewhere`,
     )
     this.metricsOptions = options.metrics ?? {}
     this.logs = options.logs
@@ -154,7 +179,20 @@ export default class HttpServer {
     this.plugins = options.plugins
     this.database = options.database
     this.routes = new RouteCatalog(app)
-    this.admin = new AdminPanel({ adminToken: this.adminToken, logger, appName: options.appName }, options.admin)
+    this.admin = new AdminPanel({
+      adminToken: this.adminToken,
+      logger,
+      appName: options.appName,
+      // Only to browsers opening a page: scripts, like the pages' own polling, keep the text
+      errorPage: (req, res, status, reason) => !!req.headers.accept?.includes('text/html')
+        && this.errorPages.send(req, res, status, { reason }),
+    }, options.admin)
+    this.errorPages = new ErrorPages({
+      logger,
+      appName: options.appName,
+      publishedFile: options.publishedFile,
+      homeUrl: () => this.clientOptions && '/',
+    })
 
     this.routes.registerAs({ source: 'engine' }, () => {
       this.admin.mount(app)
@@ -189,8 +227,10 @@ export default class HttpServer {
 
   start() {
     this.logger.info('Starting @mavon/engine - HTTP Server')
-    this.listener = this.app.listen(this.port)
-    this.requests?.attach(this.listener)
+    this.listener = this.host
+      ? this.app.listen(this.port, this.host)
+      : this.app.listen(this.port)
+    this.requests?.attach(this.listener, req => clientAddress(this.app, req))
 
     this.logger.info(`Visit game server status: http://localhost:${this.port}/api/game/health`)
     if (this.admin.enabled)
@@ -206,7 +246,7 @@ export default class HttpServer {
 
   /**
    * Mount the game client configured in `options.client`. Call it after every other route is registered,
-   * because the client answers any page request that is left.
+   * because the client answers the page requests that are left.
    * Returns whether a client is being served.
    */
   serveClient(): boolean {
@@ -215,20 +255,34 @@ export default class HttpServer {
       return false
 
     if (client.dev) {
-      this.app.use(devClientMiddleware(client.root, this.listener, this.logger))
+      this.app.use(devClientMiddleware(client.root, this.listener, this.logger, client.routes))
       return true
     }
 
     const dist = client.dist ?? join(client.root, 'dist')
-    const middleware = staticClientMiddleware(dist)
+    const middleware = staticClientMiddleware(dist, client.routes)
     if (!middleware) {
       this.logger.warn(`No built client at ${dist}, run the client build to serve it from the game server`)
+      const isIndex = indexMatcher(client.routes)
+      this.app.use((req, res, next) => {
+        if (!isIndex(req) || !this.errorPages.send(req, res, 503))
+          next()
+      })
       return false
     }
 
     this.app.use(middleware)
     this.logger.info(`Serving the built client from ${dist}: http://localhost:${this.port}/`)
     return true
+  }
+
+  /**
+   * Answer page requests nothing else does with the 404 page, and errors of routes with the page for their status.
+   * Call it last, after `serveClient()`. API requests and missing files keep Express's short answer.
+   */
+  serveErrorPages() {
+    this.app.use(this.errorPages.notFound)
+    this.app.use(this.errorPages.onError)
   }
 
   get metricsEnabled() {
@@ -522,7 +576,7 @@ export default class HttpServer {
         return
       }
     }
-    else if (!LOOPBACK_ADDRESSES.has(req.socket.remoteAddress ?? '')) {
+    else if (!isLocalRequest(req)) {
       res.status(403).json({ error: 'Metrics are only available from localhost unless a token is configured' })
       return
     }
@@ -539,8 +593,8 @@ export default class HttpServer {
         return
       }
     }
-    else if (!LOOPBACK_ADDRESSES.has(req.socket.remoteAddress ?? '')) {
-      res.status(403).json({ error: `Only available from localhost unless the server has an admin token (adminToken in its options, or ${ADMIN_TOKEN_ENV})` })
+    else if (!isLocalRequest(req)) {
+      res.status(403).json({ error: `Only available from localhost, and not in production, unless the server has an admin token (adminToken in its options, or ${ADMIN_TOKEN_ENV})` })
       return
     }
 

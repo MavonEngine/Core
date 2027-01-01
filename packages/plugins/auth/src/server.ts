@@ -1168,6 +1168,7 @@ export default {
         enable: id => hooks.enable(id),
         endSessions: id => hooks.endSessions(id),
         online: id => state.channels.get(id)?.size ?? 0,
+        onlineIds: () => [...state.channels].filter(([, channels]) => channels.size > 0).map(([id]) => id),
         onlineTotal: () => [
           ...state.channels.values(),
         ].reduce((sum, channels) => sum + channels.size, 0),

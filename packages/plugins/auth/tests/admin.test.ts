@@ -8,6 +8,7 @@ import express from 'express'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PAGE_SIZE } from '../src/admin'
 import plugin, { auth } from '../src/server'
+import AuthStore from '../src/store'
 import { memoryDb } from './memoryDb'
 
 const PKG = '@mavonengine/auth'
@@ -148,6 +149,69 @@ describe('admin pages', () => {
 
     expect(await (await get('/admin/accounts/guests/')).text()).toContain('No guest accounts.')
     expect(await (await get('/admin/accounts/?q=%3Cb%3E')).text()).toContain('No accounts match “&lt;b&gt;”.')
+  })
+
+  it('lists registered accounts without the guests', async () => {
+    const { get, ctx } = await started()
+    await register(get, 'ada')
+    const store = new AuthStore(ctx.db!, name => ctx.table(name))
+    await store.createAccount('Guest-1234', { guest: true })
+
+    expect(await (await get('/admin/accounts/')).text()).toContain('Guest-1234')
+    const html = await (await get('/admin/accounts/registered/')).text()
+    expect(html).toContain('href="/admin/accounts/registered/" aria-current="page"')
+    expect(html).toContain('>ada<')
+    expect(html).not.toContain('Guest-1234')
+    expect(html).toContain('1–1 of 1')
+  })
+
+  it('filters by column, and keeps the filters in the form, the pager and the buttons', async () => {
+    const { get, post, connect } = await started()
+    const ada = await register(get, 'ada', 'ada@example.com')
+    await register(get, 'bob')
+    connect(ada.id)
+    const names = async (query: string) => {
+      const html = await (await get(`/admin/accounts/registered/?${query}`)).text()
+      return ['ada', 'bob'].filter(name => html.includes(`<td>${name}<br>`))
+    }
+
+    expect(await names('name=AD')).toEqual(['ada'])
+    expect(await names('login=bo')).toEqual(['bob'])
+    expect(await names('email=example')).toEqual(['ada'])
+    expect(await names('emailStatus=none')).toEqual(['bob'])
+    expect(await names('status=online')).toEqual(['ada'])
+    expect(await names('status=offline')).toEqual(['bob'])
+    expect(await names('createdTo=2001-01-01')).toEqual([])
+    // What the empty form sends, and values that make no sense
+    expect(await names('q=&name=&status=&createdFrom=')).toEqual(['ada', 'bob'])
+    expect(await names('status=toString&createdFrom=2026-99-99&createdTo=x')).toEqual(['ada', 'bob'])
+
+    const html = await (await get('/admin/accounts/registered/?name=ad&status=online')).text()
+    expect(html).toContain('name="name" value="ad"')
+    expect(html).toContain('<option value="online" selected>')
+    expect(html).toContain('name="back" value="/admin/accounts/registered/?name=ad&amp;status=online"')
+    const back = '/admin/accounts/registered/?name=ad&status=online'
+    expect((await post(`/admin/accounts/actions/${ada.id}/disable`, { back })).headers.get('location')).toBe(`${back}&notice=disabled`)
+
+    // The filters stay there to change when nothing matches
+    const none = await (await get('/admin/accounts/registered/?name=%22%3E%3Cb%3E')).text()
+    expect(none).toContain('No accounts match these filters.')
+    expect(none).toContain('name="name" value="&quot;&gt;&lt;b&gt;"')
+
+    const css = await get('/admin/accounts/style.css')
+    expect(css.headers.get('content-type')).toContain('text/css')
+    expect((await get('/admin/accounts/style.css', {})).status).toBe(401)
+  })
+
+  it('keeps the filters while paging', async () => {
+    const { get } = await started()
+    for (let i = 0; i < PAGE_SIZE + 1; i++)
+      await register(get, `player${i}`)
+    await register(get, 'ada')
+
+    const html = await (await get('/admin/accounts/registered/?name=player')).text()
+    expect(html).toContain(`1–${PAGE_SIZE} of ${PAGE_SIZE + 1}`)
+    expect(html).toContain(`href="/admin/accounts/registered/?name=player&amp;offset=${PAGE_SIZE}"`)
   })
 
   it('disables, enables and logs out with its buttons, then goes back to the page it was on', async () => {

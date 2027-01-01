@@ -20,7 +20,7 @@ Commands:
   dev            Run the project's dev servers (game server and client)
   install        Install packages and register engine plugins in mavonengine.json
   plugins        List the plugins that are available to install
-  asset:publish  Copy a plugin's files you may change, like the mail layout, into the project
+  asset:publish  Copy files you may change, like the error pages or the mail layout, into the project
   make:plugin    Create a plugin inside the project, linked and registered in mavonengine.json
   build          Build the project for release, with the plugin assets it uses
   doctor         Check Node, the @mavonengine packages, mavonengine.json and the plugins

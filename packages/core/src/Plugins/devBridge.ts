@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import process from 'node:process'
 import { AUTO_CLIENT_ID, BRIDGE_ANNOUNCE, BRIDGE_CLIENTS_PATH, BRIDGE_HELLO, BRIDGE_QUERIES, BRIDGE_REQUEST, BRIDGE_RESPONSE, TRACE_GRACE_MS, traceDuration } from '../Dev/bridgeProtocol.js'
+import { fromLocalhost } from './devRequest.js'
 
 /** The parts of Vite's WebSocket server the hub uses */
 export interface BridgeSocketServer {
@@ -28,7 +29,6 @@ export class BridgeError extends Error {
   }
 }
 
-const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 const ROUTE_RE = new RegExp(`^${BRIDGE_CLIENTS_PATH}(?:/([^/]+)/([a-z]+))?/?$`)
 
 /** Slower queries: a screenshot encodes an image, status waits up to 4s for two frames */
@@ -183,7 +183,7 @@ export function handleBridgeRequest(hub: DevBridgeHub, req: IncomingMessage, res
       return true
     }
   }
-  else if (!LOOPBACK_ADDRESSES.has(req.socket.remoteAddress ?? '')) {
+  else if (!fromLocalhost(req)) {
     send(403, { error: 'The dev bridge only answers localhost unless MAVONENGINE_METRICS_TOKEN is set' })
     return true
   }

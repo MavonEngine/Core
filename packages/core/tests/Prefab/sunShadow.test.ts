@@ -56,7 +56,7 @@ describe('sunShadow with the clouds\' shade', () => {
   it('puts a node on the light\'s shadow and has the materials rebuilt', () => {
     const { rebuild, light, sun } = setup()
     sun.setFactor(shade, light)
-    expect(shadowNode(light)).toBeDefined()
+    expect(shadowNode(light)).toBeTruthy()
     expect(rebuild).toHaveBeenCalledTimes(1)
     expect(sun.cascadeNode).toBeUndefined()
     expect(sun.shadows).toEqual([light.shadow])
@@ -76,7 +76,7 @@ describe('sunShadow with the clouds\' shade', () => {
     sun.setFactor(shade, light)
     const node = shadowNode(light)
     sun.setFactor(() => float(0.25), light)
-    expect(shadowNode(light)).toBeDefined()
+    expect(shadowNode(light)).toBeTruthy()
     expect(shadowNode(light)).not.toBe(node)
     expect(rebuild).toHaveBeenCalledTimes(2)
   })
@@ -89,7 +89,7 @@ describe('sunShadow with the clouds\' shade', () => {
       const { rebuild, light, sun } = setup()
       sun.setFactor(shade, light)
       off(sun, light)
-      expect(shadowNode(light)).toBeUndefined()
+      expect(shadowNode(light)).toBeNull()
       expect(rebuild).toHaveBeenCalledTimes(2)
     }
   })
@@ -106,7 +106,7 @@ describe('sunShadow with the clouds\' shade', () => {
   it('puts nothing on the light without a factor or cascades', () => {
     const { rebuild, light, sun } = setup()
     sun.setCascades(undefined, light, undefined as never, undefined as never)
-    expect(shadowNode(light)).toBeUndefined()
+    expect(shadowNode(light)).toBeNull()
     expect(rebuild).not.toHaveBeenCalled()
   })
 })
