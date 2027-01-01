@@ -37,7 +37,9 @@ export default class BaseWorld implements GameObjectInterface {
 
     for (const [id, item] of this.entities.items) {
       if (item.garbageCollect) {
-        BaseGame.instance().logger?.debug('Destroying entity', item)
+        // Not the entity itself: winston formats what it gets before it looks at the level, so all of it would become JSON in
+        // this tick, even when debug isn't logged
+        BaseGame.instance().logger?.debug(`Destroying entity ${id} (${item.constructor.name})`)
         item.destroy()
 
         this.entities.items.delete(id)
